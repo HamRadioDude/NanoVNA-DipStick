@@ -7,6 +7,9 @@
 - Sweeps are 201 points (was 401): faster, about 11 KB more free RAM,
   and calibrations take half the flash, so all 7 slots are back
   (HF, VHF/UHF, LoRa/33cm and 4 single-band). Recalibrate after updating.
+- Saved results now live in a fixed flash page next to the settings, so
+  later calibration changes never move them. Results saved in 0.7 are
+  not carried over.
 
 ## DT-0.7
 - Saved Results: SAVE in Antenna Check keeps the result (newest 10).

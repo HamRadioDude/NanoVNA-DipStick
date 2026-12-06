@@ -198,8 +198,15 @@ void initI2S(void *buffer, uint16_t count);
 #define SAVE_PROP_CONFIG_SIZE   0x00001800
 #endif
 
+#if defined(NANOVNA_F303)
+// DipStick saved results: one flash page right below the config page, so it
+// stays put when the calibration slots change size or count
+#define DT_RESULTS_SIZE         FLASH_PAGESIZE
+#else
+#define DT_RESULTS_SIZE         0
+#endif
 // Save config_t and properties_t flash area (see flash7 from *.ld settings)
-#define SAVE_FULL_AREA_SIZE     (SAVE_CONFIG_SIZE + SAVEAREA_MAX * SAVE_PROP_CONFIG_SIZE)
+#define SAVE_FULL_AREA_SIZE     (SAVE_CONFIG_SIZE + DT_RESULTS_SIZE + SAVEAREA_MAX * SAVE_PROP_CONFIG_SIZE)
 // Save setting at end of CPU flash area
 // Config at end minus config size
 #define SAVE_CONFIG_ADDR        (FLASH_START_ADDRESS + FLASH_TOTAL_SIZE - SAVE_CONFIG_SIZE)
@@ -207,9 +214,7 @@ void initI2S(void *buffer, uint16_t count);
 #define SAVE_PROP_CONFIG_ADDR   (FLASH_START_ADDRESS + FLASH_TOTAL_SIZE - SAVE_FULL_AREA_SIZE)
 
 #if defined(NANOVNA_F303)
-// DipStick saved results: one flash page just below the calibration slots
-#define DT_RESULTS_SIZE         FLASH_PAGESIZE
-#define DT_RESULTS_ADDR         (SAVE_PROP_CONFIG_ADDR - DT_RESULTS_SIZE)
+#define DT_RESULTS_ADDR         (SAVE_CONFIG_ADDR - DT_RESULTS_SIZE)
 #endif
 
 // Erase settings on page
