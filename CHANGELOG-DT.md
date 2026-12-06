@@ -1,6 +1,8 @@
 # Dude Tested firmware changelog
 
 ## DT-0.8
+- Always starts in DipStick at power-on, even if Classic Mode was in use
+  (hold the jog up or down at power-on for Classic)
 - Tune Mode: one frequency, live. SWR, impedance, series L or C, return
   loss and an SWR meter with a best-seen mark. Jog or - / + moves the
   frequency; STEP (or a jog press) cycles 100 Hz to 1 MHz.

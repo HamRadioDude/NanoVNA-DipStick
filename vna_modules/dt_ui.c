@@ -22,7 +22,7 @@ void lcd_set_flip(bool flip);
 #define DT_CFG_BAND      config._reserved[2]   // last band used + 1 (0 = none)
 #define DT_FLAG_ROT_ALT  0x01
 #define DT_FLAG_JOG_REV  0x02
-#define DT_FLAG_CLASSIC  0x04      // start in Classic Mode
+#define DT_FLAG_CLASSIC  0x04      // old: start in Classic Mode (no longer used, cleared on entry)
 
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE };
 
@@ -521,7 +521,7 @@ void dt_ui_start(void) {
   // Jog held up or down at power-on: stay in Classic Mode. (Holding the push
   // button at power-on enters the update bootloader on the H4, so it is not used.)
   if (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) return;
-  if (DT_CFG_FLAGS & DT_FLAG_CLASSIC) return;
+  // Always start in DipStick, even if Classic Mode was in use at power-off
   dt_ui_enter();
   // Power up on the last band used, if its calibration is still there
   int b = (int)DT_CFG_BAND - 1;
@@ -763,7 +763,7 @@ static void dt_select(void) {
       case M_SWR: case M_SMITH: case M_RX: dt_ui_leave(U.sel); break;
       case M_CAL:      dt_go(V_CAL_SETUP, 0); break;
       case M_SETTINGS: dt_go(V_SETTINGS, 0); break;
-      case M_CLASSIC:  DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_save_config(); dt_ui_leave(0); break;
+      case M_CLASSIC:  dt_ui_leave(0); break;
     }
     break;
   case V_MULTI:
@@ -793,7 +793,7 @@ static void dt_select(void) {
       case S_JOG:    DT_CFG_FLAGS ^= DT_FLAG_JOG_REV; break;
       case S_TOUCH:  dt_touch_calibrate(); break;
       case S_ABOUT:  dt_go(V_ABOUT, 0); return;
-      case S_CLASSIC: DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_save_config(); dt_ui_leave(0); return;
+      case S_CLASSIC: dt_ui_leave(0); return;
     }
     dt_save_config();
     U.dirty = true;

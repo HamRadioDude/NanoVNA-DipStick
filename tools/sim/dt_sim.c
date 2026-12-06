@@ -417,9 +417,10 @@ int main(void) {
   dt_ui_enter(); expect_view(V_MENU, M_CHECK); expect("portrait again", rotation == DT_ROT_PORTRAIT);
   dt_go(V_MENU, M_RX); push(); expect("R+jX opens two traces", !U.active && trace[0].type == TRC_R && trace[1].enabled && trace[1].type == TRC_X);
   dt_ui_enter();
-  dt_go(V_MENU, M_CLASSIC); push(); expect("Classic Mode leaves and sets start-in-classic", !U.active && (DT_CFG_FLAGS & DT_FLAG_CLASSIC));
-  dt_ui_start(); expect("next power-on stays classic", !U.active);
-  dt_ui_enter(); expect("DT MENU clears it", U.active && !(DT_CFG_FLAGS & DT_FLAG_CLASSIC));
+  dt_go(V_MENU, M_CLASSIC); push(); expect("Classic Mode leaves, without staying there at power-on", !U.active && !(DT_CFG_FLAGS & DT_FLAG_CLASSIC));
+  dt_ui_start(); expect("next power-on is DipStick again", U.active);
+  dt_ui_leave(0);
+  DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old flag set, and clears it", U.active && !(DT_CFG_FLAGS & DT_FLAG_CLASSIC));
 
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();

@@ -88,12 +88,14 @@ adapter). Redo it when you change cables or adapters.
 |---|---|---|---|
 | Lists | move selection | open | back |
 | Antenna Check | move target frequency | main menu | main menu |
+| Tune Mode | move frequency | next step size | main menu |
 | Classic screens | (stock) | stock menu | **back to the DT screens** |
 
 The soft keys along the bottom and the list rows also work by touch.
 In the classic screens, the first menu item **◀ DT MENU** also returns.
 
 **Start in Classic Mode:** hold the jog up or down while switching on.
+Otherwise it always starts in DipStick, even if Classic Mode was on at power-off.
 (Holding the jog *in* at power-on enters DFU update mode on the H4.)
 
 ## Building
