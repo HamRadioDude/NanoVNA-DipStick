@@ -2447,6 +2447,22 @@ const menuitem_t menu_dt_vhf[] = {
   { MT_ADV_CALLBACK, 11, NULL, menu_dt_band_acb },
   { MT_ADV_CALLBACK, 12, NULL, menu_dt_band_acb },
   { MT_ADV_CALLBACK, 13, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 14, NULL, menu_dt_band_acb },
+  { MT_NEXT, 0, NULL, menu_back } // next-> menu_back
+};
+
+const menuitem_t menu_dt_lora[] = {
+  { MT_ADV_CALLBACK, 15, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 16, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 17, NULL, menu_dt_band_acb },
+  { MT_NEXT, 0, NULL, menu_back } // next-> menu_back
+};
+
+const menuitem_t menu_dt_svc[] = {
+  { MT_ADV_CALLBACK, 18, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 19, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 20, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 21, NULL, menu_dt_band_acb },
   { MT_NEXT, 0, NULL, menu_back } // next-> menu_back
 };
 
@@ -2454,6 +2470,8 @@ const menuitem_t menu_dt[] = {
   { MT_ADV_CALLBACK, 0, "ANALYZER\n " R_LINK_COLOR "%s", menu_dt_mode_acb },
   { MT_SUBMENU,      0, "HF BANDS",           menu_dt_hf },
   { MT_SUBMENU,      0, "VHF/UHF\nBANDS",     menu_dt_vhf },
+  { MT_SUBMENU,      0, "LoRa / ISM",         menu_dt_lora },
+  { MT_SUBMENU,      0, "OTHER\nSERVICES",    menu_dt_svc },
   { MT_CALLBACK,     0, "TARGET =\nMARKER",   menu_dt_target_cb },
   { MT_ADV_CALLBACK, 0, "THEME\n " R_LINK_COLOR "%s", menu_dt_theme_acb },
   { MT_NEXT, 0, NULL, menu_back } // next-> menu_back

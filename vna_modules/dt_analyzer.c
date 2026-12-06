@@ -17,7 +17,7 @@
 #ifdef __DT_ANALYZER__
 
 //------------------------------------------------------------------------------
-// Ham bands (ITU Region 2 / US edges). First DT_BAND_HF_COUNT entries are HF.
+// Band presets (ITU Region 2 / US edges). Menu groups: see DT_BAND_* ranges in nanovna.h
 //------------------------------------------------------------------------------
 const dt_band_t dt_bands[DT_BAND_COUNT] = {
   {  1800000,   2000000, "160m"},
@@ -34,6 +34,16 @@ const dt_band_t dt_bands[DT_BAND_COUNT] = {
   {144000000, 148000000, "2m"  },
   {222000000, 225000000, "1.25m"},
   {420000000, 450000000, "70cm"},
+  {902000000, 928000000, "33cm"},
+  // LoRa / ISM (Meshtastic, sensors, gateways)
+  {433050000, 434790000, "LoRa 433"},
+  {863000000, 870000000, "LoRa 868"},
+  {902000000, 928000000, "LoRa 915"},
+  // Other services (antenna checks)
+  {118000000, 137000000, "AIRBAND"},
+  {151820000, 154600000, "MURS"},
+  {156000000, 162025000, "MARINE"},
+  {462550000, 467725000, "GMRS/FRS"},
 };
 
 // User state (RAM only, re-set on band select)

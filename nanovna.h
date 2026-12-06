@@ -982,8 +982,12 @@ typedef struct {
   freq_t lo, hi;
   const char *name;
 } dt_band_t;
-#define DT_BAND_COUNT     14
-#define DT_BAND_HF_COUNT  10
+#define DT_BAND_COUNT     22
+// Menu groups (index ranges in dt_bands)
+#define DT_BAND_HF_FIRST    0   // 160m .. 10m
+#define DT_BAND_VU_FIRST   10   // 6m, 2m, 1.25m, 70cm, 33cm
+#define DT_BAND_LORA_FIRST 15   // LoRa 433 / 868 / 915
+#define DT_BAND_SVC_FIRST  18   // Airband, MURS, Marine, GMRS/FRS
 extern const dt_band_t dt_bands[DT_BAND_COUNT];
 extern freq_t dt_target_freq;
 extern int8_t dt_band;
