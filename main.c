@@ -225,7 +225,12 @@ static void measurementDataSmooth(uint16_t ch_mask){
 }
 #endif
 
+#ifdef __DT_UI__
+// DipStick draws its screens from this thread: more room than stock
+static THD_WORKING_AREA(waThread1, 1536);
+#else
 static THD_WORKING_AREA(waThread1, 1024);
+#endif
 static THD_FUNCTION(Thread1, arg)
 {
   (void)arg;

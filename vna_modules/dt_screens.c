@@ -82,6 +82,8 @@ char *dt_fmt_freq(char *p, uint32_t hz) {
 // Shared pieces
 //------------------------------------------------------------------------------
 static const dt_theme_t *T;
+// Curve points for dt_polyline (it copies them), kept off the small UI thread stack
+static int16_t dt_pts[2 * DT_CURVE_MAX];
 
 static void status_bar(const dt_model_t *m) {
   char buf[8];
@@ -393,7 +395,7 @@ static void build_check(const dt_model_t *m) {
   dt_vdash(graph_x(m, m->target), G_Y, G_H, 1, 2, 3, T->accent);
   dt_text(G_X + 4, graph_y(2.0f) - 13, &dt_font_small, T->two_line, DT_LEFT, "2:1");
   if (m->ref_curve && m->ref_n >= 2) {             // saved result, thin and muted under the live curve
-    int16_t pts[2 * DT_CURVE_MAX];
+    int16_t *pts = dt_pts;
     for (int i = 0; i < m->ref_n; i++) {
       pts[2 * i] = graph_x(m, m->ref_f0 + (uint32_t)((uint64_t)(m->ref_f1 - m->ref_f0) * i / (m->ref_n - 1)));
       pts[2 * i + 1] = graph_y(m->ref_curve[i] / 100.0f);
@@ -401,7 +403,7 @@ static void build_check(const dt_model_t *m) {
     dt_polyline(pts, m->ref_n, 1, T->text);
   }
   if (m->curve_n >= 2) {
-    int16_t pts[2 * DT_CURVE_MAX];
+    int16_t *pts = dt_pts;
     for (int i = 0; i < m->curve_n; i++) {
       pts[2 * i] = G_X + i * (G_W - 1) / (m->curve_n - 1);
       pts[2 * i + 1] = graph_y(m->curve[i]);

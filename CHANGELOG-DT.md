@@ -1,6 +1,9 @@
 # Dude Tested firmware changelog
 
 ## DT-0.8
+- Fixed: 0.7 could stop at power-on on the Classic Smith chart. Drawing
+  Antenna Check ran out of stack on the UI thread; the curve points now
+  live off the stack and the thread has 1.5 KB instead of 1 KB
 - Always starts in DipStick at power-on, even if Classic Mode was in use
   (hold the jog up or down at power-on for Classic)
 - Tune Mode: one frequency, live. SWR, impedance, series L or C, return
