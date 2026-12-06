@@ -65,6 +65,8 @@ static struct {
   uint8_t del_armed;                   // DELETE pressed once, press again to delete
   uint8_t sd_armed;                    // Restore pressed once, press again to restore
   const char *sd_msg;                  // result of the last SD backup / restore
+  uint8_t band_save;                   // band changed with the arrows, not saved yet
+  systime_t band_time;                 // when it changed
   // tune mode
   freq_t tune_f;
   uint8_t tune_step, tune_have;
@@ -130,7 +132,7 @@ static void dt_go(uint8_t view, uint8_t sel) {
 static void dt_save_config(void) { config_save(); }
 
 static void dt_set_keys(const char *a, const char *b, const char *c, const char *d) {
-  M.keys[0] = a; M.keys[1] = b; M.keys[2] = c; M.keys[3] = d;
+  M.keys[0] = a; M.keys[1] = b; M.keys[2] = c; M.keys[3] = d; M.keys[4] = NULL;
 }
 
 static void dt_apply_rotation(void) {
@@ -294,7 +296,8 @@ static void dt_build_model(void) {
     M.uncal = !dt_cal_ok();
     const dt_saved_t *ref = U.cmp_seq ? dt_saved_find(U.cmp_seq) : NULL;
     if (!ref || ref->band != dt_band) { ref = NULL; U.cmp_seq = 0; }
-    dt_set_keys("BAND", ref ? "CLEAR" : "TARGET", M.uncal ? "CAL" : "SAVE", "MENU");
+    dt_set_keys(DT_KEY_DOWN, ref ? "CLEAR" : "BAND", DT_KEY_UP, M.uncal ? "CAL" : "SAVE");
+    M.keys[4] = "MENU";
     if (ref) {
       static char title[12], lbl[24];
       strcpy(title, "COMPARE #"); dt_fmt_uint(title + 9, ref->seq);
@@ -516,7 +519,7 @@ bool dt_ui_draw(uint16_t redraw) {
 #ifdef DT_DEBUG
   { static systime_t last; systime_t now = chVTGetSystemTimeX();
     if (redraw & REDRAW_PLOT) dt_dbg_sweeps++;
-    if (now - last > MS2ST(3000)) { last = now;
+    if (now - last > MS2ST(30000)) { last = now;
       DT_LOG("alive act%d v%d sweeps%u renders%u flushes%u", U.active, U.view, dt_dbg_sweeps, dt_dbg_renders, dt_dbg_flushes); } }
 #endif
   if (!U.active) return false;
@@ -524,6 +527,12 @@ bool dt_ui_draw(uint16_t redraw) {
     dt_analyze(&U.res);
     U.have = true;
     if (U.view == V_CHECK) U.dirty = true;
+    // Save the band picked with the arrows once it has stayed for 5 s, so
+    // stepping through several bands is one flash write, not one per press
+    if (U.band_save && dt_band >= 0 && chVTGetSystemTimeX() - U.band_time >= MS2ST(5000)) {
+      U.band_save = 0;
+      if (DT_CFG_BAND != dt_band + 1) { DT_CFG_BAND = dt_band + 1; dt_save_config(); }
+    }
     if (U.view == V_TUNE) {
       dt_tune_read(&U.tune_swr, &U.tune_r, &U.tune_x);
       if (U.tune_swr < 50.0f && (!U.tune_best || U.tune_swr < U.tune_best)) U.tune_best = U.tune_swr;
@@ -752,6 +761,38 @@ static void dt_open_band(int b) {
   if (DT_CFG_BAND != b + 1) { DT_CFG_BAND = b + 1; dt_save_config(); }   // power up on this band next time
 }
 
+// BAND up / down on Antenna Check: the next calibrated band above or below this
+// one, by frequency. The amateur bands (HF and VHF/UHF) are one chain, so 10m
+// steps up to 6m; LoRa and the other services each step among themselves.
+static int dt_band_step_target(int dir) {
+  if (dt_band < 0) return -1;
+  int first, end;
+  if (dt_band < DT_BAND_LORA_FIRST)     { first = DT_BAND_HF_FIRST;   end = DT_BAND_LORA_FIRST; }
+  else if (dt_band < DT_BAND_SVC_FIRST) { first = DT_BAND_LORA_FIRST; end = DT_BAND_SVC_FIRST; }
+  else                                  { first = DT_BAND_SVC_FIRST;  end = DT_BAND_COUNT; }
+  freq_t cur = dt_bands[dt_band].lo;
+  int best = -1;
+  for (int b = first; b < end; b++) {
+    freq_t f = dt_bands[b].lo;
+    if (dir > 0 ? f <= cur : f >= cur) continue;
+    if (best >= 0 && (dir > 0 ? f >= dt_bands[best].lo : f <= dt_bands[best].lo)) continue;
+    if (dt_band_cal_slot(b) < 0) continue;         // skip bands with no calibration
+    best = b;
+  }
+  return best;
+}
+
+static void dt_band_step(int dir) {
+  int b = dt_band_step_target(dir);
+  if (b < 0) return;                               // already at the end, or nothing calibrated past it
+  U.cmp_seq = 0;
+  U.have = false;                                  // old band's sweep is not this band's
+  dt_select_band(b);
+  U.band_save = 1;                                 // remembered for power-up once it has settled
+  U.band_time = chVTGetSystemTimeX();
+  U.dirty = true;
+}
+
 // Antenna Check on a saved result's band, with the saved curve under the live one
 static void dt_saved_compare(int i) {
   if (i >= dt_saved_count()) return;
@@ -952,13 +993,13 @@ static void dt_move(int dir) {
 static void dt_key(int k) {
   switch (U.view) {
   case V_CHECK:
-    if (k == 0) dt_go(V_GROUPS, 0);
+    if (k == 0) dt_band_step(-1);
     if (k == 1) {
-      if (U.cmp_seq) U.cmp_seq = 0;                 // CLEAR the saved curve
-      else dt_target_freq = dt_band >= 0 ? dt_bands[dt_band].lo + (dt_bands[dt_band].hi - dt_bands[dt_band].lo) / 2 : 0;
-      U.dirty = true;
+      if (U.cmp_seq) { U.cmp_seq = 0; U.dirty = true; }   // CLEAR the saved curve
+      else dt_go(V_GROUPS, 0);
     }
-    if (k == 2) {
+    if (k == 2) dt_band_step(1);
+    if (k == 3) {
       if (!dt_cal_ok()) {                           // CAL: calibrate this band's range
         int sel = dt_band >= 0 ? 3 : 0;
         for (int i = 0; dt_band >= 0 && i < DT_CAL_PRESETS; i++)
@@ -969,7 +1010,7 @@ static void dt_key(int k) {
         if (i >= 0) { U.del_armed = 0; dt_go(V_SAVED, i); }
       }
     }
-    if (k == 3) dt_go(V_MENU, M_CHECK);
+    if (k == 4) dt_go(V_MENU, M_CHECK);
     break;
   case V_MULTI:
     if (U.multi_busy) break;
@@ -1047,6 +1088,10 @@ static void dt_touch(int lx, int ly) {
     return;
   }
   if (U.view == V_CHECK && y < DT_STATUS_H + 100) dt_go(V_MENU, M_CHECK);   // tap the SWR to open the menu
+  if (U.view == V_CHECK && y >= DT_CHECK_TARGET_Y && y < DT_CHECK_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: back to band center
+    dt_target_freq = dt_band >= 0 ? dt_bands[dt_band].lo + (dt_bands[dt_band].hi - dt_bands[dt_band].lo) / 2 : 0;
+    U.dirty = true;
+  }
   if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);
 }
 

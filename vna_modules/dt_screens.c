@@ -119,9 +119,12 @@ static void status_bar(const dt_model_t *m) {
   dt_hline(0, h - 1, DT_W, 1, T->border);
 }
 
+static void tri_down(int cx, int cy, int s, dt_color_t c);
+static void tri_up(int cx, int cy, int s, dt_color_t c);
+
 static int key_count(const dt_model_t *m) {
   int n = 0;
-  while (n < 4 && m->keys[n]) n++;
+  while (n < 5 && m->keys[n]) n++;
   return n;
 }
 
@@ -153,7 +156,10 @@ static void soft_keys(const dt_model_t *m) {
     bool main = (k == n - 1);
     if (main) dt_rect(x, DT_KEYS_Y + 1, w, DT_KEYS_H - 1, T->accent);
     else if (k) dt_vline(x, DT_KEYS_Y + 1, DT_KEYS_H - 1, 1, T->rule);
-    dt_text(x + w / 2, DT_KEYS_Y + 11, &dt_font_bodyb, main ? T->on_accent : T->accent_text, DT_CENTER, m->keys[k]);
+    dt_color_t c = main ? T->on_accent : T->accent_text;
+    if (m->keys[k][0] == DT_KEY_DOWN[0])    tri_down(x + w / 2, DT_KEYS_Y + DT_KEYS_H / 2, 9, c);
+    else if (m->keys[k][0] == DT_KEY_UP[0]) tri_up(x + w / 2, DT_KEYS_Y + DT_KEYS_H / 2, 9, c);
+    else dt_text(x + w / 2, DT_KEYS_Y + 11, &dt_font_bodyb, c, DT_CENTER, m->keys[k]);
   }
 }
 
@@ -341,7 +347,7 @@ static void build_check(const dt_model_t *m) {
   }
   y += h;
   // Detail rows
-  int rh = 29;
+  int rh = DT_CHECK_ROW_H;
   bool ok = (m->flags & DTM_VALID) && !(m->flags & DTM_OPEN);
   dt_fmt_freq(b1, m->f_dip);
   row(y, rh, "DIP FREQUENCY", ok ? dt_strdup(b1) : "-", T->text); y += rh;

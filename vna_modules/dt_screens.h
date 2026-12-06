@@ -53,8 +53,9 @@ typedef struct {
   const char *band;            // e.g. "20m" or NULL
   int8_t cal;                  // 1 ok, 0 none, -1 not shown
   int8_t battery;              // percent, -1 unknown
-  // keys along the bottom (up to 4, last one is the main action); NULL = unused
-  const char *keys[4];
+  // keys along the bottom (up to 5, last one is the main action); NULL = unused.
+  // DT_KEY_DOWN / DT_KEY_UP draw as a triangle instead of text.
+  const char *keys[5];
   uint8_t key_wide_last;       // 1: last key takes double width (3 keys)
   // antenna check
   uint8_t flags;
@@ -100,6 +101,10 @@ void dt_screen_build(const dt_model_t *m);
 #define DT_KEYS_Y     444
 #define DT_KEYS_H     (DT_H - DT_KEYS_Y)
 #define DT_MENU_ROW_H 36
+#define DT_CHECK_ROW_H    29                              // Antenna Check detail rows
+#define DT_CHECK_TARGET_Y (DT_STATUS_H + 100 + 4 * DT_CHECK_ROW_H)   // the TARGET row
+#define DT_KEY_DOWN   "\x01"
+#define DT_KEY_UP     "\x02"
 #define DT_LIST_ROW_H 38
 // Which soft key a touch at x falls on (0..3), given the model's key layout
 // Star rating for a band's best SWR: 5 at 1.2 or lower, 4 to 1.5, 3 to 2.0,

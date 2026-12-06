@@ -283,7 +283,26 @@ int main(void) {
   expect("trim hint is SHORTEN (dip below target)", M.f_dip < M.target);
   shot("check_20m");
   freq_t t0 = dt_target_freq; jog(1); expect("jog moves target up", dt_target_freq > t0);
-  key(1); expect("TARGET key resets to band center", dt_target_freq == 14175000);
+  tap(160, DT_CHECK_TARGET_Y + 10); expect("tapping TARGET resets to band center", dt_target_freq == 14175000);
+  dt_build_model(); expect("keys: down, BAND, up, SAVE, MENU", !strcmp(M.keys[0], DT_KEY_DOWN) && !strcmp(M.keys[1], "BAND") &&
+         !strcmp(M.keys[2], DT_KEY_UP) && !strcmp(M.keys[3], "SAVE") && !strcmp(M.keys[4], "MENU"));
+  printf("4a. Band up / down\n");
+  int writes0 = config_saves;
+  key(2); expect("BAND up: 20m -> 17m", U.view == V_CHECK && dt_band == 6 && frequency0 == 18018000);
+  expect("target follows the band", dt_target_freq == 18118000);
+  key(2); key(2); expect("up twice more: 12m", dt_band == 8);
+  expect("no flash write while stepping", config_saves == writes0);
+  for (int i = 0; i < 20; i++) loop_once();
+  expect("remembered once it settles: one write", DT_CFG_BAND == 9 && config_saves == writes0 + 1);
+  key(0); key(0); key(0); key(0); expect("down four: 30m", dt_band == 4);
+  dt_select_band(9); dt_band = 9; key(2); expect("10m steps up to 6m (VHF/UHF cal)", dt_band == 10);
+  dt_select_band(0); dt_band = 0; key(0); expect("160m is the bottom: stays", dt_band == 0);
+  dt_select_band(18); dt_band = 18; key(0); expect("LoRa 915 steps down to LoRa 868, not 33cm", dt_band == 17);
+  dt_select_band(19); dt_band = 19; key(2); expect("Airband up: MURS (services by frequency)", dt_band == 20);
+  dt_select_band(23); dt_band = 23; key(2); expect("CB up: Airband", dt_band == 19);
+  dt_select_band(14); dt_band = 14; key(2); expect("33cm up skips uncalibrated 23cm", dt_band == 14);
+  key(4); expect_view(V_MENU, M_CHECK);
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
 
   dt_build_model(); expect("1.20 at the dip earns 5 stars", M.stars == 5);
   expect("star scale", dt_stars(1.0f) == 5 && dt_stars(1.21f) == 4 && dt_stars(1.5f) == 4 && dt_stars(1.9f) == 3 &&
@@ -291,8 +310,9 @@ int main(void) {
   printf("4b. Save and compare\n");
   for (unsigned i = 0; i < DT_RESULTS_SIZE / 2; i++) fake_flash[i] = (uint16_t)(i * 2654435761u >> 7);   // old cal leftovers
   expect("leftover flash reads as nothing saved", dt_saved_count() == 0);
-  dt_build_model(); expect("third key is SAVE", !strcmp(M.keys[2], "SAVE"));
-  key(2); expect_view(V_SAVED, 0); expect("one result saved", dt_saved_count() == 1 && flash_writes == 1);
+  flash_writes = 0;
+  dt_build_model(); expect("fourth key is SAVE", !strcmp(M.keys[3], "SAVE"));
+  key(3); expect_view(V_SAVED, 0); expect("one result saved", dt_saved_count() == 1 && flash_writes == 1);
   expect("saved SWR 1.20 at 14.050", DT_SAVED_AREA[0].swr100 == 120 && fabs((double)DT_SAVED_AREA[0].f_dip - 14.05e6) < 5e3);
   expect("saved on 20m with a full curve", DT_SAVED_AREA[0].band == 5 && DT_SAVED_AREA[0].curve_n == DT_CURVE_MAX);
   dt_build_model(); expect("list row reads #1 20m", !strcmp(M.items[0].label, "#1  20m") && !strcmp(M.items[0].value, "1.20 \x80 14.050"));
@@ -303,8 +323,8 @@ int main(void) {
   dt_build_model(); expect("compare title and saved curve", !strcmp(M.title, "COMPARE #1") && M.ref_curve && M.ref_n == DT_CURVE_MAX);
   expect("second key is CLEAR while comparing", !strcmp(M.keys[1], "CLEAR"));
   shot("check_compare");
-  key(1); dt_build_model(); expect("CLEAR removes it", !U.cmp_seq && !M.ref_curve && !strcmp(M.keys[1], "TARGET"));
-  for (int i = 0; i < 10; i++) { dt_go(V_CHECK, 0); key(2); }
+  key(1); dt_build_model(); expect("CLEAR removes it", !U.cmp_seq && !M.ref_curve && !strcmp(M.keys[1], "BAND"));
+  for (int i = 0; i < 10; i++) { dt_go(V_CHECK, 0); key(3); }
   expect("only the newest 10 are kept", dt_saved_count() == 10 && DT_SAVED_AREA[0].seq == 2 && DT_SAVED_AREA[9].seq == 11);
   expect("new save is selected", U.view == V_SAVED && U.sel == 9);
   key(0); expect("DELETE asks first", U.del_armed && dt_saved_count() == 10);
@@ -312,7 +332,7 @@ int main(void) {
   key(0); expect("second press deletes #11", dt_saved_count() == 9 && DT_SAVED_AREA[8].seq == 10 && U.sel == 8);
   key(0); jog(-1); expect("moving disarms DELETE", !U.del_armed);
   dt_go(V_SAVED, 0); push(); dt_build_model(); expect("compare from the list", U.view == V_CHECK && U.cmp_seq == 2 && M.ref_curve);
-  key(0); jog(1); jog(1); push(); push(); expect("another band clears the compare", U.view == V_CHECK && dt_band == 16 && !U.cmp_seq);
+  key(2); expect("BAND up clears the compare", U.view == V_CHECK && dt_band == 6 && !U.cmp_seq);
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_SAVED); push(); expect_view(V_SAVED, 8);
   dt_build_model(); expect("menu shows the count", 1);
   dt_go(V_MENU, 0); dt_build_model(); expect("menu says 9 saved", !strcmp(M.items[M_SAVED].value, "9 saved"));
@@ -383,14 +403,14 @@ int main(void) {
   n_res = 1; res[0] = (typeof(res[0])){14.05e6, 60, 12};
 
   printf("8. A band with no calibration goes to calibration\n");
-  key(0); expect_view(V_GROUPS, 0); jog(1); jog(1); push();       // LoRa / ISM
+  key(1); expect_view(V_GROUPS, 0); jog(1); jog(1); push();       // LoRa / ISM
   expect_view(V_BANDS, 0); push();                                 // LoRa 433: VHF/UHF cal covers 433
   expect_view(V_CHECK, -1); expect("LoRa 433 uses VHF/UHF slot", dt_band == 16);
-  key(0); jog(1); jog(1); jog(1); push(); expect_view(V_BANDS, 0);  // Other services
+  key(1); jog(1); jog(1); jog(1); push(); expect_view(V_BANDS, 0);  // Other services
   push(); expect_view(V_CHECK, -1); expect("Airband 118-137 inside VHF/UHF cal", dt_band == 19);
   // wipe VHF slot: Airband now has no calibration
   slot_used[1] = false;
-  key(0); jog(1); jog(1); jog(1); push(); push();
+  key(1); jog(1); jog(1); jog(1); push(); push();
   expect_view(V_CAL_SETUP, 1); shot("nocal_to_setup");
   slot_used[1] = true;
 
@@ -418,8 +438,8 @@ int main(void) {
 
   printf("9. Not calibrated warning on Antenna Check\n");
   cal_status = 0; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
-  expect("uncal flag and CAL key", M.uncal && !strcmp(M.keys[2], "CAL")); shot("check_uncal");
-  key(2); expect_view(V_CAL_SETUP, -1);
+  expect("uncal flag and CAL key", M.uncal && !strcmp(M.keys[3], "CAL")); shot("check_uncal");
+  key(3); expect_view(V_CAL_SETUP, -1);
   long_push(); expect_view(V_MENU, M_CAL);
 
   printf("10. Settings\n");

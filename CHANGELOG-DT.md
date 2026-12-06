@@ -1,5 +1,14 @@
 # Dude Tested firmware changelog
 
+## DT-0.9
+- Band up / down on Antenna Check: the two arrow keys either side of BAND
+  step to the next calibrated band (30m to 20m, 10m to 6m). Amateur bands
+  are one chain; LoRa and the other services step among themselves. Bands
+  with no calibration are skipped. The band is remembered for power-up once
+  it has stayed for 5 seconds (one flash write, not one per press).
+- Tap the TARGET row to put the target back at band center (was a key)
+- Debug build: the "alive" log line is every 30 s instead of 3 s
+
 ## DT-0.8
 - SD card (H4 hardware 4.3 and later): Settings > Back up to SD writes every
   calibration slot to DIPSTICK/SLOTn.CAL; Restore from SD (press twice)
