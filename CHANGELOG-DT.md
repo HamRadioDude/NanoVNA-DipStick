@@ -9,6 +9,7 @@
   MHz", or "1.24 at low edge" in orange when the real dip is outside the sweep
 - The impedance row is now at the target too (Z AT TARGET)
 - SHORTEN / LENGTHEN hint unchanged
+- Reported by qetuo, thanks!
 
 ## DT-0.92
 - Band ▲ / ▼ now also open bands with no calibration (e.g. LoRa 433 to
@@ -18,6 +19,7 @@
   theme. Before, only the last key stood out and the others looked like
   plain text on the dark themes.
 - No star rating when there is no calibration (readings are rough)
+- Both issues reported by qetuo, thanks!
 
 ## DT-0.91
 - Type a frequency in Tune Mode: FREQ (or tap the frequency) opens a number

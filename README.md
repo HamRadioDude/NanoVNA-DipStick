@@ -8,7 +8,7 @@ Built on [NanoVNA-D](https://github.com/DiSlord/NanoVNA-D) by DiSlord, which is
 based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
 Every stock NanoVNA-D screen is still there in **Classic Mode**.
 
-**Current version: DT-0.92** (test release). What's new in each version is in
+**Current version: DT-0.93** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
@@ -175,6 +175,8 @@ scan, settings, classic mode and back) and saves screenshots to `out/`.
 - NanoVNA-D by DiSlord; original NanoVNA by edy555 (ttrftech).
 - Power-on band and CB / 23cm presets: ideas from
   [NanoAnalyzer](https://github.com/pcpackrat/NanoAnalyzer) by pcpackrat.
+- Testing and issue reports: **qetuo** (band arrows into uncalibrated bands,
+  button outlines on the dark themes, SWR at target as the main reading).
 - Text: Atkinson Hyperlegible by the Braille Institute (SIL Open Font
   License 1.1), converted to bitmaps; Ohm sign from DejaVu Sans. See
   `vna_modules/FONTS-LICENSE.md`.
