@@ -666,6 +666,11 @@ int main(void) {
     dt_render(); shot("check_75ohm");
     DT_CFG_FLAGS &= ~DT_FLAG_Z75; }
 
+  printf("11c. Busiest status bar\n");
+  { int b = dt_band; dt_band = 18; U.chart = DT_CHART_RX; dt_go(V_CHART, 0); DT_CFG_FLAGS |= DT_FLAG_Z75;
+    current_props._reserved = DT_CAL_STARTER; dt_render(); shot("status_busiest");
+    DT_CFG_FLAGS &= ~DT_FLAG_Z75; current_props._reserved = 0; dt_band = b; }
+
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();
   row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);
