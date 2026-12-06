@@ -223,7 +223,7 @@ static void dt_build_model(void) {
     break;
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-0.4 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-0.4.1 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   }
@@ -288,7 +288,9 @@ static void dt_ui_leave(int chart) {
 }
 
 void dt_ui_start(void) {
-  if (get_buttons() & BUTTON_PUSH) return;          // jog held at power-on: stay in Classic Mode
+  // Jog held up or down at power-on: stay in Classic Mode. (Holding the push
+  // button at power-on enters the update bootloader on the H4, so it is not used.)
+  if (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) return;
   if (!(DT_CFG_FLAGS & DT_FLAG_CLASSIC)) dt_ui_enter();
 }
 
