@@ -25,7 +25,7 @@ void lcd_set_flip(bool flip);
 #define DT_FLAG_CLASSIC  0x04      // old: start in Classic Mode (no longer used, cleared on entry)
 #define DT_FLAG_IMPORTED 0x08      // stock-layout calibrations already looked for
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD };
 
 // Main menu entries
 enum { M_CHECK, M_MULTI, M_TUNE, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_CLASSIC, M_COUNT };
@@ -72,6 +72,9 @@ static struct {
   uint8_t tune_step, tune_have;
   int8_t tune_cal;                     // calibration slot covering tune_f, -1 none
   float tune_swr, tune_r, tune_x, tune_best;
+  // frequency keypad (Tune Mode)
+  char kp[DT_KP_LEN + 1];
+  const char *kp_err;
 } U;
 
 static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
@@ -123,7 +126,7 @@ static void dt_tune_leave(void);
 static int dt_sd_restore(uint8_t mark);
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
-  if (U.view == V_TUNE && view != V_TUNE) dt_tune_leave();
+  if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD) dt_tune_leave();   // the keypad stays in Tune Mode
   U.view = view;
   U.sel = sel;
   U.dirty = true;
@@ -449,7 +452,14 @@ static void dt_build_model(void) {
       M.swr = U.tune_swr; M.r = U.tune_r; M.x = U.tune_x;
       M.tune_best = U.tune_best;
     }
-    dt_set_keys("STEP", "\x81", "+", "MENU");
+    dt_set_keys("STEP", "\x81", "+", "FREQ");
+    M.keys[4] = "MENU";
+    break;
+  case V_KEYPAD:
+    M.screen = DT_SCR_KEYPAD; M.title = "ENTER FREQUENCY";
+    M.kp_text = U.kp;
+    M.kp_err = U.kp_err;
+    dt_set_keys("BACK", "kHz", "MHz", NULL);
     break;
   case V_SAVED: {
     static char lbl[DT_SAVED_MAX][12];
@@ -737,6 +747,7 @@ static void dt_back(void) {
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
+    case V_KEYPAD:    dt_go(V_TUNE, 0); break;
   }
 }
 
@@ -907,6 +918,50 @@ static void dt_tune_leave(void) {
   else { int s = dt_any_cal_slot(); if (s >= 0) load_properties(s); }
 }
 
+// Frequency keypad: digits and one decimal point, then kHz or MHz
+static void dt_kp_open(void) {
+  U.kp[0] = 0; U.kp_err = NULL;
+  dt_go(V_KEYPAD, 0);
+}
+
+static void dt_kp_press(char c) {
+  int n = strlen(U.kp);
+  U.kp_err = NULL;
+  if (c == '<') { if (n) U.kp[n - 1] = 0; }
+  else if (c == '.' ? !strchr(U.kp, '.') && n < DT_KP_LEN : n < DT_KP_LEN) { U.kp[n] = c; U.kp[n + 1] = 0; }
+  U.dirty = true;
+}
+
+// Typed text times unit (1000 or 1000000) in Hz, 0 if empty or too big
+static freq_t dt_kp_value(uint32_t unit) {
+  uint64_t whole = 0, frac = 0, div = 1;
+  bool point = false, digits = false;
+  for (const char *s = U.kp; *s; s++) {
+    if (*s == '.') { point = true; continue; }
+    digits = true;
+    if (!point) whole = whole * 10 + (*s - '0');
+    else if (div < 1000000) { frac = frac * 10 + (*s - '0'); div *= 10; }
+    if (whole > 100000000ULL) return 0;
+  }
+  if (!digits) return 0;
+  uint64_t hz = whole * unit + frac * unit / div;
+  return hz > 0xFFFFFFFFULL ? 0 : (freq_t)hz;
+}
+
+static void dt_kp_enter(uint32_t unit) {
+  freq_t f = dt_kp_value(unit);
+  if (!U.kp[0]) { dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
+  if (f < DT_KP_MIN || f > FREQUENCY_MAX) {
+    U.kp_err = f && f < DT_KP_MIN ? "Too low: 10 kHz or more" : "Too high for the H4";
+    U.dirty = true;
+    return;
+  }
+  U.tune_f = f;
+  while (U.tune_step > 0 && dt_tune_steps[U.tune_step] > f / 10) U.tune_step--;   // a step that fits
+  dt_go(V_TUNE, 0);
+  dt_tune_apply();
+}
+
 static void dt_touch_calibrate(void) {
   dt_restore_landscape();
   ui_touch_cal_exec();
@@ -967,6 +1022,7 @@ static void dt_select(void) {
   case V_ABOUT: dt_back(); break;
   case V_SAVED: dt_saved_compare(U.sel); break;
   case V_TUNE:  U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; break;   // jog push: next step
+  case V_KEYPAD: dt_kp_enter(1000000); break;      // jog push: MHz
   }
 }
 
@@ -1052,7 +1108,13 @@ static void dt_key(int k) {
     if (k == 0) { U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; }
     if (k == 1) dt_tune_move(-1);
     if (k == 2) dt_tune_move(1);
-    if (k == 3) dt_go(V_MENU, M_TUNE);
+    if (k == 3) dt_kp_open();
+    if (k == 4) dt_go(V_MENU, M_TUNE);
+    break;
+  case V_KEYPAD:
+    if (k == 0) dt_go(V_TUNE, 0);
+    if (k == 1) dt_kp_enter(1000);
+    if (k == 2) dt_kp_enter(1000000);
     break;
   default:                                         // lists: UP DOWN BACK SELECT
     if (k == 0) dt_move(-1);
@@ -1093,6 +1155,8 @@ static void dt_touch(int lx, int ly) {
     U.dirty = true;
   }
   if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);
+  if (U.view == V_TUNE && y >= DT_STATUS_H + 100 && y < DT_STATUS_H + 100 + DT_CHECK_ROW_H) dt_kp_open();   // tap FREQUENCY
+  if (U.view == V_KEYPAD) { char c = dt_kp_key_at(x, y); if (c) dt_kp_press(c); }
 }
 
 static void dt_ui_input(void) {

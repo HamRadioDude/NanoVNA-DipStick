@@ -23,6 +23,7 @@ enum {
   DT_SCR_CAL_DONE,     // calibration saved
   DT_SCR_ABOUT,        // version and credits
   DT_SCR_TUNE,         // one frequency, live
+  DT_SCR_KEYPAD,       // type a frequency
 };
 
 // Analyzer result flags (same meaning as in dt_analyzer.c)
@@ -74,6 +75,9 @@ typedef struct {
   // tune mode (uses swr, r, x, uncal; flags DTM_VALID / DTM_OPEN)
   uint32_t tune_f, tune_step;
   float tune_best;             // lowest SWR seen at this frequency, 0 = none
+  // keypad
+  const char *kp_text;         // digits typed so far
+  const char *kp_err;          // why the last entry was refused, or NULL
   // list screens (menu, bands, setup, settings)
   dt_item_t items[DT_LIST_MAX];
   uint8_t n_items, sel, numbered;
@@ -103,6 +107,13 @@ void dt_screen_build(const dt_model_t *m);
 #define DT_MENU_ROW_H 36
 #define DT_CHECK_ROW_H    29                              // Antenna Check detail rows
 #define DT_CHECK_TARGET_Y (DT_STATUS_H + 100 + 4 * DT_CHECK_ROW_H)   // the TARGET row
+// Frequency keypad: 3 x 4 grid of 1-9, ".", 0, backspace
+#define DT_KP_LEN     10
+#define DT_KP_MIN     10000                             // 10 kHz
+#define DT_KP_Y       128
+#define DT_KP_ROW_H   76
+// Key under a touch: '0'-'9', '.', '<' (backspace) or 0 for none
+char dt_kp_key_at(int x, int y);
 #define DT_KEY_DOWN   "\x01"
 #define DT_KEY_UP     "\x02"
 #define DT_LIST_ROW_H 38

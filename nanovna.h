@@ -104,12 +104,17 @@
 #ifdef __USE_SD_CARD__
 // Allow run commands from SD card (config.ini in root)
 #define __SD_CARD_LOAD__
+// Classic-only SD extras, left out of the H4 build to make room for DipStick
+#ifndef NANOVNA_F303
 // Allow screenshots in TIFF format
 #define __SD_CARD_DUMP_TIFF__
 // Allow dump firmware to SD card
 #define __SD_CARD_DUMP_FIRMWARE__
-// Enable SD card file browser, and allow load files from it
+#endif
+// Enable SD card file browser, and allow load files from it (Classic only, not on the H4)
+#ifndef NANOVNA_F303
 #define __SD_FILE_BROWSER__
+#endif
 #endif
 
 // If measure module enabled, add submodules

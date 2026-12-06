@@ -537,7 +537,7 @@ static void build_tune(const dt_model_t *m) {
     dt_text(18, y, &dt_font_bodyb, T->warn, DT_LEFT, "NOT CALIBRATED HERE");
     dt_text(18, y + 18, &dt_font_small, T->muted, DT_LEFT, "No calibration covers this frequency.");
   } else
-    wrap(18, y, DT_W - 36, &dt_font_small, T->para, "Jog or " MINUS " / + moves the frequency. STEP changes the step. The white line marks the best SWR seen.", 15);
+    wrap(18, y, DT_W - 36, &dt_font_small, T->para, "FREQ or tap the frequency to type one. Jog or " MINUS " / + moves it, STEP sets the step. White line: best SWR seen.", 15);
 }
 
 static const char *const cal_part[3] = {"OPEN", "SHORT", "LOAD"};
@@ -674,6 +674,40 @@ static void build_about(const dt_model_t *m) {
 }
 
 //------------------------------------------------------------------------------
+// Frequency keypad
+//------------------------------------------------------------------------------
+static const char dt_kp_keys[12] = {'1','2','3','4','5','6','7','8','9','.','0','<'};
+
+char dt_kp_key_at(int x, int y) {
+  if (y < DT_KP_Y || y >= DT_KP_Y + 4 * DT_KP_ROW_H || x < 0 || x >= DT_W) return 0;
+  return dt_kp_keys[(y - DT_KP_Y) / DT_KP_ROW_H * 3 + x * 3 / DT_W];
+}
+
+static void build_keypad(const dt_model_t *m) {
+  // Entry box
+  int y = DT_STATUS_H + 8, h = DT_KP_Y - y - 10;
+  highlight(y, h, T->accent);
+  const char *t = m->kp_text && *m->kp_text ? m->kp_text : NULL;
+  dt_text(DT_W - 18, y + 10, &dt_font_title, t ? T->strong : T->muted, DT_RIGHT, t ? t : "0");
+  if (m->kp_err) dt_text(18, y + h - 24, &dt_font_body, T->warn, DT_LEFT, m->kp_err);
+  else dt_text(18, y + h - 24, &dt_font_small, T->muted, DT_LEFT, "Type it, then press kHz or MHz");
+  // Keys
+  for (int i = 0; i < 12; i++) {
+    int c = i % 3, r = i / 3;
+    int kx = c * DT_W / 3, kw = (c + 1) * DT_W / 3 - kx, ky = DT_KP_Y + r * DT_KP_ROW_H;
+    dt_frame(kx + 3, ky + 3, kw - 6, DT_KP_ROW_H - 6, 1, T->border);
+    char s[2] = {dt_kp_keys[i], 0};
+    if (s[0] == '<') {                                 // backspace: arrow pointing left
+      int cx = kx + kw / 2, cy = ky + DT_KP_ROW_H / 2;
+      int16_t p[6] = {cx - 14, cy, cx + 2, cy - 12, cx + 2, cy + 12};
+      dt_poly(p, 3, T->accent_text);
+      dt_rect(cx + 2, cy - 5, 14, 10, T->accent_text);
+    } else
+      dt_text(kx + kw / 2, ky + (DT_KP_ROW_H - dt_font_title.height) / 2, &dt_font_title, T->text, DT_CENTER, dt_strdup(s));
+  }
+}
+
+//------------------------------------------------------------------------------
 void dt_screen_build(const dt_model_t *m) {
   T = &dt_themes[m->theme < DT_THEME_COUNT ? m->theme : 0];
   dt_gfx_begin(T->bg);
@@ -685,5 +719,6 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_CAL_DONE: build_cal_done(m); break;
     case DT_SCR_ABOUT:    build_about(m); break;
     case DT_SCR_TUNE:     status_bar(m); build_tune(m); soft_keys(m); break;
+    case DT_SCR_KEYPAD:   status_bar(m); build_keypad(m); soft_keys(m); break;
   }
 }

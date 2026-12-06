@@ -30,7 +30,8 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
   multiband antennas, each with a 0-5 star rating.
 - **Tune Mode**: one frequency, live. Big SWR, impedance, series L or C, return
   loss and an SWR meter with a best-seen mark, for adjusting a tuner, a whip or
-  a matching network. Jog or the - / + keys move the frequency.
+  a matching network. Jog or the - / + keys move the frequency, or press FREQ
+  to type one in (e.g. 14.074 MHz).
 - **SD card backup** (H4 hardware 4.3 and later): Settings > Back up to SD saves
   every calibration to the card's `DIPSTICK` folder; Restore from SD brings them
   back. With nothing calibrated, DipStick loads them from the card on first start.
@@ -72,7 +73,7 @@ To go back to stock, flash your backup or the H4 file from
 **What's different from stock in the H4 build:** sweeps go up to 201 points
 instead of 401 (plenty for antennas, and it leaves room for features), and a few
 rarely used extras are off: the serial console on the internal header pins, and
-Classic Mode's series-measure option, data smoothing, grid values and resonance search. USB is unchanged, so PC programs like
+Classic Mode's series-measure option, data smoothing, grid values, resonance search, SD file browser, TIFF screenshots and firmware dump. USB is unchanged, so PC programs like
 NanoVNA-Saver and NanoVNA-App connect as usual. For 401-point lab work, use
 stock NanoVNA-D.
 
@@ -95,6 +96,7 @@ adapter). Redo it when you change cables or adapters.
 | Lists | move selection | open | back |
 | Antenna Check | move target frequency | main menu | main menu |
 | Tune Mode | move frequency | next step size | main menu |
+| Frequency pad | | enter as MHz | back to Tune Mode |
 | Classic screens | (stock) | stock menu | **back to the DT screens** |
 
 The soft keys along the bottom and the list rows also work by touch. In

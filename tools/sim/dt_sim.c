@@ -370,7 +370,30 @@ int main(void) {
   U.tune_f = 600000000; dt_tune_apply(); loop_once(); dt_build_model();
   expect("no calibration at 600 MHz: warned", U.tune_cal < 0 && M.uncal);
   shot("tune_uncal");
-  key(3); expect_view(V_MENU, M_TUNE);
+  printf("4e. Typing a frequency\n");
+  key(3); expect_view(V_KEYPAD, 0);
+  expect("still sweeping one frequency (Tune Mode kept)", sweep_points == SWEEP_POINTS_MIN);
+  { const char *t = "14.0744"; for (; *t; t++) { char c = *t; int done = 0;
+      for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
+        for (int kx = 20; kx < 320 && !done; kx += 106) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
+  expect("typed text", !strcmp(U.kp, "14.0744"));
+  tap(266, DT_KP_Y + 3 * DT_KP_ROW_H + 30); expect("backspace", !strcmp(U.kp, "14.074"));
+  tap(20, DT_KP_Y + 3 * DT_KP_ROW_H + 30); expect("only one decimal point", !strcmp(U.kp, "14.074"));
+  dt_build_model(); shot("keypad");
+  key(2); expect_view(V_TUNE, 0);
+  expect("MHz: 14.074 MHz", U.tune_f == 14074000 && frequency0 == 14074000);
+  expect("step kept at 10 kHz", dt_tune_steps[U.tune_step] == 10000);
+  loop_once(); expect("measures there", U.tune_have && U.tune_cal >= 0);
+  tap(160, DT_STATUS_H + 100 + 10); expect_view(V_KEYPAD, 0);
+  strcpy(U.kp, "7150"); key(1); expect("kHz: 7.150 MHz", U.view == V_TUNE && U.tune_f == 7150000);
+  key(3); strcpy(U.kp, "5"); key(1); dt_build_model();
+  expect("5 kHz refused with a reason", U.view == V_KEYPAD && U.kp_err && M.kp_err && U.tune_f == 7150000); shot("keypad_error");
+  strcpy(U.kp, "9000"); key(2); expect("9 GHz refused", U.view == V_KEYPAD && U.kp_err);
+  strcpy(U.kp, "0.05"); key(2); expect("0.05 MHz = 50 kHz, step shrinks to fit", U.tune_f == 50000 && dt_tune_steps[U.tune_step] <= 5000);
+  key(3); key(0); expect("BACK leaves it unchanged", U.view == V_TUNE && U.tune_f == 50000);
+  key(3); strcpy(U.kp, "146.52"); push(); expect("jog push enters MHz", U.view == V_TUNE && U.tune_f == 146520000);
+  key(3); long_push(); expect("long press backs out to Tune", U.view == V_TUNE);
+  key(4); expect_view(V_MENU, M_TUNE);
   expect("leaving restores the 20m sweep", sweep_points == SWEEP_POINTS_MAX && frequency0 == 13825000 && frequency1 == 14525000);
   dt_go(V_CHECK, 0); loop_once();
 
