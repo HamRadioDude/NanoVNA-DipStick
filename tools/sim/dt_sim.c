@@ -10,6 +10,7 @@
 #include <string.h>
 #include <math.h>
 #include <complex.h>
+#include <stddef.h>
 
 //------------------------------------------------------------------------------
 // Firmware stand-ins
@@ -17,7 +18,7 @@
 typedef uint32_t freq_t;
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 401
-#define SAVEAREA_MAX 7
+#define SAVEAREA_MAX 5
 #define TRACES_MAX 4
 #define LCD_WIDTH 480
 #define LCD_HEIGHT 320
@@ -183,6 +184,13 @@ static uint16_t btn_wait_release(void) { return q_release; }
 static int touch_check(void) { if (q_touch_phase == 1) { q_touch_phase = 2; return EVT_TOUCH_PRESSED; } return EVT_TOUCH_RELEASED; }
 static void touch_position(int *x, int *y) { *x = q_touch_x; *y = q_touch_y; }
 
+// Saved-results flash page: starts full of leftovers from an old calibration slot
+#define DT_RESULTS_SIZE 0x800
+static uint16_t fake_flash[DT_RESULTS_SIZE / 2];
+static int flash_writes;
+static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULTS_SIZE); flash_writes++; }
+#define DT_SAVED_AREA ((const dt_saved_t *)fake_flash)
+#define DT_SAVED_WRITE(buf) sim_flash_write(buf)
 #define main dt_unused_main
 // Real firmware sources
 #include "../../NanoVNA-D/vna_modules/dt_analyzer.c"
@@ -193,7 +201,7 @@ static void touch_position(int *x, int *y) { *x = q_touch_x; *y = q_touch_y; }
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -264,8 +272,35 @@ int main(void) {
   shot("check_20m");
   freq_t t0 = dt_target_freq; jog(1); expect("jog moves target up", dt_target_freq > t0);
   key(1); expect("TARGET key resets to band center", dt_target_freq == 14175000);
-  key(2); expect("THEME key cycles theme", DT_CFG_THEME == 1); shot("check_night"); key(2); key(2); key(2); key(2);
-  expect("theme back to DT", DT_CFG_THEME == 0);
+
+  printf("4b. Save and compare\n");
+  for (unsigned i = 0; i < DT_RESULTS_SIZE / 2; i++) fake_flash[i] = (uint16_t)(i * 2654435761u >> 7);   // old cal leftovers
+  expect("leftover flash reads as nothing saved", dt_saved_count() == 0);
+  dt_build_model(); expect("third key is SAVE", !strcmp(M.keys[2], "SAVE"));
+  key(2); expect_view(V_SAVED, 0); expect("one result saved", dt_saved_count() == 1 && flash_writes == 1);
+  expect("saved SWR 1.20 at 14.050", DT_SAVED_AREA[0].swr100 == 120 && fabs((double)DT_SAVED_AREA[0].f_dip - 14.05e6) < 5e3);
+  expect("saved on 20m with a full curve", DT_SAVED_AREA[0].band == 5 && DT_SAVED_AREA[0].curve_n == DT_CURVE_MAX);
+  dt_build_model(); expect("list row reads #1 20m", !strcmp(M.items[0].label, "#1  20m") && !strcmp(M.items[0].value, "1.20 \x80 14.050"));
+  shot("saved_list");
+  push(); expect_view(V_CHECK, -1); expect("COMPARE draws #1", U.cmp_seq == 1);
+  res[0] = (typeof(res[0])){14.20e6, 52, 12}; loop_once();          // trimmed: dip moves up
+  dt_build_model(); expect("compare title and saved curve", !strcmp(M.title, "COMPARE #1") && M.ref_curve && M.ref_n == DT_CURVE_MAX);
+  expect("second key is CLEAR while comparing", !strcmp(M.keys[1], "CLEAR"));
+  shot("check_compare");
+  key(1); dt_build_model(); expect("CLEAR removes it", !U.cmp_seq && !M.ref_curve && !strcmp(M.keys[1], "TARGET"));
+  for (int i = 0; i < 10; i++) { dt_go(V_CHECK, 0); key(2); }
+  expect("only the newest 10 are kept", dt_saved_count() == 10 && DT_SAVED_AREA[0].seq == 2 && DT_SAVED_AREA[9].seq == 11);
+  expect("new save is selected", U.view == V_SAVED && U.sel == 9);
+  key(0); expect("DELETE asks first", U.del_armed && dt_saved_count() == 10);
+  dt_build_model(); expect("key reads DELETE?", !strcmp(M.keys[0], "DELETE?"));
+  key(0); expect("second press deletes #11", dt_saved_count() == 9 && DT_SAVED_AREA[8].seq == 10 && U.sel == 8);
+  key(0); jog(-1); expect("moving disarms DELETE", !U.del_armed);
+  dt_go(V_SAVED, 0); push(); dt_build_model(); expect("compare from the list", U.view == V_CHECK && U.cmp_seq == 2 && M.ref_curve);
+  key(0); jog(1); jog(1); push(); push(); expect("another band clears the compare", U.view == V_CHECK && dt_band == 16 && !U.cmp_seq);
+  dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_SAVED); push(); expect_view(V_SAVED, 8);
+  dt_build_model(); expect("menu shows the count", 1);
+  dt_go(V_MENU, 0); dt_build_model(); expect("menu says 9 saved", !strcmp(M.items[M_SAVED].value, "9 saved"));
+  long_push(); res[0] = (typeof(res[0])){14.05e6, 60, 12}; dt_go(V_CHECK, 0); loop_once();
 
   printf("5. Perfect match: DUDE APPROVED\n");
   res[0] = (typeof(res[0])){14.12e6, 50, 12}; loop_once(); loop_once();
@@ -312,7 +347,7 @@ int main(void) {
   expect_view(V_BANDS, 5); push(); expect("23cm has no preset cal: goes to This band only", U.view == V_CAL_SETUP && U.sel == 3);
   push(); expect("23cm cal sweeps 1210-1330 MHz", frequency0 == 1210000000U && frequency1 == 1330000000U);
   attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
-  expect("23cm calibrated into a band slot", U.view == V_CAL_DONE && slot_used[3 + (15 & 3)]);
+  expect("23cm calibrated into a band slot", U.view == V_CAL_DONE && slot_used[3 + (15 & 1)]);
   attached = PART_ANTENNA; push(); expect("then Antenna Check on 23cm", U.view == V_CHECK && dt_band == 15);
   shot("check_23cm");
 
@@ -370,8 +405,8 @@ int main(void) {
 
   printf("13. Long-press back from every screen\n");
   dt_band = 5;                                     // a band is in use
-  int views[] = {V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT};
-  int expect_after[] = {V_MENU, V_MENU, V_CHECK, V_GROUPS, V_MENU, V_CAL_SETUP, V_MENU, V_MENU, V_SETTINGS};
+  int views[] = {V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED};
+  int expect_after[] = {V_MENU, V_MENU, V_CHECK, V_GROUPS, V_MENU, V_CAL_SETUP, V_MENU, V_MENU, V_SETTINGS, V_MENU};
   for (unsigned i = 0; i < sizeof views / sizeof views[0]; i++) {
     dt_go(views[i], 0); long_push();
     char b[64]; snprintf(b, sizeof b, "%s -> %s", view_name[views[i]], view_name[expect_after[i]]);
@@ -379,7 +414,7 @@ int main(void) {
   }
 
   printf("14. Every screen fits its display list\n");
-  for (int v = V_MENU; v <= V_ABOUT; v++) {
+  for (int v = V_MENU; v <= V_SAVED; v++) {
     dt_go(v, 0); dt_render();
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());

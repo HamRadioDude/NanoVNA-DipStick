@@ -175,7 +175,9 @@ void initI2S(void *buffer, uint16_t count);
 
 #define FLASH_PAGESIZE 0x800
 
-#define SAVEAREA_MAX 7
+// DipStick: 5 calibration slots (was 7), freeing 32k for features. Keep the
+// flash0 length in STM32F303xC.ld in step with this.
+#define SAVEAREA_MAX 5
 
 // Depend from config_t size, should be aligned by FLASH_PAGESIZE
 #define SAVE_CONFIG_SIZE        0x00000800
@@ -203,6 +205,12 @@ void initI2S(void *buffer, uint16_t count);
 #define SAVE_CONFIG_ADDR        (FLASH_START_ADDRESS + FLASH_TOTAL_SIZE - SAVE_CONFIG_SIZE)
 // Properties save area before config
 #define SAVE_PROP_CONFIG_ADDR   (FLASH_START_ADDRESS + FLASH_TOTAL_SIZE - SAVE_FULL_AREA_SIZE)
+
+#if defined(NANOVNA_F303)
+// DipStick saved results: one flash page just below the calibration slots
+#define DT_RESULTS_SIZE         FLASH_PAGESIZE
+#define DT_RESULTS_ADDR         (SAVE_PROP_CONFIG_ADDR - DT_RESULTS_SIZE)
+#endif
 
 // Erase settings on page
 void flash_erase_pages(uint32_t page_address, uint32_t size);

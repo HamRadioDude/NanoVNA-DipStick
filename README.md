@@ -26,6 +26,9 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
   GMRS/FRS and CB. Each shows which saved calibration covers it.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
   multiband antennas.
+- **Saved Results**: SAVE a reading in Antenna Check (the newest 10 are kept),
+  then COMPARE draws it under a live sweep of the same band: before and after
+  a trim, a storm or a new feedline.
 - Powers up on the **last band you used**.
 - **Five themes**: DT (black and yellow), Night red, Daylight, Phosphor green,
   Colorblind-safe. Plus brightness, screen orientation, jog direction and

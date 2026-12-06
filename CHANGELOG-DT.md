@@ -1,5 +1,16 @@
 # Dude Tested firmware changelog
 
+## DT-0.7
+- Saved Results: SAVE in Antenna Check keeps the result (newest 10).
+  COMPARE draws a saved curve under a live sweep of the same band, with
+  "was 1.20 · 14.050" under the verdict. DELETE asks before deleting.
+- Antenna Check keys are now BAND, TARGET, SAVE, MENU (theme stays in
+  Settings). While comparing, TARGET becomes CLEAR.
+- Fixed: ON TARGET could show leftover numbers after it
+- H4 flash layout: 5 calibration slots instead of 7 (HF, VHF/UHF,
+  LoRa/33cm and 2 single-band), freeing 32 KB for new features.
+  Recalibrate once after updating.
+
 ## DT-0.6
 - Powers up on the last band used (if a calibration still covers it)
 - New presets: 23cm, CB (26.965–27.405 MHz)

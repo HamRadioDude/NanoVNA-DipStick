@@ -62,6 +62,11 @@ typedef struct {
   uint8_t curve_n;
   uint8_t stamp;               // DUDE APPROVED easter egg visible
   uint8_t uncal;               // no calibration loaded: show a warning instead of the trim hint
+  // saved result drawn under the live curve (compare)
+  const uint16_t *ref_curve;   // SWR x100 per point, NULL = none
+  uint8_t ref_n;
+  uint32_t ref_f0, ref_f1;
+  const char *ref_label;       // e.g. "#3  1.20 @ 14.050"
   // list screens (menu, bands, setup, settings)
   dt_item_t items[DT_LIST_MAX];
   uint8_t n_items, sel, numbered;

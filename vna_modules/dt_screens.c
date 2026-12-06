@@ -313,7 +313,7 @@ static void build_check(const dt_model_t *m) {
     else if (m->swr <= 2.0f)   { tag = "OK";   tc = T->text; }
     else                       { tag = "HIGH"; tc = T->warn; }
     dt_text(DT_W - 14, y + 26, &dt_font_big, tc, DT_RIGHT, tag);
-    dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT,
+    dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, m->ref_label ? m->ref_label :
             m->swr <= 1.5f ? "under 1.5 : 1" : m->swr <= 2.0f ? "under 2 : 1" : "over 2 : 1");
   }
   y += h;
@@ -355,7 +355,7 @@ static void build_check(const dt_model_t *m) {
     const char *what; int dir = 0;
     if (m->flags & DTM_DIP_BELOW)      { what = "SHORTEN"; dir = -1; b1[0] = 0; }
     else if (m->flags & DTM_DIP_ABOVE) { what = "LENGTHEN"; dir = 1; b1[0] = 0; }
-    else if (pct < 0.3f)               { what = "ON TARGET"; }
+    else if (pct < 0.3f)               { what = "ON TARGET"; b1[0] = 0; }
     else { what = ratio < 1.0f ? "SHORTEN " : "LENGTHEN "; dir = ratio < 1.0f ? -1 : 1;
            char *p = dt_fmt_fixed(b1, pct, 1); cat(p, "%"); }
     char line[24]; strcpy(line, what); strcat(line, b1);
@@ -391,6 +391,14 @@ static void build_check(const dt_model_t *m) {
   }
   dt_vdash(graph_x(m, m->target), G_Y, G_H, 1, 2, 3, T->accent);
   dt_text(G_X + 4, graph_y(2.0f) - 13, &dt_font_small, T->two_line, DT_LEFT, "2:1");
+  if (m->ref_curve && m->ref_n >= 2) {             // saved result, thin and muted under the live curve
+    int16_t pts[2 * DT_CURVE_MAX];
+    for (int i = 0; i < m->ref_n; i++) {
+      pts[2 * i] = graph_x(m, m->ref_f0 + (uint32_t)((uint64_t)(m->ref_f1 - m->ref_f0) * i / (m->ref_n - 1)));
+      pts[2 * i + 1] = graph_y(m->ref_curve[i] / 100.0f);
+    }
+    dt_polyline(pts, m->ref_n, 1, T->text);
+  }
   if (m->curve_n >= 2) {
     int16_t pts[2 * DT_CURVE_MAX];
     for (int i = 0; i < m->curve_n; i++) {

@@ -24,10 +24,10 @@ void lcd_set_flip(bool flip);
 #define DT_FLAG_JOG_REV  0x02
 #define DT_FLAG_CLASSIC  0x04      // start in Classic Mode
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED };
 
 // Main menu entries
-enum { M_CHECK, M_MULTI, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_CLASSIC, M_COUNT };
+enum { M_CHECK, M_MULTI, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_CLASSIC, M_COUNT };
 // Settings entries
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_ABOUT, S_CLASSIC, S_COUNT };
 
@@ -59,6 +59,9 @@ static struct {
   uint8_t multi_state[DT_MULTI_MAX];   // 0 not scanned, 1 measured, 2 no calibration, 3 scanning
   float   multi_swr[DT_MULTI_MAX];
   freq_t  multi_f[DT_MULTI_MAX];
+  // saved results
+  uint16_t cmp_seq;                    // saved result drawn in Antenna Check, 0 = none
+  uint8_t del_armed;                   // DELETE pressed once, press again to delete
 } U;
 
 static dt_model_t M;
@@ -125,11 +128,108 @@ static void dt_restore_landscape(void) {
 }
 
 //------------------------------------------------------------------------------
+// Saved results: up to DT_SAVED_MAX records in one flash page, oldest first.
+// Read straight from flash (no RAM copy); every change rewrites the page,
+// built in spi_buffer, which is free outside of drawing.
+//------------------------------------------------------------------------------
+#define DT_SAVED_MAX   10
+#define DT_SAVED_MAGIC 0xD75Au
+typedef struct {
+  uint16_t magic, seq;
+  uint8_t band, curve_n;
+  uint16_t swr100;
+  freq_t f_dip, f0, f1;
+  uint16_t curve[DT_CURVE_MAX];         // SWR x100, 65535 = off scale
+  uint16_t check;
+  uint16_t pad;
+} dt_saved_t;
+
+#ifndef DT_SAVED_AREA                   // the PC simulator brings its own
+#define DT_SAVED_AREA     ((const dt_saved_t *)DT_RESULTS_ADDR)
+#define DT_SAVED_WRITE(buf) flash_program_half_word_buffer((uint16_t *)DT_RESULTS_ADDR, (uint16_t *)(buf), DT_RESULTS_SIZE)
+#endif
+
+_Static_assert(DT_SAVED_MAX * sizeof(dt_saved_t) <= DT_RESULTS_SIZE, "saved results must fit one page");
+_Static_assert(DT_RESULTS_SIZE <= sizeof spi_buffer, "spi_buffer holds the page image");
+
+static uint16_t dt_saved_sum(const dt_saved_t *r) {
+  const uint16_t *w = (const uint16_t *)r;
+  uint16_t sum = 0x5AD7;
+  for (unsigned i = 0; i < offsetof(dt_saved_t, check) / 2; i++) sum = (uint16_t)(sum * 31 + w[i]);
+  return sum;
+}
+
+static bool dt_saved_ok(const dt_saved_t *r) {
+  return r->magic == DT_SAVED_MAGIC && r->check == dt_saved_sum(r) && r->band < DT_BAND_COUNT &&
+         r->curve_n <= DT_CURVE_MAX;
+}
+
+// Records are kept packed from the start of the page
+static int dt_saved_count(void) {
+  int n = 0;
+  while (n < DT_SAVED_MAX && dt_saved_ok(&DT_SAVED_AREA[n])) n++;
+  return n;
+}
+
+static const dt_saved_t *dt_saved_find(uint16_t seq) {
+  int n = dt_saved_count();
+  for (int i = 0; i < n; i++) if (DT_SAVED_AREA[i].seq == seq) return &DT_SAVED_AREA[i];
+  return NULL;
+}
+
+// Build the page image in spi_buffer from the old records except `skip`
+// (-1 none). Returns the number copied; the next record slot is free.
+static int dt_saved_image(int skip) {
+  dt_saved_t *img = (dt_saved_t *)spi_buffer;
+  memset(img, 0xFF, DT_RESULTS_SIZE);
+  int n = dt_saved_count(), k = 0;
+  for (int i = 0; i < n; i++) if (i != skip) img[k++] = DT_SAVED_AREA[i];
+  return k;
+}
+
+static void dt_saved_delete(int i) {
+  dt_saved_image(i);
+  DT_SAVED_WRITE(spi_buffer);
+}
+
+// Save the current Antenna Check result; returns its list position or -1
+static int dt_saved_add(void) {
+  if (!U.have || !(U.res.flags & DTM_VALID) || (U.res.flags & DTM_OPEN) || dt_band < 0) return -1;
+  int n = dt_saved_count();
+  uint16_t seq = 0;
+  for (int i = 0; i < n; i++) if (DT_SAVED_AREA[i].seq > seq) seq = DT_SAVED_AREA[i].seq;
+  int k = dt_saved_image(n >= DT_SAVED_MAX ? 0 : -1);   // full: the oldest goes
+  dt_saved_t *r = (dt_saved_t *)spi_buffer + k;          // built in place, no RAM copy
+  memset(r, 0, sizeof *r);
+  r->magic = DT_SAVED_MAGIC; r->seq = (uint16_t)(seq + 1) ? (uint16_t)(seq + 1) : 1;   // 0 means none
+  r->band = dt_band; r->f_dip = U.res.f_dip; r->f0 = frequency0; r->f1 = frequency1;
+  r->swr100 = U.res.swr < 600.0f ? (uint16_t)(U.res.swr * 100.0f + 0.5f) : 65535;
+  int pts = sweep_points < DT_CURVE_MAX ? sweep_points : DT_CURVE_MAX;
+  for (int i = 0; i < pts; i++) {
+    float v = dt_swr_point(i * (sweep_points - 1) / (pts - 1));
+    r->curve[i] = v < 600.0f ? (uint16_t)(v * 100.0f + 0.5f) : 65535;
+  }
+  r->curve_n = pts;
+  r->check = dt_saved_sum(r);
+  DT_SAVED_WRITE(spi_buffer);
+  return k;
+}
+
+// "1.20 · 14.050" for a record (MHz, like the multi-band scan)
+static void dt_saved_text(char *t, const dt_saved_t *r) {
+  if (r->swr100 >= 999) { strcpy(t, "HIGH"); return; }
+  char *p = dt_fmt_fixed(t, r->swr100 / 100.0f, 2);
+  *p++ = ' '; *p++ = '\x80'; *p++ = ' ';
+  dt_fmt_fixed(p, r->f_dip / 1e6f, r->f_dip >= 100000000 ? 2 : 3);
+}
+
+//------------------------------------------------------------------------------
 // Model building
 //------------------------------------------------------------------------------
 static const char *const dt_menu_notes[M_COUNT] = {
   "Big SWR at the dip, 2:1 width and a trim hint for the chosen band.",
   "Best SWR in every band of a group, one sweep each. Good for multiband antennas.",
+  "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "Classic SWR graph, landscape. Long-press the jog to come back here.",
   "Classic Smith chart, landscape. Long-press the jog to come back here.",
   "Classic resistance and reactance graph, landscape. Long-press the jog to come back.",
@@ -146,7 +246,7 @@ static void dt_build_model(void) {
   M.sel = U.sel;
   switch (U.view) {
   case V_MENU: {
-    static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "SWR Chart", "Smith Chart",
+    static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Saved Results", "SWR Chart", "Smith Chart",
                                                 "R + jX Chart", "Calibrate", "Settings", "Classic Mode"};
     bool any_cal = dt_any_cal_slot() >= 0;
     M.screen = DT_SCR_MENU; M.title = "MAIN MENU"; M.numbered = 1;
@@ -154,6 +254,9 @@ static void dt_build_model(void) {
     for (int i = 0; i < M_COUNT; i++) M.items[i].label = labels[i];
     M.items[M_CHECK].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_MULTI].value = dt_groups[U.multi_group].name;
+    { static char cnt[10]; int n = dt_saved_count();
+      if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
+      else M.items[M_SAVED].value = "none"; }
     M.items[M_SWR].value = M.items[M_SMITH].value = M.items[M_RX].value = "landscape";
     M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_ok() ? "OK" : "NEEDED";
     M.items[M_CAL].value_good = any_cal && dt_cal_ok();
@@ -169,7 +272,16 @@ static void dt_build_model(void) {
     M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.cal = dt_cal_ok();
     M.uncal = !dt_cal_ok();
-    dt_set_keys("BAND", "TARGET", M.uncal ? "CAL" : "THEME", "MENU");
+    const dt_saved_t *ref = U.cmp_seq ? dt_saved_find(U.cmp_seq) : NULL;
+    if (!ref || ref->band != dt_band) { ref = NULL; U.cmp_seq = 0; }
+    dt_set_keys("BAND", ref ? "CLEAR" : "TARGET", M.uncal ? "CAL" : "SAVE", "MENU");
+    if (ref) {
+      static char title[12], lbl[24];
+      strcpy(title, "COMPARE #"); dt_fmt_uint(title + 9, ref->seq);
+      M.title = title;
+      strcpy(lbl, "was "); dt_saved_text(lbl + 4, ref);
+      M.ref_curve = ref->curve; M.ref_n = ref->curve_n; M.ref_f0 = ref->f0; M.ref_f1 = ref->f1; M.ref_label = lbl;
+    }
     M.f0 = frequency0; M.f1 = frequency1;
     M.target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
     if (dt_band >= 0) { M.band_lo = dt_bands[dt_band].lo; M.band_hi = dt_bands[dt_band].hi; }
@@ -291,9 +403,31 @@ static void dt_build_model(void) {
   }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-0.6 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-0.7 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
+  case V_SAVED: {
+    static char lbl[DT_SAVED_MAX][12];
+    int n = dt_saved_count();
+    M.screen = DT_SCR_LIST; M.title = "SAVED RESULTS";
+    for (int i = 0; i < n; i++) {
+      const dt_saved_t *r = &DT_SAVED_AREA[i];
+      char *p = lbl[i]; *p++ = '#'; p = dt_fmt_uint(p, r->seq); *p++ = ' '; *p++ = ' ';
+      strcpy(p, dt_bands[r->band].name);
+      M.items[i].label = lbl[i];
+      dt_saved_text(dt_multi_txt[i], r);
+      M.items[i].value = dt_multi_txt[i];
+      M.items[i].value_good = r->swr100 <= 150;
+      M.items[i].value_warn = r->swr100 > 200;
+    }
+    M.n_items = n;
+    M.note = n ? "COMPARE lays the saved curve under a live sweep of the same band. The newest 10 are kept."
+               : "Nothing saved yet. In Antenna Check, press SAVE to keep a result to compare against later.";
+    M.key_wide_last = 1;
+    if (n) dt_set_keys(U.del_armed ? "DELETE?" : "DELETE", "BACK", "COMPARE", NULL);
+    else   dt_set_keys("BACK", NULL, NULL, NULL);
+    break;
+  }
   }
 }
 
@@ -424,7 +558,7 @@ static void dt_cal_advance(void) {
   if (U.cal_step < 2) { U.cal_step++; U.dirty = true; return; }
   // All three done: compute and save
   cal_done();
-  int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 3);
+  int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 1);
   caldata_save(slot);
   dt_go(V_CAL_DONE, 0);
 }
@@ -489,6 +623,7 @@ static int dt_list_len(void) {
     case V_BANDS:     return dt_groups[U.group].count;
     case V_CAL_SETUP: return dt_band >= 0 ? 4 : DT_CAL_PRESETS;
     case V_SETTINGS:  return S_COUNT;
+    case V_SAVED:     return dt_saved_count();
   }
   return 0;
 }
@@ -505,6 +640,7 @@ static void dt_back(void) {
     case V_CAL_DONE:  dt_go(V_MENU, M_CHECK); break;
     case V_SETTINGS:  dt_go(V_MENU, M_SETTINGS); break;
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
+    case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
   }
 }
 
@@ -515,6 +651,7 @@ static void dt_open_check(void) {
 }
 
 static void dt_open_band(int b) {
+  U.cmp_seq = 0;
   if (dt_band_cal_slot(b) < 0) {                   // no calibration covers it: calibrate first
     dt_band = b;
     int sel = 3;
@@ -526,6 +663,14 @@ static void dt_open_band(int b) {
     dt_go(V_CHECK, 0);
   }
   if (DT_CFG_BAND != b + 1) { DT_CFG_BAND = b + 1; dt_save_config(); }   // power up on this band next time
+}
+
+// Antenna Check on a saved result's band, with the saved curve under the live one
+static void dt_saved_compare(int i) {
+  if (i >= dt_saved_count()) return;
+  const dt_saved_t *r = &DT_SAVED_AREA[i];
+  dt_open_band(r->band);
+  if (U.view == V_CHECK) U.cmp_seq = r->seq;      // not when the band still needs calibrating
 }
 
 static void dt_touch_calibrate(void) {
@@ -541,6 +686,7 @@ static void dt_select(void) {
     switch (U.sel) {
       case M_CHECK:    if (dt_band >= 0) dt_open_check(); else dt_go(V_GROUPS, 0); break;
       case M_MULTI:    dt_multi_reset(); dt_go(V_MULTI, 0); dt_multi_scan(); break;
+      case M_SAVED:    U.del_armed = 0; { int n = dt_saved_count(); dt_go(V_SAVED, n ? n - 1 : 0); } break;
       case M_SWR: case M_SMITH: case M_RX: dt_ui_leave(U.sel); break;
       case M_CAL:      dt_go(V_CAL_SETUP, 0); break;
       case M_SETTINGS: dt_go(V_SETTINGS, 0); break;
@@ -580,6 +726,7 @@ static void dt_select(void) {
     U.dirty = true;
     break;
   case V_ABOUT: dt_back(); break;
+  case V_SAVED: dt_saved_compare(U.sel); break;
   }
 }
 
@@ -597,6 +744,7 @@ static void dt_move(int dir) {
   }
   int n = dt_list_len();
   if (!n) return;
+  U.del_armed = 0;
   U.sel = (U.sel + n + (dir > 0 ? 1 : -1)) % n;
   U.dirty = true;
 }
@@ -606,14 +754,21 @@ static void dt_key(int k) {
   switch (U.view) {
   case V_CHECK:
     if (k == 0) dt_go(V_GROUPS, 0);
-    if (k == 1) { dt_target_freq = dt_band >= 0 ? dt_bands[dt_band].lo + (dt_bands[dt_band].hi - dt_bands[dt_band].lo) / 2 : 0; U.dirty = true; }
+    if (k == 1) {
+      if (U.cmp_seq) U.cmp_seq = 0;                 // CLEAR the saved curve
+      else dt_target_freq = dt_band >= 0 ? dt_bands[dt_band].lo + (dt_bands[dt_band].hi - dt_bands[dt_band].lo) / 2 : 0;
+      U.dirty = true;
+    }
     if (k == 2) {
       if (!dt_cal_ok()) {                           // CAL: calibrate this band's range
         int sel = dt_band >= 0 ? 3 : 0;
         for (int i = 0; dt_band >= 0 && i < DT_CAL_PRESETS; i++)
           if (dt_bands[dt_band].lo >= dt_cal_ranges[i].lo && dt_bands[dt_band].hi <= dt_cal_ranges[i].hi) { sel = i; break; }
         dt_go(V_CAL_SETUP, sel);
-      } else { DT_CFG_THEME = (DT_CFG_THEME + 1) % DT_THEME_COUNT; dt_save_config(); U.dirty = true; }
+      } else {                                      // SAVE, then show it in the list
+        int i = dt_saved_add();
+        if (i >= 0) { U.del_armed = 0; dt_go(V_SAVED, i); }
+      }
     }
     if (k == 3) dt_go(V_MENU, M_CHECK);
     break;
@@ -637,6 +792,21 @@ static void dt_key(int k) {
     break;
   case V_ABOUT:
     dt_back();
+    break;
+  case V_SAVED:
+    if (!dt_saved_count()) { dt_back(); break; }
+    if (k == 0) {
+      if (!U.del_armed) U.del_armed = 1;            // first press asks, second deletes
+      else {
+        U.del_armed = 0;
+        dt_saved_delete(U.sel);
+        int n = dt_saved_count();
+        if (U.sel >= n) U.sel = n ? n - 1 : 0;
+      }
+      U.dirty = true;
+    }
+    if (k == 1) dt_back();
+    if (k == 2) dt_saved_compare(U.sel);
     break;
   default:                                         // lists: UP DOWN BACK SELECT
     if (k == 0) dt_move(DT_CFG_FLAGS & DT_FLAG_JOG_REV ? 1 : -1);
