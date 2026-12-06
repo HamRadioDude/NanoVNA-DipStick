@@ -58,6 +58,11 @@ supported by these screens yet (not enough flash).
 To go back to stock, flash your backup or the H4 file from
 [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
 
+**What's left out of the H4 build:** to fit DipStick in the H4's memory, two
+rarely used extras are off: the serial console on the internal header pins, and
+Classic Mode's series-measure option. USB is unchanged, so PC programs like
+NanoVNA-Saver and NanoVNA-App connect as usual.
+
 ## Quick start
 
 1. **Main menu → Calibrate → HF all bands.** Follow the arrow: OPEN, SHORT,
