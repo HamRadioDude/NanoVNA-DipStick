@@ -390,6 +390,7 @@ static void dt_build_model(void) {
     M.cal_step = U.cal_step; M.cal_done_mask = U.cal_done; M.cal_warn = U.cal_warn; M.cal_busy = U.cal_busy;
     M.key_wide_last = 1;
     if (U.cal_busy)      dt_set_keys("BACK", "MEASURING", NULL, NULL);
+    else if (U.cal_warn == 4) dt_set_keys("BACK", "IGNORE", "REDO OPEN", NULL);
     else if (U.cal_warn) dt_set_keys("BACK", "IGNORE", "MEASURE AGAIN", NULL);
     else                 dt_set_keys("BACK", "MEASURE", NULL, NULL);
     break;
@@ -630,19 +631,30 @@ static void dt_cal_begin(uint8_t range) {
 
 static float dt_mag(const float *v) { return vna_sqrtf(v[0] * v[0] + v[1] * v[1]); }
 
-// What the part just measured on PORT 1 looks like, 0 if it looks right.
+// What the part just measured on PORT 1 looks like, 0 if it looks right;
+// 4 = the SHORT step shows the earlier OPEN was really a LOAD.
 // Open and short read 180 degrees apart at every frequency (internal wiring
 // shifts both equally), and a load reads far smaller than either.
+// Above 300 MHz the H4's raw signal is much weaker (the generator runs on
+// harmonics), so an OPEN can read as small as a LOAD does lower down. With
+// nothing to compare against yet, the OPEN step only judges points up to
+// 300 MHz; above that, the SHORT step compares the two.
+#define DT_CAL_CHECK_ABS_MAX 300000000U
 static uint8_t dt_cal_check(uint8_t step) {
-  int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0;
+  int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, judged = 0;
   for (int i = 0; i < n; i++) {
     const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
     if (step == 0) {
+      if (getFrequency(i) > DT_CAL_CHECK_ABS_MAX) continue;
+      judged++;
       if (dt_mag(o) < 0.25f) votes_load++;
     } else if (step == 1) {
+      judged++;
       if (dt_mag(s) < 0.25f * dt_mag(o)) votes_load++;
+      else if (dt_mag(o) < 0.25f * dt_mag(s)) votes_open_load++;     // the OPEN step read far smaller
       else if (s[0] * o[0] + s[1] * o[1] > 0) votes_open++;          // same direction as the open
     } else {
+      judged++;
       float mo = dt_mag(o), ms = dt_mag(s), ml = dt_mag(l);
       if (ml > 0.25f * (mo + ms)) {                                   // a load reads far below both
         float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
@@ -651,7 +663,9 @@ static uint8_t dt_cal_check(uint8_t step) {
       }
     }
   }
-  int half = n / 2;
+  int half = judged / 2;
+  if (!judged) return 0;
+  if (votes_open_load > half) return 4;
   if (votes_load > half) return 3;
   if (votes_open > half) return 1;
   if (votes_short > half) return 2;
@@ -669,6 +683,12 @@ static void dt_cal_advance(void) {
   current_props._reserved = 0;               // a new calibration is never "imported"
   caldata_save(slot);
   dt_go(V_CAL_DONE, 0);
+}
+
+// The SHORT step showed the OPEN was really a LOAD: back to step 1
+static void dt_cal_redo_open(void) {
+  U.cal_step = 0; U.cal_done = 0; U.cal_warn = 0;
+  U.dirty = true;
 }
 
 static void dt_cal_measure(void) {
@@ -1081,6 +1101,7 @@ static void dt_key(int k) {
     if (U.cal_busy) break;
     if (k == 0) dt_back();
     else if (U.cal_warn && k == 1) dt_cal_advance();
+    else if (U.cal_warn == 4) dt_cal_redo_open();
     else dt_cal_measure();
     break;
   case V_CAL_DONE:
@@ -1167,6 +1188,7 @@ static void dt_ui_input(void) {
     if (status & EVT_BUTTON_SINGLE_CLICK) {
       if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) dt_back();
       else if (U.view == V_CHECK) dt_go(V_MENU, M_CHECK);
+      else if (U.view == V_CAL_STEP && U.cal_warn == 4) dt_cal_redo_open();
       else if (U.view == V_CAL_STEP && U.cal_warn) dt_cal_measure();
       else dt_select();
     }

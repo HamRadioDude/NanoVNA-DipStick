@@ -619,12 +619,18 @@ static void build_cal_step(const dt_model_t *m) {
     dt_poly(t, 3, T->warn);
     dt_rect(35, y + 21, 2, 8, T->bg);
     dt_rect(35, y + 31, 2, 2, T->bg);
-    p = cat(b, "That reads like ");
-    p = cat(p, m->cal_warn == 1 ? "an OPEN" : m->cal_warn == 2 ? "a SHORT" : "a LOAD");
-    dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, dt_strdup(b));
-    p = cat(b, "Step "); p = dt_fmt_uint(p, m->cal_step + 1); p = cat(p, " needs the ");
-    p = cat(p, cal_part[m->cal_step]); cat(p, ". Check the part on PORT 1 and measure again.");
-    wrap(60, y + 40, DT_W - 88, &dt_font_body, T->para, dt_strdup(b), 17);
+    const char *msg = NULL;
+    if (m->cal_warn == 4) {
+      dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, "OPEN read like a LOAD");
+      msg = "Put the OPEN back on PORT 1 and press REDO OPEN.";
+    } else {
+      p = cat(b, "That reads like ");
+      p = cat(p, m->cal_warn == 1 ? "an OPEN" : m->cal_warn == 2 ? "a SHORT" : "a LOAD");
+      dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, dt_strdup(b));
+      p = cat(b, "Step "); p = dt_fmt_uint(p, m->cal_step + 1); p = cat(p, " needs the ");
+      p = cat(p, cal_part[m->cal_step]); cat(p, ". Check the part on PORT 1 and measure again.");
+    }
+    wrap(60, y + 40, DT_W - 88, &dt_font_body, T->para, msg ? msg : dt_strdup(b), 17);
   } else {
     dt_frame(18, y + 2, 20, 20, 2, T->muted);
     dt_rect(27, y + 6, 2, 2, T->muted);

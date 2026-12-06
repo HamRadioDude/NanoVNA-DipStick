@@ -1,5 +1,13 @@
 # Dude Tested firmware changelog
 
+## DT-0.94
+- Calibration on 23cm (and other high ranges): the OPEN step no longer says
+  "reads like a LOAD" when the part is right. Above 300 MHz the H4's raw
+  signal is much weaker, so the OPEN is now only judged on its own up to
+  300 MHz. Above that, the SHORT step compares the two, and if the OPEN was
+  really a LOAD it says "OPEN read like a LOAD" with a REDO OPEN key.
+- Reported by qetuo, thanks!
+
 ## DT-0.93
 - Antenna Check's big number is now the SWR at your TARGET frequency (where
   you'll operate), with GOOD / OK / HIGH and the stars rating it. Before, it

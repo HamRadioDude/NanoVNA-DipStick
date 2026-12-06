@@ -163,7 +163,12 @@ static double complex part_gamma(int part, double f) {
   return antenna_gamma(f);
 }
 // Raw (uncalibrated) reading: 0.93 gain and the internal path delay rotate the phase
-static double complex raw_reading(int part, double f) { return 0.93 * part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9) + 0.02; }
+// weak_uhf: like a real H4 above 900 MHz, where the generator runs on harmonics and the raw signal is far weaker
+static int weak_uhf;
+static double complex raw_reading(int part, double f) {
+  double gain = weak_uhf && f > 900e6 ? 0.15 : 0.93;
+  return gain * part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9) + 0.02;
+}
 
 static void sim_sweep(void) {
   for (int i = 0; i < sweep_points; i++) {
@@ -266,6 +271,22 @@ int main(void) {
   dt_go(V_CAL_SETUP, 2); dt_select(); expect("LoRa/33cm range", frequency0 == 800000000);
   attached = PART_OPEN; push(); attached = PART_LOAD; push(); expect("LOAD on SHORT step caught at UHF", U.cal_warn == 3);
   attached = PART_SHORT; push(); attached = PART_LOAD; push(); expect("slot 2 saved", slot_used[2]);
+  printf("3a. Weak signal above 900 MHz (23cm on a real H4)\n");
+  weak_uhf = 1;
+  dt_go(V_CAL_SETUP, 2); dt_select();
+  attached = PART_OPEN; push(); expect("weak OPEN accepted (not called a LOAD)", U.cal_step == 1 && !U.cal_warn);
+  attached = PART_SHORT; push(); expect("weak SHORT accepted", U.cal_step == 2 && !U.cal_warn);
+  attached = PART_LOAD; push(); expect_view(V_CAL_DONE, -1);
+  dt_go(V_CAL_SETUP, 2); dt_select();
+  attached = PART_LOAD; push(); expect("LOAD on the OPEN step can't be told apart yet: accepted", U.cal_step == 1);
+  attached = PART_SHORT; push(); dt_build_model();
+  expect("...but the SHORT step catches it", U.cal_warn == 4 && !strcmp(M.keys[2], "REDO OPEN")); shot("cal_open_was_load");
+  key(2); expect("REDO OPEN goes back to step 1", U.cal_step == 0 && !U.cal_warn && U.view == V_CAL_STEP);
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  expect("then saves cleanly", U.view == V_CAL_DONE && slot_used[2]);
+  weak_uhf = 0;
+  dt_go(V_CAL_SETUP, 1); dt_select(); attached = PART_LOAD; push(); expect("below 300 MHz a LOAD on the OPEN step is still caught at once", U.cal_warn == 3);
+  key(0);
   dt_go(V_CAL_SETUP, 1); dt_select(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
   expect("slot 1 saved", slot_used[1]);
 
