@@ -29,6 +29,9 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
 - **Tune Mode**: one frequency, live. Big SWR, impedance, series L or C, return
   loss and an SWR meter with a best-seen mark, for adjusting a tuner, a whip or
   a matching network. Jog or the - / + keys move the frequency.
+- **SD card backup** (H4 hardware 4.3 and later): Settings > Back up to SD saves
+  every calibration to the card's `DIPSTICK` folder; Restore from SD brings them
+  back. With nothing calibrated, DipStick loads them from the card on first start.
 - **Saved Results**: SAVE a reading in Antenna Check (the newest 10 are kept),
   then COMPARE draws it under a live sweep of the same band: before and after
   a trim, a storm or a new feedline.
@@ -65,9 +68,9 @@ To go back to stock, flash your backup or the H4 file from
 [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
 
 **What's different from stock in the H4 build:** sweeps go up to 201 points
-instead of 401 (plenty for antennas, and it leaves room for features), and two
+instead of 401 (plenty for antennas, and it leaves room for features), and a few
 rarely used extras are off: the serial console on the internal header pins, and
-Classic Mode's series-measure option. USB is unchanged, so PC programs like
+Classic Mode's series-measure option, data smoothing, grid values and resonance search. USB is unchanged, so PC programs like
 NanoVNA-Saver and NanoVNA-App connect as usual. For 401-point lab work, use
 stock NanoVNA-D.
 

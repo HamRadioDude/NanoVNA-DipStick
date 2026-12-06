@@ -74,7 +74,8 @@ typedef struct {
 } properties_t;
 #define DT_CAL_IMPORTED 0xD1
 #define DT_LOG(...) do {} while (0)
-static struct { uint8_t _reserved; } current_props;
+#define DT_CAL_FROM_SD 0xD2
+static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } current_props;
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
 
@@ -317,6 +318,19 @@ int main(void) {
   dt_go(V_MENU, 0); dt_build_model(); expect("menu says 9 saved", !strcmp(M.items[M_SAVED].value, "9 saved"));
   long_push(); res[0] = (typeof(res[0])){14.05e6, 60, 12}; dt_go(V_CHECK, 0); loop_once();
 
+  printf("4d. Calibration spike repair\n");
+  cal_sweep_points = 201;
+  for (int k = 0; k < 3; k++) for (int i = 0; i < 201; i++) {
+    current_props._cal_data[k][i][0] = 0.1f * k + 0.0005f * i; current_props._cal_data[k][i][1] = -0.05f + 0.0002f * i; }
+  current_props._cal_data[0][119][0] = 0.45f; current_props._cal_data[1][120][0] = -0.9f; current_props._cal_data[1][120][1] = -0.2f;
+  current_props._cal_data[2][121][0] = 1.45f; current_props._cal_data[2][122][0] = 1.30f;
+  int fixed = dt_cal_repair();
+  expect("4 spiked points repaired, nothing else", fixed == 4);
+  expect("repaired values sit on the line", fabsf(current_props._cal_data[0][119][0] - 0.0005f * 119) < 1e-4f &&
+         fabsf(current_props._cal_data[2][122][0] - (0.2f + 0.0005f * 122)) < 1e-4f);
+  for (int i = 0; i < 201; i++) current_props._cal_data[0][i][0] = (i < 100 ? 0.0f : 0.02f);   // a real small step stays
+  expect("a small real step is left alone", dt_cal_repair() == 0);
+
   printf("4c. Tune mode\n");
   dt_go(V_MENU, M_TUNE); push();
   expect_view(V_TUNE, 0);
@@ -423,6 +437,12 @@ int main(void) {
   jog(1); expect("reversed jog moves up instead", U.sel == S_JOG - 1);
   jog(-1); push(); expect("jog normal again", !(DT_CFG_FLAGS & DT_FLAG_JOG_REV));
   jog(1); push(); expect("touch calibration ran and portrait restored", touch_cal_runs == 1 && rotation == DT_ROT_PORTRAIT);
+  jog(1); expect_view(V_SETTINGS, S_BACKUP); push();
+  dt_build_model(); expect("Back up with no card says so", !strcmp(M.items[S_BACKUP].value, "no card"));
+  jog(1); expect("moving on clears the message", U.sel == S_RESTORE && !U.sd_msg);
+  push(); dt_build_model(); expect("Restore asks first", U.sd_armed && !strcmp(M.items[S_RESTORE].value, "press again"));
+  push(); dt_build_model(); expect("second press tries, no card", !U.sd_armed && !strcmp(M.items[S_RESTORE].value, "no card"));
+  push(); jog(-1); jog(1); expect("moving away disarms Restore", !U.sd_armed);
   jog(1); push(); expect_view(V_ABOUT, -1); shot("about");
   push(); expect_view(V_SETTINGS, S_ABOUT);
   long_push(); expect_view(V_MENU, M_SETTINGS);

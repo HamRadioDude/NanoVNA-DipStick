@@ -30,7 +30,7 @@ enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_C
 // Main menu entries
 enum { M_CHECK, M_MULTI, M_TUNE, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_CLASSIC, M_COUNT };
 // Settings entries
-enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_ABOUT, S_CLASSIC, S_COUNT };
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_BACKUP, S_RESTORE, S_ABOUT, S_CLASSIC, S_COUNT };
 
 typedef struct { const char *name, *span; freq_t lo, hi; uint8_t slot; } dt_calrange_t;
 static const dt_calrange_t dt_cal_ranges[] = {
@@ -63,6 +63,8 @@ static struct {
   // saved results
   uint16_t cmp_seq;                    // saved result drawn in Antenna Check, 0 = none
   uint8_t del_armed;                   // DELETE pressed once, press again to delete
+  uint8_t sd_armed;                    // Restore pressed once, press again to restore
+  const char *sd_msg;                  // result of the last SD backup / restore
   // tune mode
   freq_t tune_f;
   uint8_t tune_step, tune_have;
@@ -103,6 +105,7 @@ static const char *dt_slot_name(int slot) {
     }
   const properties_t *p = get_properties(slot);
   if (p && p->_reserved == DT_CAL_IMPORTED) return "IMPORTED";
+  if (p && p->_reserved == DT_CAL_FROM_SD) return "FROM SD";
   memcpy(buf, "SLOT ", 5);
   dt_fmt_uint(buf + 5, slot);
   return buf;
@@ -115,6 +118,7 @@ static void dt_view_range(int b, freq_t *lo, freq_t *hi) {
 }
 
 static void dt_tune_leave(void);
+static int dt_sd_restore(uint8_t mark);
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE) dt_tune_leave();
@@ -412,10 +416,16 @@ static void dt_build_model(void) {
     M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Flipped" : "Ports on top";
     M.items[S_JOG].label = "Jog direction";         M.items[S_JOG].value = (DT_CFG_FLAGS & DT_FLAG_JOG_REV) ? "Reversed" : "Normal";
     M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "landscape";
+    M.items[S_BACKUP].label = "Back up to SD";       M.items[S_BACKUP].value = U.sel == S_BACKUP && U.sd_msg ? U.sd_msg : "calibrations";
+    M.items[S_RESTORE].label = "Restore from SD";    M.items[S_RESTORE].value = U.sd_armed ? "press again" :
+                                                     U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
+    M.items[S_RESTORE].value_warn = U.sd_armed;
     M.items[S_ABOUT].label = "About";
     M.items[S_CLASSIC].label = "Classic Mode";
     M.n_items = S_COUNT;
-    M.note = "CHANGE steps through each setting. Screen: pick Flipped if the picture is upside down with the ports on top.";
+    M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
+           ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
+           : "CHANGE steps through each setting. Screen: pick Flipped if the picture is upside down with the ports on top.";
     dt_set_keys("UP", "DOWN", "BACK", "CHANGE");
     break;
   }
@@ -561,6 +571,8 @@ void dt_ui_start(void) {
     dt_save_config();
     dt_import_old_cal();
   }
+  // Nothing calibrated at all: starter calibrations from the card, if there are any
+  if (dt_any_cal_slot() < 0) { int n = dt_sd_restore(DT_CAL_FROM_SD); DT_LOG("sd starter %d", n); }
   // Always start in DipStick, even if Classic Mode was in use at power-off
   dt_ui_enter();
   // Power up on the last band used, if its calibration is still there
@@ -630,6 +642,7 @@ static void dt_cal_advance(void) {
   if (U.cal_step < 2) { U.cal_step++; U.dirty = true; return; }
   // All three done: compute and save
   cal_done();
+  dt_cal_repair();                           // spikes where the generator changes mode
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 3);
   current_props._reserved = 0;               // a new calibration is never "imported"
   caldata_save(slot);
@@ -748,6 +761,73 @@ static void dt_saved_compare(int i) {
 }
 
 //------------------------------------------------------------------------------
+// SD card: every calibration slot as DIPSTICK/SLOTn.CAL (the same format as the
+// classic SAVE CAL, so Classic's LOAD CAL can read them too). The card's file
+// buffers live in spi_buffer, so nothing is drawn while a file is open.
+//------------------------------------------------------------------------------
+#ifdef __USE_SD_CARD__
+static void dt_sd_name(char *n, int id) { strcpy(n, "DIPSTICK/SLOT0.CAL"); n[13] = '0' + id; }
+
+// Returns the number of slots written, or -1 with no card
+static int dt_sd_backup(void) {
+  char name[20];
+  if (f_mount(fs_volume, "", 1) != FR_OK) return -1;
+  f_mkdir("DIPSTICK");                             // fine if it is already there
+  int n = 0;
+  for (int id = 0; id < SAVEAREA_MAX; id++) {
+    const properties_t *p = get_properties(id);
+    dt_sd_name(name, id);
+    if (!p) { f_unlink(name); continue; }          // empty slot: no stale file
+    UINT w = 0;
+    if (f_open(fs_file, name, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) continue;
+    f_write(fs_file, p, sizeof(properties_t), &w);
+    if (f_close(fs_file) == FR_OK && w == sizeof(properties_t)) n++;
+  }
+  DT_LOG("sd backup %d", n);
+  return n;
+}
+
+// Each valid DIPSTICK/SLOTn.CAL goes back into slot n; mark != 0 labels them.
+// Returns the number restored, or -1 with no card
+static int dt_sd_restore(uint8_t mark) {
+  char name[20];
+  if (f_mount(fs_volume, "", 1) != FR_OK) return -1;
+  int n = 0;
+  for (int id = 0; id < SAVEAREA_MAX; id++) {
+    UINT r = 0;
+    dt_sd_name(name, id);
+    if (f_open(fs_file, name, FA_READ) != FR_OK) continue;
+    bool ok = f_size(fs_file) == sizeof(properties_t) &&
+              f_read(fs_file, &current_props, sizeof(properties_t), &r) == FR_OK && r == sizeof(properties_t);
+    f_close(fs_file);
+    ok = ok && current_props.magic == PROPERTIES_MAGIC &&
+         dt_old_checksum((const uint32_t *)&current_props, sizeof(properties_t) - 4) == current_props.checksum &&
+         (current_props._cal_status & CALSTAT_APPLY) && current_props._cal_sweep_points >= 2 &&
+         current_props._cal_sweep_points <= SWEEP_POINTS_MAX;
+    DT_LOG("sd restore %d: %s", id, ok ? "ok" : "skip");
+    if (!ok) continue;
+    if (mark) current_props._reserved = mark;
+    caldata_save(id);
+    n++;
+  }
+  // Back to a calibration that matches what is on screen
+  if (dt_band >= 0) dt_select_band(dt_band);
+  else { int sl = dt_any_cal_slot(); if (sl >= 0) load_properties(sl); }
+  return n;
+}
+#else
+static int dt_sd_backup(void) { return -1; }
+static int dt_sd_restore(uint8_t mark) { (void)mark; return -1; }
+#endif
+
+static void dt_sd_result(int n, const char *what) {
+  static char msg[16];
+  if (n < 0) { U.sd_msg = "no card"; return; }
+  char *p = dt_fmt_uint(msg, n); strcpy(p, what);
+  U.sd_msg = msg;
+}
+
+//------------------------------------------------------------------------------
 // Tune mode
 //------------------------------------------------------------------------------
 static void dt_tune_apply(void) {
@@ -833,6 +913,10 @@ static void dt_select(void) {
       case S_SCREEN: DT_CFG_FLAGS ^= DT_FLAG_ROT_ALT; dt_apply_rotation(); break;
       case S_JOG:    DT_CFG_FLAGS ^= DT_FLAG_JOG_REV; break;
       case S_TOUCH:  dt_touch_calibrate(); break;
+      case S_BACKUP:  U.sd_armed = 0; dt_sd_result(dt_sd_backup(), " saved"); U.dirty = true; return;
+      case S_RESTORE:
+        if (!U.sd_armed) { U.sd_armed = 1; U.sd_msg = NULL; U.dirty = true; return; }   // first press asks
+        U.sd_armed = 0; dt_sd_result(dt_sd_restore(0), " restored"); U.dirty = true; return;
       case S_ABOUT:  dt_go(V_ABOUT, 0); return;
       case S_CLASSIC: dt_ui_leave(0); return;
     }
@@ -859,7 +943,7 @@ static void dt_move(int dir) {
   }
   int n = dt_list_len();
   if (!n) return;
-  U.del_armed = 0;
+  U.del_armed = 0; U.sd_armed = 0; U.sd_msg = NULL;
   U.sel = (U.sel + n + (dir > 0 ? 1 : -1)) % n;
   U.dirty = true;
 }

@@ -1,6 +1,15 @@
 # Dude Tested firmware changelog
 
 ## DT-0.8
+- SD card (H4 hardware 4.3 and later): Settings > Back up to SD writes every
+  calibration slot to DIPSTICK/SLOTn.CAL; Restore from SD (press twice)
+  puts them back. On a first start with nothing calibrated, DipStick loads
+  any DIPSTICK/*.CAL from the card and shows them as FROM SD.
+- Calibration spike repair: readings taken right after the generator
+  changes mode (300 MHz on the H4) could leave a few nonsense points;
+  they are now replaced from their neighbours after every calibration
+- H4 build leaves out backup-register restore, data smoothing, grid values
+  and resonance search (Classic-only) to make room
 - Jog wheel direction fixed for the ports-on-top screen (rolling up moves
   up); the flipped screen swaps it back, and Settings > Jog still reverses it
 - Fixed: 201-point builds never drew DipStick (the Classic Smith chart

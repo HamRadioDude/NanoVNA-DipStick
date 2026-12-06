@@ -259,7 +259,7 @@ void dt_tune_read(float *s, float *r, float *x) {
 
 _Static_assert(offsetof(properties_t, _cal_data) + CAL_TYPE_COUNT * DT_OLD_POINTS * 8 + 4 <= DT_OLD_SIZE, "stock record fits its slot");
 
-static uint32_t dt_old_checksum(const uint32_t *p, uint32_t len) {   // same sum as data_storage.c
+uint32_t dt_old_checksum(const uint32_t *p, uint32_t len) {   // same sum as data_storage.c
   uint32_t v = 0;
   for (len /= 4; len; len--) v = ((v >> 31) | (v << 1)) + *p++;
   return v;
@@ -304,6 +304,7 @@ int dt_import_old_cal(void) {
     for (int m = 0; m < MARKERS_MAX; m++)                     // marker positions from the longer sweep
       if (current_props._markers[m].index >= n_new) current_props._markers[m].index = n_new - 1;
     current_props._reserved = DT_CAL_IMPORTED;
+    dt_cal_repair();
     caldata_save(dst);
     DT_LOG("import %d: %u-%u %dpt -> slot %d", j, h->_cal_frequency0, h->_cal_frequency1, n_old, dst);
     done++;
@@ -312,6 +313,53 @@ int dt_import_old_cal(void) {
   return done;
 }
 #endif
+
+//------------------------------------------------------------------------------
+// Calibration spike repair. Right after the signal generator changes mode
+// (300 MHz on the H4) the first few readings can be taken before it settles,
+// leaving a short run of nonsense error terms. Any point more than 0.1 away
+// from the median of its 7 neighbours is replaced by a straight line between
+// the nearest good points. Real steps between modes are far smaller than that.
+// Returns the number of points repaired.
+//------------------------------------------------------------------------------
+static float dt_med7(float *v, int n) {
+  for (int i = 1; i < n; i++)
+    for (int j = i; j > 0 && v[j] < v[j - 1]; j--) { float t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; }
+  return v[n / 2];
+}
+
+int dt_cal_repair(void) {
+  static uint8_t bad[SWEEP_POINTS_MAX];
+  int n = cal_sweep_points, fixed = 0;
+  if (n > SWEEP_POINTS_MAX) n = SWEEP_POINTS_MAX;
+  for (int k = 0; k < 3; k++) {                      // directivity, source match, tracking
+    float (*x)[2] = current_props._cal_data[k];
+    for (int i = 0; i < n; i++) {
+      float re[7], im[7];
+      int lo = i - 3 < 0 ? 0 : i - 3, hi = i + 4 > n ? n : i + 4, m = 0;
+      for (int j = lo; j < hi; j++, m++) { re[m] = x[j][0]; im[m] = x[j][1]; }
+      float dr = x[i][0] - dt_med7(re, m), di = x[i][1] - dt_med7(im, m);
+      bad[i] = dr * dr + di * di > 0.01f;
+    }
+    for (int i = 0; i < n; i++) {
+      if (!bad[i]) continue;
+      int a = i - 1, b = i + 1;
+      while (a >= 0 && bad[a]) a--;
+      while (b < n && bad[b]) b++;
+      for (int c = 0; c < 2; c++) {
+        float v;
+        if (a < 0 && b >= n) v = x[i][c];
+        else if (a < 0) v = x[b][c];
+        else if (b >= n) v = x[a][c];
+        else { float t = (float)(i - a) / (float)(b - a); v = x[a][c] * (1.0f - t) + x[b][c] * t; }
+        x[i][c] = v;
+      }
+      fixed++;
+    }
+  }
+  if (fixed) DT_LOG("cal repair: %d points", fixed);
+  return fixed;
+}
 
 // Returns saved slot that was loaded, or -1 if none matched
 int dt_select_band(int b) {

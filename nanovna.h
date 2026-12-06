@@ -46,8 +46,12 @@
 #define __DFU_SOFTWARE_MODE__
 // Add RTC clock support
 #define __USE_RTC__
-// Add RTC backup registers support
+// Add RTC backup registers support (restores the last sweep at power-on).
+// Off on the H4: DipStick picks the band itself, and a restored point count
+// from a 401-point build could overrun the 201-point arrays.
+#ifndef NANOVNA_F303
 #define __USE_BACKUP__
+#endif
 // Add SD card support, req enable RTC (additional settings for file system see FatFS lib ffconf.h)
 #define __USE_SD_CARD__
 // Use unique serial string for USB
@@ -57,7 +61,9 @@
 #define __USE_SERIAL_CONSOLE__
 #endif
 // Add show y grid line values option
+#ifndef NANOVNA_F303   // Classic-only grid values: off in DipStick to fit
 #define __USE_GRID_VALUES__
+#endif
 // Add remote desktop option
 #define __REMOTE_DESKTOP__
 // Add RLE8 compression capture image format
@@ -75,7 +81,9 @@
 // Use cache for window function used by FFT (but need FFT_SIZE*sizeof(float) RAM)
 //#define USE_FFT_WINDOW_BUFFER
 // Enable data smooth option
+#ifndef NANOVNA_F303   // Classic-only data smoothing: off in DipStick to fit
 #define __USE_SMOOTH__
+#endif
 // Enable optional change digit separator for locales (dot or comma, need for correct work some external software)
 #define __DIGIT_SEPARATOR__
 // Use table for frequency list (if disabled use real time calc)
@@ -115,7 +123,9 @@
 // Enable S11 cable measure option
 #define __S11_CABLE_MEASURE__
 // Enable S11 resonance search option
+#ifndef NANOVNA_F303   // Classic-only resonance search: off in DipStick to fit
 #define __S11_RESONANCE_MEASURE__
+#endif
 // Dude Tested antenna analyzer screen + ham band presets
 // (H4 only for now; the 2.8" H needs the lite feature profile to fit)
 #if defined(NANOVNA_F303)
@@ -1000,6 +1010,9 @@ extern int8_t dt_band;
 void dt_enter(void);
 int  dt_select_band(int b);
 int  dt_import_old_cal(void);
+int  dt_cal_repair(void);
+uint32_t dt_old_checksum(const uint32_t *p, uint32_t len);
+#define DT_CAL_FROM_SD  0xD2      // properties._reserved: loaded from the SD card on first start
 #ifdef DT_DEBUG
 void dt_logf(const char *fmt, ...);
 #define DT_LOG(...) dt_logf(__VA_ARGS__)
@@ -1530,3 +1543,8 @@ int plot_printf(char *str, int, const char *fmt, ...);
 #define define_to_STR(x)  STR1(x)
 #define SWAP(type, x, y) {type t = x; x=y; y=t;}
 /*EOF*/
+
+// DipStick debug log: a no-op unless the H4 debug build defines it
+#ifndef DT_LOG
+#define DT_LOG(...) do {} while (0)
+#endif
