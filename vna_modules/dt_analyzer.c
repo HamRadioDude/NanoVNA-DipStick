@@ -372,6 +372,7 @@ int dt_select_band(int b) {
   if (slot < 0) slot = dt_find_cal_slot(lo, hi);
   DT_LOG("band %d slot %d", b, slot);
   if (slot >= 0) load_properties(slot);
+  else cal_status &= ~CALSTAT_APPLY;                 // a calibration for another range would be wrong here: show NO CAL
   set_sweep_frequency(ST_START, start);
   set_sweep_frequency(ST_STOP,  stop);
   dt_band = b;

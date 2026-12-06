@@ -1,5 +1,14 @@
 # Dude Tested firmware changelog
 
+## DT-0.92
+- Band ▲ / ▼ now also open bands with no calibration (e.g. LoRa 433 to
+  LoRa 868). They show NO CAL, NOT CALIBRATED and a CAL key instead of being
+  skipped, so it doesn't look like the key did nothing.
+- Soft keys are drawn as buttons (filled, outlined, with gaps) in every
+  theme. Before, only the last key stood out and the others looked like
+  plain text on the dark themes.
+- No star rating when there is no calibration (readings are rough)
+
 ## DT-0.91
 - Type a frequency in Tune Mode: FREQ (or tap the frequency) opens a number
   pad. Type e.g. 14.074 and press MHz, or 7150 and press kHz. Jog push is

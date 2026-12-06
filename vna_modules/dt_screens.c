@@ -154,8 +154,11 @@ static void soft_keys(const dt_model_t *m) {
     int x, w;
     key_geometry(m, k, &x, &w);
     bool main = (k == n - 1);
-    if (main) dt_rect(x, DT_KEYS_Y + 1, w, DT_KEYS_H - 1, T->accent);
-    else if (k) dt_vline(x, DT_KEYS_Y + 1, DT_KEYS_H - 1, 1, T->rule);
+    // Every key is drawn as a button (filled, outlined, a gap between keys) so it
+    // reads as one in every theme; the main action is filled with the accent color
+    int bx = x + 2, bw = w - 4, by = DT_KEYS_Y + 4, bh = DT_KEYS_H - 7;
+    if (main) dt_rect(bx, by, bw, bh, T->accent);
+    else { dt_rect(bx, by, bw, bh, T->panel); dt_frame(bx, by, bw, bh, 1, T->border); }
     dt_color_t c = main ? T->on_accent : T->accent_text;
     if (m->keys[k][0] == DT_KEY_DOWN[0])    tri_down(x + w / 2, DT_KEYS_Y + DT_KEYS_H / 2, 9, c);
     else if (m->keys[k][0] == DT_KEY_UP[0]) tri_up(x + w / 2, DT_KEYS_Y + DT_KEYS_H / 2, 9, c);

@@ -212,7 +212,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -300,7 +300,10 @@ int main(void) {
   dt_select_band(18); dt_band = 18; key(0); expect("LoRa 915 steps down to LoRa 868, not 33cm", dt_band == 17);
   dt_select_band(19); dt_band = 19; key(2); expect("Airband up: MURS (services by frequency)", dt_band == 20);
   dt_select_band(23); dt_band = 23; key(2); expect("CB up: Airband", dt_band == 19);
-  dt_select_band(14); dt_band = 14; key(2); expect("33cm up skips uncalibrated 23cm", dt_band == 14);
+  dt_select_band(14); dt_band = 14; key(2); loop_once(); dt_build_model();
+  expect("33cm up opens uncalibrated 23cm anyway", U.view == V_CHECK && dt_band == 15 && frequency0 == 1210000000U);
+  expect("...showing NO CAL and the CAL key", M.cal == 0 && M.uncal && !strcmp(M.keys[3], "CAL") && !M.stars); shot("check_step_nocal");
+  key(0); loop_once(); dt_build_model(); expect("back down to 33cm: calibrated again", dt_band == 14 && M.cal == 1 && !M.uncal);
   key(4); expect_view(V_MENU, M_CHECK);
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
 
@@ -525,11 +528,20 @@ int main(void) {
   }
 
   printf("14. Every screen fits its display list\n");
-  for (int v = V_MENU; v <= V_TUNE; v++) {
+  for (int v = V_MENU; v <= V_KEYPAD; v++) {
     dt_go(v, 0); dt_render();
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());
   }
+
+  printf("15. Soft keys in every theme\n");
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
+  for (int t = 0; t < DT_THEME_COUNT; t++) {
+    DT_CFG_THEME = t; dt_render();
+    char n[24]; snprintf(n, sizeof n, "keys_theme%d", t); shot(n);
+    expect("check screen fits", !dt_gfx_overflow());
+  }
+  DT_CFG_THEME = 0;
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

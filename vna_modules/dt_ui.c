@@ -314,7 +314,7 @@ static void dt_build_model(void) {
     if (U.have) {
       M.flags = U.res.flags; M.swr = U.res.swr; M.r = U.res.r; M.x = U.res.x;
       M.f_dip = U.res.f_dip; M.bw = U.res.bw_hi - U.res.bw_lo; M.stamp = U.res.stamp;
-      if ((U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN)) M.stars = dt_stars(U.res.swr);
+      if ((U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN) && !M.uncal) M.stars = dt_stars(U.res.swr);   // no stars for rough readings
       if (M.band_hi > M.band_lo) { M.swr_edge_lo = dt_swr_at_freq(M.band_lo); M.swr_edge_hi = dt_swr_at_freq(M.band_hi); }
       int n = sweep_points < DT_CURVE_MAX ? sweep_points : DT_CURVE_MAX;
       for (int i = 0; i < n; i++) M.curve[i] = dt_swr_point(i * (sweep_points - 1) / (n - 1));
@@ -451,7 +451,7 @@ static void dt_build_model(void) {
       M.flags = DTM_VALID | (U.tune_swr > 50.0f || U.tune_swr != U.tune_swr ? DTM_OPEN : 0);
       M.swr = U.tune_swr; M.r = U.tune_r; M.x = U.tune_x;
       M.tune_best = U.tune_best;
-      if (!(M.flags & DTM_OPEN)) M.stars = dt_stars(U.tune_swr);
+      if (!(M.flags & DTM_OPEN) && !M.uncal) M.stars = dt_stars(U.tune_swr);
     }
     dt_set_keys("STEP", "\x81", "+", "FREQ");
     M.keys[4] = "MENU";
@@ -773,8 +773,8 @@ static void dt_open_band(int b) {
   if (DT_CFG_BAND != b + 1) { DT_CFG_BAND = b + 1; dt_save_config(); }   // power up on this band next time
 }
 
-// BAND up / down on Antenna Check: the next calibrated band above or below this
-// one, by frequency. The amateur bands (HF and VHF/UHF) are one chain, so 10m
+// BAND up / down on Antenna Check: the next band above or below this one, by
+// frequency. A band with no calibration still opens, showing NO CAL and a CAL key. The amateur bands (HF and VHF/UHF) are one chain, so 10m
 // steps up to 6m; LoRa and the other services each step among themselves.
 static int dt_band_step_target(int dir) {
   if (dt_band < 0) return -1;
@@ -788,7 +788,6 @@ static int dt_band_step_target(int dir) {
     freq_t f = dt_bands[b].lo;
     if (dir > 0 ? f <= cur : f >= cur) continue;
     if (best >= 0 && (dir > 0 ? f >= dt_bands[best].lo : f <= dt_bands[best].lo)) continue;
-    if (dt_band_cal_slot(b) < 0) continue;         // skip bands with no calibration
     best = b;
   }
   return best;
@@ -796,7 +795,7 @@ static int dt_band_step_target(int dir) {
 
 static void dt_band_step(int dir) {
   int b = dt_band_step_target(dir);
-  if (b < 0) return;                               // already at the end, or nothing calibrated past it
+  if (b < 0) return;                               // already at the end
   U.cmp_seq = 0;
   U.have = false;                                  // old band's sweep is not this band's
   dt_select_band(b);
