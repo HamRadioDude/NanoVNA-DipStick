@@ -99,6 +99,14 @@ static freq_t getFrequency(int i) { return frequency0 + (uint64_t)(frequency1 - 
 static freq_t getFrequencyStep(void) { return (frequency1 - frequency0) / (sweep_points - 1); }
 static freq_t get_sweep_frequency(int t) { return t == ST_CENTER ? frequency0 / 2 + frequency1 / 2 : t == ST_START ? frequency0 : frequency1; }
 static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
+#define VNA_PI 3.14159265358979323846f
+#define vna_atan2f atan2f
+#define vna_log10f_x_10(x) (10.0f * log10f(x))
+typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;   // as in nanovna.h
+#define DT_CABLE_VALID   0x01
+#define DT_CABLE_SHORT   0x02
+#define DT_CABLE_LOADED  0x04
+#define DT_CABLE_ALIAS   0x08
 #define DT_CFG_FLAGS_RAW  config._reserved[1]
 #define DT_FLAG_Z75       0x10
 float dt_port_z(void);
@@ -147,7 +155,9 @@ static void lcd_bulk(int x, int y, int w, int h) {
 //------------------------------------------------------------------------------
 // Simulated world: an antenna (sum of series-RLC resonances) and the cal parts
 //------------------------------------------------------------------------------
-enum { PART_ANTENNA, PART_OPEN, PART_SHORT, PART_LOAD, PART_NOTHING };
+enum { PART_ANTENNA, PART_OPEN, PART_SHORT, PART_LOAD, PART_NOTHING, PART_CABLE };
+// Cable on PORT 1: length, velocity factor, far end (+1 open, -1 short, 0.1 an antenna), loss k*sqrt(MHz) dB per 10 m
+static double cab_len = 10, cab_vf = 0.78, cab_end = 1, cab_k = 0.05;
 static int attached = PART_ANTENNA;
 static struct { double fr, rr, q; } res[4] = {{14.05e6, 60, 12}}; static int n_res = 1;
 
@@ -163,6 +173,10 @@ static double complex part_gamma(int part, double f) {
     case PART_OPEN: case PART_NOTHING: return 1;
     case PART_SHORT: return -1;
     case PART_LOAD: return 0;
+    case PART_CABLE: {
+      double loss_db = cab_k * sqrt(f / 1e6) * cab_len / 10;          // one way
+      return cab_end * pow(10, -2 * loss_db / 20) * cexp(-I * 4 * M_PI * f * cab_len / (cab_vf * 299792458.0));
+    }
   }
   return antenna_gamma(f);
 }
@@ -221,7 +235,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -552,13 +566,46 @@ int main(void) {
   key(3); expect_view(V_MENU, M_RX);
   dt_go(V_CHART, 0); long_push(); expect_view(V_MENU, M_RX);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-  expect("no Classic Mode in the menu", M_COUNT == 9 && S_COUNT == 8);
+  expect("no Classic Mode in the menu", M_COUNT == 10 && S_COUNT == 8);
   DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old Classic flag set", U.active);
   DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC;
   expect("later starts do not import again", import_calls == 1);
   slots[6] = slots[0]; slots[6]._reserved = DT_CAL_IMPORTED; slot_used[6] = true;
   expect("an imported slot is named IMPORTED", !strcmp(dt_slot_name(6), "IMPORTED"));
   slot_used[6] = false;
+
+  printf("11a. Cable Check\n");
+  dt_go(V_MENU, M_CABLE); push(); expect_view(V_CABLE, -1); dt_build_model();
+  expect("starts with nothing measured, feet, RG-58", !M.cab_flags && M.cab_feet && !strcmp(M.cab_coax, "RG-58"));
+  shot("cable_start");
+  jog(1); expect("jog picks RG-8X (VF 0.78)", DT_COAX_IDX == 1);
+  dt_build_model(); expect("theme kept", M.theme == 0);
+  attached = PART_CABLE; cab_len = 10; cab_end = 1;
+  push(); dt_build_model();
+  expect("measured: valid, open end", (M.cab_flags & DT_CABLE_VALID) && !(M.cab_flags & DT_CABLE_SHORT) && !(M.cab_flags & DT_CABLE_LOADED));
+  printf("     length %.3f m (true 10.000)\n", M.cab_len);
+  expect("10 m cable reads within 1%", fabs(M.cab_len - 10) < 0.1);
+  expect("loss at 28 and 146 MHz, more at 146", M.cab_loss_hf > 0.15f && M.cab_loss_vhf > M.cab_loss_hf);
+  printf("     loss %.2f dB at 28 MHz (true %.2f), %.2f dB at 146 MHz (true %.2f)\n", M.cab_loss_hf, 0.05 * sqrt(28.0), M.cab_loss_vhf, 0.05 * sqrt(146.0));
+  expect("loss within 0.05 dB", fabs(M.cab_loss_hf - 0.05 * sqrt(28.0)) < 0.05 && fabs(M.cab_loss_vhf - 0.05 * sqrt(146.0)) < 0.05);
+  expect("back on the band's calibration afterwards", cal_frequency0 == slots[dt_band_cal_slot(dt_band)]._cal_frequency0);
+  dt_render(); expect("cable screen fits", !dt_gfx_overflow()); shot("cable_10m");
+  key(1); dt_build_model(); expect("units: metres", !M.cab_feet && (DT_CFG_FLAGS & DT_FLAG_METRES)); key(1);
+  cab_len = 0.8; push(); dt_build_model(); printf("     short jumper %.3f m (true 0.800)\n", M.cab_len);
+  expect("0.8 m jumper within 3 cm", fabs(M.cab_len - 0.8) < 0.03);
+  cab_len = 60; push(); dt_build_model(); printf("     long run %.2f m (true 60.00)\n", M.cab_len);
+  expect("60 m run within 1%", fabs(M.cab_len - 60) < 0.6);
+  cab_len = 25; cab_end = -1; push(); dt_build_model(); printf("     short at %.2f m (true 25.00)\n", M.cab_len);
+  expect("shorted far end: flagged, distance to it", (M.cab_flags & DT_CABLE_SHORT) && fabs(M.cab_len - 25) < 0.25);
+  dt_render(); shot("cable_short");
+  cab_end = 0.1; push(); dt_build_model(); expect("antenna still on the end: says so", (M.cab_flags & DT_CABLE_LOADED));
+  cab_end = 1; cab_len = 10;
+  { properties_t s0 = slots[0], s1 = slots[1], s2 = slots[2]; bool u0 = slot_used[0], u1 = slot_used[1], u2 = slot_used[2];
+    slot_used[0] = slot_used[1] = slot_used[2] = false;
+    push(); dt_build_model(); expect("no calibration: asks for one", M.cab_nocal && !M.cab_flags);
+    slots[0] = s0; slots[1] = s1; slots[2] = s2; slot_used[0] = u0; slot_used[1] = u1; slot_used[2] = u2; }
+  key(2); expect_view(V_MENU, M_CABLE);
+  DT_CFG_THEME &= 0x0F; attached = PART_ANTENNA;
 
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();
@@ -579,7 +626,7 @@ int main(void) {
   }
 
   printf("14. Every screen fits its display list\n");
-  for (int v = V_MENU; v <= V_CHART; v++) {
+  for (int v = V_MENU; v <= V_CABLE; v++) {
     dt_go(v, 0); dt_render();
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());

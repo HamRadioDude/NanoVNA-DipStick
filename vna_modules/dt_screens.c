@@ -901,6 +901,56 @@ static void build_chart(const dt_model_t *m) {
   soft_keys(m);
 }
 
+
+//------------------------------------------------------------------------------
+// Cable Check
+//------------------------------------------------------------------------------
+static char *fmt_len(char *p, float m, bool feet) {
+  float v = feet ? m * 3.28084f : m;
+  p = dt_fmt_fixed(p, v, v < 10 ? 2 : 1);
+  return cat(p, feet ? " ft" : " m");
+}
+
+static void build_cable(const dt_model_t *m) {
+  char b1[32], b2[24];
+  int y = DT_STATUS_H, h = 100;
+  bool ok = (m->cab_flags & 0x01) && !(m->cab_flags & 0x04) && !m->cab_busy;   // valid, not loaded
+  bool alias = m->cab_flags & 0x08, shorted = m->cab_flags & 0x02;
+  highlight(y, h, T->accent);
+  dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, shorted ? "DISTANCE TO SHORT" : "LENGTH");
+  if (m->cab_busy) dt_text(18, y + 34, &dt_font_big, T->accent_text, DT_LEFT, "Measuring...");
+  else if (ok && !alias) {
+    float v = m->cab_feet ? m->cab_len * 3.28084f : m->cab_len;
+    dt_fmt_fixed(b1, v, v < 10 ? 2 : 1);
+    int w = dt_text_width(&dt_font_huge, b1);
+    dt_text(14, y + 22, &dt_font_huge, T->strong, DT_LEFT, dt_strdup(b1));
+    dt_text(14 + w + 6, y + 62, &dt_font_big, T->text, DT_LEFT, m->cab_feet ? "ft" : "m");
+    fmt_len(b2, m->cab_len, !m->cab_feet);
+    dt_text(DT_W - 14, y + 66, &dt_font_body, T->muted, DT_RIGHT, dt_strdup(b2));
+    dt_text(DT_W - 14, y + 26, &dt_font_big, shorted ? T->warn : T->good, DT_RIGHT, shorted ? "SHORT" : "OPEN END");
+  } else
+    dt_text(18, y + 40, &dt_font_big, T->muted, DT_LEFT, m->cab_flags ? (alias ? "Too long" : "Far end loaded") : "-");
+  y += h;
+  int rh = DT_CHECK_ROW_H;
+  char *p = cat(b1, m->cab_coax); p = cat(p, "  VF "); dt_fmt_fixed(p, m->cab_vf, 2);
+  row(y, rh, "COAX", dt_strdup(b1), T->accent_text); y += rh;
+  row(y, rh, "FAR END", !ok ? "-" : shorted ? "short: a fault?" : "open", shorted ? T->warn : T->text); y += rh;
+  if (m->cab_loss_hf >= 0) { p = dt_fmt_fixed(b1, m->cab_loss_hf, 2); cat(p, " dB"); }
+  row(y, rh, "LOSS AT 28 MHz", m->cab_loss_hf >= 0 && m->cab_flags && !(m->cab_flags & 0x04) ? dt_strdup(b1) : "-", T->text); y += rh;
+  if (m->cab_loss_vhf >= 0) { p = dt_fmt_fixed(b1, m->cab_loss_vhf, 2); cat(p, " dB"); }
+  row(y, rh, "LOSS AT 146 MHz", m->cab_loss_vhf >= 0 && m->cab_flags && !(m->cab_flags & 0x04) ? dt_strdup(b1) : "-", T->text); y += rh;
+  y += 12;
+  const char *msg =
+      m->cab_nocal ? "Needs a calibration first: Calibrate > HF all bands (and VHF/UHF for short cables and 146 MHz loss)." :
+      (m->cab_flags & 0x04) ? "Most of the signal is soaked up at the far end: an antenna or load is still connected. Disconnect it and measure again." :
+      alias ? "Longer than this sweep can follow. Try again: very long runs may need to be checked in sections." :
+      !m->cab_flags ? "Connect the cable to PORT 1 and leave the far end open (nothing on it). Pick the coax type, then press MEASURE." :
+      shorted ? "The far end reads as a short. If it should be open, there is a short (or crushed spot) at this distance." :
+      "Length uses the coax type's velocity factor. Loss is one way, through the whole cable.";
+  wrap(18, y, DT_W - 36, &dt_font_body, T->para, msg, 18);
+  soft_keys(m);
+}
+
 //------------------------------------------------------------------------------
 // Frequency keypad
 //------------------------------------------------------------------------------
@@ -949,5 +999,6 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_TUNE:     status_bar(m); build_tune(m); soft_keys(m); break;
     case DT_SCR_KEYPAD:   status_bar(m); build_keypad(m); soft_keys(m); break;
     case DT_SCR_CHART:    status_bar(m); build_chart(m); break;
+    case DT_SCR_CABLE:    status_bar(m); build_cable(m); break;
   }
 }

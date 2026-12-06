@@ -25,6 +25,7 @@ enum {
   DT_SCR_TUNE,         // one frequency, live
   DT_SCR_KEYPAD,       // type a frequency
   DT_SCR_CHART,        // SWR, Smith or R / X chart with a marker
+  DT_SCR_CABLE,        // cable length, loss and far end
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
@@ -85,6 +86,13 @@ typedef struct {
   uint32_t mk_f;               // marker frequency
   float ca[DT_CHART_MAX];      // SWR / gamma real / R
   float cb[DT_CHART_MAX];      // -    / gamma imag / X
+  // cable check
+  uint8_t cab_flags;           // DT_CABLE_* (0 = not measured yet), plus busy below
+  uint8_t cab_busy, cab_feet, cab_nocal;
+  float cab_len;               // metres
+  float cab_vf;
+  const char *cab_coax;
+  float cab_loss_hf, cab_loss_vhf;   // dB one way, < 0 = not measured
   // keypad
   const char *kp_text;         // digits typed so far
   const char *kp_err;          // why the last entry was refused, or NULL

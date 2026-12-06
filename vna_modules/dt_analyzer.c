@@ -242,6 +242,68 @@ static int dt_find_cal_slot(freq_t lo, freq_t hi) {
   return best;
 }
 
+int dt_cal_slot_for(freq_t lo, freq_t hi) { return dt_find_cal_slot(lo, hi); }
+
+//------------------------------------------------------------------------------
+// Cable Check. With the far end open, a cable's reflection keeps its size but
+// its phase turns steadily with frequency: the slope gives the round-trip delay,
+// so the length once the velocity factor is known. The phase at 0 Hz says open
+// (0) or short (180 deg), and the size gives the loss: half the return loss.
+//------------------------------------------------------------------------------
+static float dt_wrap(float a) {
+  while (a >  VNA_PI) a -= 2 * VNA_PI;
+  while (a < -VNA_PI) a += 2 * VNA_PI;
+  return a;
+}
+
+static float dt_loss_at(freq_t f) {
+  int n = sweep_points, i = 0;
+  if (frequency1 > frequency0 && f > frequency0)
+    i = f >= frequency1 ? n - 1 : (int)((uint64_t)(f - frequency0) * (n - 1) / (frequency1 - frequency0));
+  float m = 0; int k = 0;                            // average a few points: steadier
+  for (int j = i - 2; j <= i + 2; j++) if (j >= 0 && j < n) { m += vna_sqrtf(measured[0][j][0] * measured[0][j][0] + measured[0][j][1] * measured[0][j][1]); k++; }
+  m /= k;
+  if (m > 1) m = 1;
+  if (m < 1e-4f) m = 1e-4f;
+  return -vna_log10f_x_10(m);                        // one way: half of -20 log10 |G|
+}
+
+void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
+  int n = sweep_points;
+  c->flags = 0;
+  if (n < 8) return;
+  // Least squares on the unwrapped phase against frequency (MHz, for float range)
+  float prev = 0, unw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, mag = 0, maxstep = 0;
+  for (int i = 0; i < n; i++) {
+    const float *v = measured[0][i];
+    float ph = vna_atan2f(v[1], v[0]);
+    if (i) {
+      float d = dt_wrap(ph - prev);
+      if (d < 0 ? -d > maxstep : d > maxstep) maxstep = d < 0 ? -d : d;
+      unw += d;
+    } else unw = ph;
+    prev = ph;
+    float x = getFrequency(i) * 1e-6f;
+    sx += x; sy += unw; sxx += x * x; sxy += x * unw;
+    mag += vna_sqrtf(v[0] * v[0] + v[1] * v[1]);
+  }
+  mag /= n;
+  float den = n * sxx - sx * sx;
+  if (den <= 0) return;
+  float slope = (n * sxy - sx * sy) / den;           // rad per MHz
+  float icpt = (sy - slope * sx) / n;                // phase at 0 Hz
+  c->flags = DT_CABLE_VALID;
+  if (mag < 0.3f) c->flags |= DT_CABLE_LOADED;       // most of the signal is absorbed at the far end
+  if (maxstep > 0.75f * VNA_PI) c->flags |= DT_CABLE_ALIAS;
+  float e = dt_wrap(icpt);
+  if (e > VNA_PI / 2 || e < -VNA_PI / 2) c->flags |= DT_CABLE_SHORT;
+  c->delay = -slope / (2 * VNA_PI) * 1e-6f;          // seconds, round trip
+  if (c->delay < 0) c->delay = 0;
+  c->f_lo = f_lo; c->f_hi = f_hi;
+  c->loss_lo = dt_loss_at(f_lo);
+  c->loss_hi = dt_loss_at(f_hi);
+}
+
 int dt_band_cal_slot(int b) {
   if (b < 0 || b >= DT_BAND_COUNT) return -1;
   return dt_find_cal_slot(dt_bands[b].lo, dt_bands[b].hi);

@@ -1047,6 +1047,19 @@ float dt_swr_point(int i);
 #define DT_CFG_FLAGS_RAW  config._reserved[1]
 #define DT_FLAG_Z75       0x10      // SWR and Smith against 75 ohm instead of 50
 float dt_port_z(void);
+// Cable Check: analysis of an S11 sweep of a cable with its far end open (or shorted)
+typedef struct {
+  uint8_t flags;               // DT_CABLE_*
+  float delay;                 // round-trip delay in seconds
+  float loss_lo, loss_hi;      // one-way loss in dB at f_lo and f_hi
+  freq_t f_lo, f_hi;
+} dt_cable_t;
+#define DT_CABLE_VALID   0x01
+#define DT_CABLE_SHORT   0x02  // far end reads as a short (or a short in the cable)
+#define DT_CABLE_LOADED  0x04  // far end terminated: an antenna or load is still on it
+#define DT_CABLE_ALIAS   0x08  // too long for this sweep to measure
+void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi);
+int  dt_cal_slot_for(freq_t lo, freq_t hi);
 // One sweep point: reflection (gamma) and impedance R + jX in ohms
 void  dt_point(int i, float *gr, float *gi, float *r, float *x);
 // SWR and impedance R + jX at the sweep point nearest f
