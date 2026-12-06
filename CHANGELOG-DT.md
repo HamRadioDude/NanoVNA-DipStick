@@ -1,5 +1,15 @@
 # Dude Tested firmware changelog
 
+## DT-0.93
+- Antenna Check's big number is now the SWR at your TARGET frequency (where
+  you'll operate), with GOOD / OK / HIGH and the stars rating it. Before, it
+  was the lowest SWR in the sweep, which is misleading when that lowest point
+  is just the edge of the sweep.
+- New BEST SWR row: the lowest SWR and its frequency, e.g. "1.20 at 14.050
+  MHz", or "1.24 at low edge" in orange when the real dip is outside the sweep
+- The impedance row is now at the target too (Z AT TARGET)
+- SHORTEN / LENGTHEN hint unchanged
+
 ## DT-0.92
 - Band ▲ / ▼ now also open bands with no calibration (e.g. LoRa 433 to
   LoRa 868). They show NO CAL, NOT CALIBRATED and a CAL key instead of being

@@ -60,7 +60,8 @@ typedef struct {
   uint8_t key_wide_last;       // 1: last key takes double width (3 keys)
   // antenna check
   uint8_t flags;
-  float swr, r, x, swr_edge_lo, swr_edge_hi;
+  float swr, r, x, swr_edge_lo, swr_edge_hi;   // swr: best (at the dip); r, x: at the dip
+  float t_swr, t_r, t_x;       // at the target frequency (the big number and the impedance row)
   uint32_t f_dip, bw, target, f0, f1, band_lo, band_hi;
   float curve[DT_CURVE_MAX];   // SWR across the sweep
   uint8_t curve_n;

@@ -1038,6 +1038,8 @@ typedef struct {
 } dt_result_t;
 void  dt_analyze(dt_result_t *out);
 float dt_swr_point(int i);
+// SWR and impedance R + jX at the sweep point nearest f
+void  dt_at_freq(freq_t f, float *swr, float *r, float *x);
 float dt_swr_at_freq(freq_t f);
 // Full-screen DT interface (portrait)
 #define __DT_UI__

@@ -314,7 +314,9 @@ static void dt_build_model(void) {
     if (U.have) {
       M.flags = U.res.flags; M.swr = U.res.swr; M.r = U.res.r; M.x = U.res.x;
       M.f_dip = U.res.f_dip; M.bw = U.res.bw_hi - U.res.bw_lo; M.stamp = U.res.stamp;
-      if ((U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN) && !M.uncal) M.stars = dt_stars(U.res.swr);   // no stars for rough readings
+      dt_at_freq(M.target, &M.t_swr, &M.t_r, &M.t_x);
+      // Stars rate the SWR at the target: that's where you'll operate
+      if ((U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN) && !M.uncal) M.stars = dt_stars(M.t_swr);   // no stars for rough readings
       if (M.band_hi > M.band_lo) { M.swr_edge_lo = dt_swr_at_freq(M.band_lo); M.swr_edge_hi = dt_swr_at_freq(M.band_hi); }
       int n = sweep_points < DT_CURVE_MAX ? sweep_points : DT_CURVE_MAX;
       for (int i = 0; i < n; i++) M.curve[i] = dt_swr_point(i * (sweep_points - 1) / (n - 1));

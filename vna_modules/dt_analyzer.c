@@ -165,6 +165,15 @@ void dt_analyze(dt_result_t *out) {
   out->stamp = dt_stamp_visible();
 }
 
+void dt_at_freq(freq_t f, float *s, float *r, float *x) {
+  int i = 0;
+  if (frequency1 > frequency0 && sweep_points >= 2 && f > frequency0)
+    i = f >= frequency1 ? sweep_points - 1
+                        : (int)(((uint64_t)(f - frequency0) * (sweep_points - 1) + (frequency1 - frequency0) / 2) / (frequency1 - frequency0));
+  const float *v = measured[0][i];
+  *s = swr(i, v); *r = resistance(i, v); *x = reactance(i, v);
+}
+
 float dt_swr_point(int i) {
   if (i < 0) i = 0;
   if (i >= sweep_points) i = sweep_points - 1;

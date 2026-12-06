@@ -22,9 +22,10 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
 - **Calibration wizard**: an arrow points at PORT 1, then OPEN, SHORT, LOAD.
   If you attach the wrong part it tells you ("That reads like an OPEN").
   Calibrations are saved by range: HF all bands, VHF/UHF, LoRa/33cm, or one band.
-- **Antenna Check**: large SWR at the dip, dip frequency, impedance, 2:1
-  bandwidth, SWR at both band edges, and a **lengthen / shorten** hint against
-  your target frequency.
+- **Antenna Check**: large SWR at your target frequency with a star rating,
+  the best SWR and where it is (flagged when the dip is past the sweep edge),
+  impedance at the target, 2:1 bandwidth, SWR at both band edges, and a
+  **lengthen / shorten** hint.
 - **Band presets**: 160m to 23cm, LoRa 433/868/915, Airband, MURS, Marine,
   GMRS/FRS and CB. Each shows which saved calibration covers it.
 - **Band ▲ / ▼**: the arrow keys either side of BAND in Antenna Check step to

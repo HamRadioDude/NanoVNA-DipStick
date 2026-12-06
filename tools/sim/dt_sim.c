@@ -307,7 +307,17 @@ int main(void) {
   key(4); expect_view(V_MENU, M_CHECK);
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
 
-  dt_build_model(); expect("1.20 at the dip earns 5 stars", M.stars == 5);
+  printf("4f. Target SWR is the big number, best SWR in its own row\n");
+  dt_build_model();
+  expect("big number is the SWR at the 14.175 target, worse than the dip", M.t_swr > M.swr + 0.1f && fabsf(M.swr - 1.20f) < 0.02f);
+  expect("stars rate the target SWR", M.stars == dt_stars(M.t_swr) && M.stars < 5);
+  dt_target_freq = 14050000; dt_build_model();
+  expect("target on the dip: big number 1.20, 5 stars", fabsf(M.t_swr - 1.20f) < 0.03f && M.stars == 5);
+  dt_render(); shot("check_target_on_dip");
+  res[0] = (typeof(res[0])){13.70e6, 50, 12}; loop_once(); dt_build_model();
+  expect("dip below the sweep: flagged, target SWR still shown", (M.flags & DTM_DIP_BELOW) && M.t_swr > M.swr);
+  shot("check_dip_below");
+  res[0] = (typeof(res[0])){14.05e6, 60, 12}; dt_target_freq = 14175000; loop_once();
   expect("star scale", dt_stars(1.0f) == 5 && dt_stars(1.21f) == 4 && dt_stars(1.5f) == 4 && dt_stars(1.9f) == 3 &&
          dt_stars(2.4f) == 2 && dt_stars(2.9f) == 1 && dt_stars(3.1f) == 0 && dt_stars(INFINITY) == 0 && dt_stars(NAN) == 0);
   printf("4b. Save and compare\n");

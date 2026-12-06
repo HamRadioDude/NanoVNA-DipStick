@@ -329,38 +329,46 @@ static void build_check(const dt_model_t *m) {
   // Hero row: big SWR
   int y = DT_STATUS_H, h = 100;
   highlight(y, h, T->accent);
-  dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "SWR");
+  dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "SWR AT TARGET");
   if (!(m->flags & DTM_VALID)) {
     dt_text(18, y + 40, &dt_font_big, T->muted, DT_LEFT, "Sweeping...");
   } else if (m->flags & DTM_OPEN) {
     dt_text(18, y + 26, &dt_font_title, T->warn, DT_LEFT, "No load");
     dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT, "Check coax and connector");
   } else {
-    if (m->swr < 9.995f) dt_fmt_fixed(b1, m->swr, 2); else strcpy(b1, "HI");
+    float ts = m->t_swr;                             // the big number: SWR where you'll operate
+    if (ts < 9.995f) dt_fmt_fixed(b1, ts, 2); else strcpy(b1, "HI");
     dt_text(14, y + 4, &dt_font_huge, T->strong, DT_LEFT, dt_strdup(b1));
     const char *tag; dt_color_t tc;
     if (m->flags & DTM_FLAT)   { tag = "FLAT"; tc = T->warn; }
-    else if (m->swr <= 1.5f)   { tag = "GOOD"; tc = T->good; }
-    else if (m->swr <= 2.0f)   { tag = "OK";   tc = T->text; }
+    else if (ts <= 1.5f)       { tag = "GOOD"; tc = T->good; }
+    else if (ts <= 2.0f)       { tag = "OK";   tc = T->text; }
     else                       { tag = "HIGH"; tc = T->warn; }
     dt_text(DT_W - 14, y + 26, &dt_font_big, tc, DT_RIGHT, tag);
     dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, m->ref_label ? m->ref_label :
-            m->swr <= 1.5f ? "under 1.5 : 1" : m->swr <= 2.0f ? "under 2 : 1" : "over 2 : 1");
+            ts <= 1.5f ? "under 1.5 : 1" : ts <= 2.0f ? "under 2 : 1" : "over 2 : 1");
     if (m->stars && !(m->flags & DTM_FLAT)) stars(DT_W - 14, y + 68, &dt_font_star24, m->stars);
   }
   y += h;
   // Detail rows
   int rh = DT_CHECK_ROW_H;
   bool ok = (m->flags & DTM_VALID) && !(m->flags & DTM_OPEN);
-  dt_fmt_freq(b1, m->f_dip);
-  row(y, rh, "DIP FREQUENCY", ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  // Best SWR in the sweep and where it is; at the sweep edge the real dip is further out
+  dt_color_t bc = T->text;
   if (ok) {
-    char *p = dt_fmt_fixed(b1, m->r, 1);
-    p = cat(p, m->x < 0 ? " " MINUS " j" : " + j");
-    p = dt_fmt_fixed(p, m->x < 0 ? -m->x : m->x, 1);
+    char *p = m->swr < 9.995f ? dt_fmt_fixed(b1, m->swr, 2) : cat(b1, "HI");
+    if (m->flags & DTM_DIP_BELOW)      { cat(p, " at low edge");  bc = T->warn; }
+    else if (m->flags & DTM_DIP_ABOVE) { cat(p, " at high edge"); bc = T->warn; }
+    else { p = cat(p, " at "); dt_fmt_freq(p, m->f_dip); }
+  }
+  row(y, rh, "BEST SWR", ok ? dt_strdup(b1) : "-", bc); y += rh;
+  if (ok) {
+    char *p = dt_fmt_fixed(b1, m->t_r, 1);
+    p = cat(p, m->t_x < 0 ? " " MINUS " j" : " + j");
+    p = dt_fmt_fixed(p, m->t_x < 0 ? -m->t_x : m->t_x, 1);
     cat(p, " " OHM);
   }
-  row(y, rh, "IMPEDANCE", ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  row(y, rh, "Z AT TARGET", ok ? dt_strdup(b1) : "-", T->text); y += rh;
   if (m->flags & DTM_BW_VALID) {
     char *p = b1;
     if (m->flags & (DTM_BW_EDGE_LO | DTM_BW_EDGE_HI)) *p++ = '>';
