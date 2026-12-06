@@ -256,6 +256,10 @@ else
 endif
 #Enable if use RTC and need auto select source LSE or LSI
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
+# DipStick debug build (crash screen + dtlog): make TARGET=F303 DT_DEBUG=1
+ifeq ($(DT_DEBUG),1)
+ UDEFS+= -DDT_DEBUG
+endif
 #Enable if install external 32.768kHz clock quartz on PC14 and PC15 pins on STM32 CPU and no VNA_AUTO_SELECT_RTC_SOURCE
 #UDEFS+= -DVNA_USE_LSE
 #UDEFS+= -D__VNA_Z_RENORMALIZATION__ -D__VNA_FAST_RENDER__

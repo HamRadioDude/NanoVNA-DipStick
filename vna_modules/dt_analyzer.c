@@ -272,17 +272,17 @@ int dt_import_old_cal(void) {
   for (int j = 0; j < DT_OLD_SLOTS; j++) {
     const uint8_t *src = (const uint8_t *)(DT_OLD_BASE + j * DT_OLD_SIZE);
     const properties_t *h = (const properties_t *)src;        // header fields only
-    if (h->magic != PROPERTIES_MAGIC || !(h->_cal_status & CALSTAT_APPLY)) continue;
+    if (h->magic != PROPERTIES_MAGIC || !(h->_cal_status & CALSTAT_APPLY)) { DT_LOG("import %d: none", j); continue; }
     int n_old = h->_cal_sweep_points;
     if (n_old < 2 || n_old > DT_OLD_POINTS || h->_cal_frequency1 <= h->_cal_frequency0) continue;
-    if (dt_old_checksum((const uint32_t *)src, len) != *(const uint32_t *)(src + len)) continue;
+    if (dt_old_checksum((const uint32_t *)src, len) != *(const uint32_t *)(src + len)) { DT_LOG("import %d: bad sum", j); continue; }
     // Already here (imported before, or the same range calibrated again)?
     bool have = false;
     for (int id = 0; id < SAVEAREA_MAX && !have; id++) {
       const properties_t *p = get_properties(id);
       have = p && p->_cal_frequency0 == h->_cal_frequency0 && p->_cal_frequency1 == h->_cal_frequency1;
     }
-    if (have) continue;
+    if (have) { DT_LOG("import %d: have %u-%u", j, h->_cal_frequency0, h->_cal_frequency1); continue; }
     int dst = -1;                                             // a free slot, from the top
     for (int id = SAVEAREA_MAX - 1; id >= 0 && dst < 0; id--) if (!get_properties(id)) dst = id;
     if (dst < 0) break;
@@ -305,6 +305,7 @@ int dt_import_old_cal(void) {
       if (current_props._markers[m].index >= n_new) current_props._markers[m].index = n_new - 1;
     current_props._reserved = DT_CAL_IMPORTED;
     caldata_save(dst);
+    DT_LOG("import %d: %u-%u %dpt -> slot %d", j, h->_cal_frequency0, h->_cal_frequency1, n_old, dst);
     done++;
   }
   if (done) { int s = dt_any_cal_slot(); if (s >= 0) load_properties(s); }
@@ -321,6 +322,7 @@ int dt_select_band(int b) {
   // Prefer a slot covering the whole view, then one covering at least the band
   int slot = dt_find_cal_slot(start, stop);
   if (slot < 0) slot = dt_find_cal_slot(lo, hi);
+  DT_LOG("band %d slot %d", b, slot);
   if (slot >= 0) load_properties(slot);
   set_sweep_frequency(ST_START, start);
   set_sweep_frequency(ST_STOP,  stop);

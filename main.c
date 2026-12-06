@@ -1028,6 +1028,7 @@ static void load_settings(void) {
 #ifdef __VNA_MEASURE_MODULE__
   plot_set_measure_mode(current_props._measure);
 #endif
+  DT_LOG("boot: slot %d pts %d cal %u-%u st %x", lastsaveid, sweep_points, cal_frequency0, cal_frequency1, cal_status);
 }
 #else
 static void load_settings(void) {
@@ -1039,6 +1040,7 @@ static void load_settings(void) {
 
 int load_properties(uint32_t id) {
   int r = caldata_recall(id);
+  DT_LOG("load slot %d -> %d pts %d calpts %d", id, r, current_props._sweep_points, current_props._cal_sweep_points);
   update_frequencies();
 #ifdef __VNA_MEASURE_MODULE__
   plot_set_measure_mode(current_props._measure);
@@ -1540,7 +1542,7 @@ update_frequencies(void)
   freq_t start = get_sweep_frequency(ST_START);
   freq_t stop  = get_sweep_frequency(ST_STOP);
   // Settings restored from backup registers or flash may come from a build with more points
-  if (sweep_points > SWEEP_POINTS_MAX) sweep_points = SWEEP_POINTS_MAX;
+  if (sweep_points > SWEEP_POINTS_MAX) { DT_LOG("clamp pts %d", sweep_points); sweep_points = SWEEP_POINTS_MAX; }
   if (sweep_points < SWEEP_POINTS_MIN) sweep_points = SWEEP_POINTS_MIN;
 
   set_frequencies(start, stop, sweep_points);
@@ -2945,8 +2947,14 @@ typedef struct {
 // Command can run in load script
 #define CMD_RUN_IN_LOAD 8
 
+#ifdef DT_DEBUG
+VNA_SHELL_FUNCTION(cmd_dtlog);
+#endif
 static const VNAShellCommand commands[] =
 {
+#ifdef DT_DEBUG
+    {"dtlog"       , cmd_dtlog       , 0},
+#endif
     {"scan"        , cmd_scan        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #ifdef ENABLE_SCANBIN_COMMAND
     {"scan_bin"    , cmd_scan_bin    , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
@@ -3466,6 +3474,76 @@ int main(void)
   }
 }
 
+#ifdef DT_DEBUG
+//------------------------------------------------------------------------------
+// DipStick debug build: a RAM log (dtlog over USB) and a crash screen
+//------------------------------------------------------------------------------
+#include "memstreams.h"
+void lcd_set_rotation(uint8_t r);
+#define DT_LOG_SIZE 1536
+static char dt_log_buf[DT_LOG_SIZE];
+static uint16_t dt_log_len;
+
+void dt_logf(const char *fmt, ...) {
+  char line[80];
+  MemoryStream ms;
+  int t = plot_printf(line, 8, "%5u ", (unsigned)(chVTGetSystemTimeX() / (CH_CFG_ST_FREQUENCY / 1000)));
+  msObjectInit(&ms, (uint8_t *)line + t, sizeof line - 2 - t, 0);
+  va_list ap;
+  va_start(ap, fmt);
+  chvprintf((BaseSequentialStream *)&ms, fmt, ap);
+  va_end(ap);
+  int n = t + ms.eos; line[n++] = '\n';
+  if (dt_log_len + n > DT_LOG_SIZE) {              // full: drop the oldest lines
+    int cut = dt_log_len + n - DT_LOG_SIZE;
+    while (cut < dt_log_len && dt_log_buf[cut - 1] != '\n') cut++;
+    memmove(dt_log_buf, dt_log_buf + cut, dt_log_len - cut);
+    dt_log_len -= cut;
+  }
+  memcpy(dt_log_buf + dt_log_len, line, n);
+  dt_log_len += n;
+}
+
+VNA_SHELL_FUNCTION(cmd_dtlog)
+{
+  (void)argc; (void)argv;
+  int a = 0;                                       // straight from the buffer: small stack
+  for (int i = 0; i < dt_log_len; i++)
+    if (dt_log_buf[i] == '\n') {
+      streamWrite(shell_stream, (const uint8_t *)dt_log_buf + a, i - a);
+      streamWrite(shell_stream, (const uint8_t *)VNA_SHELL_NEWLINE_STR, sizeof VNA_SHELL_NEWLINE_STR - 1);
+      a = i + 1;
+    }
+}
+
+// Drawn with interrupts off: plain text, landscape, then the newest log lines
+void dt_halt_screen(const char *reason, uint32_t pc, uint32_t lr) {
+  static bool once;
+  if (once) return;
+  once = true;
+  lcd_set_rotation(0);
+  lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
+  lcd_set_background(LCD_BG_COLOR);
+  lcd_clear_screen();
+  int y = 4;
+  lcd_printf(4, y, "DIPSTICK STOPPED: %s", reason ? reason : "?"); y += FONT_STR_HEIGHT;
+  lcd_printf(4, y, "thread %08x  pc %08x  lr %08x", (uint32_t)chThdGetSelfX(), pc, lr); y += FONT_STR_HEIGHT;
+  lcd_printf(4, y, "cfsr %08x hfsr %08x bfar %08x", SCB->CFSR, SCB->HFSR, SCB->BFAR); y += FONT_STR_HEIGHT + 4;
+  // newest lines that fit, oldest first
+  int lines = (LCD_HEIGHT - y) / FONT_STR_HEIGHT, start = dt_log_len, k = 0;
+  while (start > 0 && k <= lines) { start--; if (start == 0 || dt_log_buf[start - 1] == '\n') k++; }
+  if (k > lines) { while (dt_log_buf[start] != '\n') start++; start++; }
+  int a = start;
+  for (int i = start; i < dt_log_len && y < LCD_HEIGHT - FONT_STR_HEIGHT; i++)
+    if (dt_log_buf[i] == '\n') {
+      char l[60]; int n = i - a < 59 ? i - a : 59;
+      memcpy(l, dt_log_buf + a, n); l[n] = 0;
+      lcd_printf(4, y, "%s", l); y += FONT_STR_HEIGHT;
+      a = i + 1;
+    }
+}
+#endif
+
 /* The prototype shows it is a naked function - in effect this is just an
 assembly function. */
 void HardFault_Handler(void);
@@ -3482,6 +3560,10 @@ void HardFault_Handler(void)
 
 void hard_fault_handler_c(uint32_t *sp) 
 {
+#ifdef DT_DEBUG
+  dt_halt_screen("HARD FAULT", sp[6], sp[5]);
+  while (true) {}
+#endif
 #ifdef ENABLE_HARD_FAULT_HANDLER_DEBUG
   uint32_t r0  = sp[0];
   uint32_t r1  = sp[1];

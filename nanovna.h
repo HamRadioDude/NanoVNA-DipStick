@@ -1000,6 +1000,12 @@ extern int8_t dt_band;
 void dt_enter(void);
 int  dt_select_band(int b);
 int  dt_import_old_cal(void);
+#ifdef DT_DEBUG
+void dt_logf(const char *fmt, ...);
+#define DT_LOG(...) dt_logf(__VA_ARGS__)
+#else
+#define DT_LOG(...) do {} while (0)
+#endif
 #define DT_CAL_IMPORTED 0xD1      // properties._reserved: calibration imported from the stock layout
 void dt_tune_reset(void);
 int  dt_tune_set(freq_t f);

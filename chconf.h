@@ -505,9 +505,16 @@
  * @details This hook is invoked in case to a system halting error before
  *          the system is halted.
  */
+#ifdef DT_DEBUG
+void dt_halt_screen(const char *reason, uint32_t pc, uint32_t lr);
+#define CH_CFG_SYSTEM_HALT_HOOK(reason) {                                   \
+  dt_halt_screen(reason, 0, 0);                                             \
+}
+#else
 #define CH_CFG_SYSTEM_HALT_HOOK(reason) {                                   \
   /* System halt code here.*/                                               \
 }
+#endif
 
 /**
  * @brief   Trace hook.

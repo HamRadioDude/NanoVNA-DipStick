@@ -116,6 +116,7 @@ static void dt_view_range(int b, freq_t *lo, freq_t *hi) {
 
 static void dt_tune_leave(void);
 static void dt_go(uint8_t view, uint8_t sel) {
+  if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE) dt_tune_leave();
   U.view = view;
   U.sel = sel;
@@ -472,6 +473,8 @@ static void dt_flush(int y, int h, const uint16_t *buf) {
 }
 
 static void dt_render(void) {
+  static bool first = true;
+  if (first) { first = false; DT_LOG("first render view %d", U.view); }
   uint32_t size;
   void *mem = plot_scratch_memory(&size);
   dt_gfx_set_memory(mem, size);
@@ -526,7 +529,8 @@ static void dt_ui_leave(int chart) {
 void dt_ui_start(void) {
   // Jog held up or down at power-on: stay in Classic Mode. (Holding the push
   // button at power-on enters the update bootloader on the H4, so it is not used.)
-  if (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) return;
+  DT_LOG("dt start flags %x band %d", DT_CFG_FLAGS, DT_CFG_BAND);
+  if (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) { DT_LOG("jog held: classic"); return; }
   // Once: bring over calibrations from the stock layout (factory or DipStick 0.6)
   if (!(DT_CFG_FLAGS & DT_FLAG_IMPORTED)) {
     DT_CFG_FLAGS |= DT_FLAG_IMPORTED;              // marked first: never retried, even if it fails
