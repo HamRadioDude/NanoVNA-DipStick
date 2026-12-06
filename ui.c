@@ -66,7 +66,9 @@ static int16_t last_touch_y;
 uint8_t operation_requested = OP_NONE;
 
 //==============================================
+#ifndef __DT_ONLY__
 static uint16_t menu_button_height = MENU_BUTTON_HEIGHT(MENU_BUTTON_MIN);
+#endif
 
 enum {
   UI_NORMAL, UI_MENU, UI_KEYPAD,
@@ -177,6 +179,7 @@ typedef struct {
 #define TXTINPUT_LEN (8)
 #endif
 
+#ifndef __DT_ONLY__
 #if NUMINPUT_LEN + 2 > TXTINPUT_LEN + 1
 static char    kp_buf[NUMINPUT_LEN+2];  // !!!!!! WARNING size must be + 2 from NUMINPUT_LEN or TXTINPUT_LEN + 1
 #else
@@ -188,6 +191,7 @@ static uint8_t keypad_mode;
 static uint8_t keyboard_temp;           // Use for custom keyboard processing
 static uint8_t menu_current_level = 0;
 static int8_t  selection = -1;
+#endif
 
 // UI menu structure
 // Type of menu item:
@@ -235,6 +239,7 @@ typedef struct {
   const void *reference;
 } __attribute__((packed)) menuitem_t;
 
+#ifndef __DT_ONLY__
 static void ui_mode_normal(void);
 static void ui_mode_menu(void);
 static void ui_mode_keypad(int _keypad_mode);
@@ -243,6 +248,7 @@ static void menu_draw(uint32_t mask);
 static void menu_move_back(bool leave_ui);
 static void menu_push_submenu(const menuitem_t *submenu);
 static void menu_set_submenu(const menuitem_t *submenu);
+#endif
 
 // Icons for UI
 #include "icons_menu.c"
@@ -649,6 +655,7 @@ static const uint8_t qr_code_map[] = {
 };
 #endif
 
+#ifndef __DT_ONLY__
 static void ui_show_version(void) {
   int x = 5, y = 5, i = 1;
   int str_height = FONT_STR_HEIGHT + 2;
@@ -701,6 +708,8 @@ static void ui_show_version(void) {
   }
 }
 
+#endif // !__DT_ONLY__
+
 #ifdef __DFU_SOFTWARE_MODE__
 void ui_enter_dfu(void) {
   touch_stop_watchdog();
@@ -714,6 +723,7 @@ void ui_enter_dfu(void) {
 }
 #endif
 
+#ifndef __DT_ONLY__   // Classic Mode: menus, keypads, file save/load, normal-mode input
 static bool select_lever_mode(int mode) {
   if (lever_mode == mode) return false;
   lever_mode = mode;
@@ -1018,6 +1028,7 @@ static UI_FUNCTION_ADV_CALLBACK(menu_bandwidth_acb) {
   set_bandwidth(data);
 }
 
+#endif // !__DT_ONLY__
 typedef struct {
   const char* text;
   uint16_t update_flag;
@@ -1065,12 +1076,14 @@ void apply_VNA_mode(uint16_t idx, vna_mode_ops operation) {
 #ifdef __USE_SERIAL_CONSOLE__
     case VNA_MODE_CONNECTION: shell_reset_console(); break;
 #endif
+#ifndef __DT_ONLY__
     case VNA_MODE_SEARCH:
       marker_search();
 #ifdef UI_USE_LEVELER_SEARCH_MODE
       select_lever_mode(LM_SEARCH);
 #endif
     break;
+#endif
 #ifdef __FLIP_DISPLAY__
     case VNA_MODE_FLIP_DISPLAY:
       lcd_set_flip(VNA_MODE(VNA_MODE_FLIP_DISPLAY));
@@ -1080,6 +1093,7 @@ void apply_VNA_mode(uint16_t idx, vna_mode_ops operation) {
   }
 }
 
+#ifndef __DT_ONLY__
 static UI_FUNCTION_ADV_CALLBACK(menu_vna_mode_acb) {
   if (b) {
     const char *t = vna_mode_data[data].text;
@@ -1417,12 +1431,14 @@ static UI_FUNCTION_ADV_CALLBACK(menu_offset_sel_acb) {
 }
 #endif
 
+#endif // !__DT_ONLY__
 #ifdef __LCD_BRIGHTNESS__
 // Brightness control range 0 - 100
 static void lcd_setBrightness(uint16_t b) {
   dac_setvalue_ch2(700 + b*(4000-700)/100);
 }
 
+#ifndef __DT_ONLY__
 static UI_FUNCTION_ADV_CALLBACK(menu_brightness_acb) {
   (void)data;
   if (b) {
@@ -1454,7 +1470,9 @@ static UI_FUNCTION_ADV_CALLBACK(menu_brightness_acb) {
   request_to_redraw(REDRAW_BACKUP | REDRAW_AREA);
   ui_mode_normal();
 }
+#endif // !__DT_ONLY__
 #endif
+#ifndef __DT_ONLY__
 
 //=====================================================================================================
 //                                 SD card save / load functions
@@ -3769,10 +3787,17 @@ static void ui_process_touch(void) {
   }
 }
 
+#endif // !__DT_ONLY__
 #ifdef __DT_UI__
 static void dt_ui_input(void);
 #endif
 void ui_process(void) {
+#ifdef __DT_ONLY__
+  dt_ui_input();
+  touch_start_watchdog();
+  operation_requested = OP_NONE;
+  return;
+#endif
 //if (ui_mode >= UI_END) return; // for safe
 #ifdef __DT_UI__
   if (dt_ui_active()) {
@@ -3782,6 +3807,7 @@ void ui_process(void) {
     return;
   }
 #endif
+#ifndef __DT_ONLY__
   if (operation_requested&OP_LEVER)
     ui_process_lever();
   if (operation_requested&OP_TOUCH)
@@ -3789,6 +3815,7 @@ void ui_process(void) {
 
   touch_start_watchdog();
   operation_requested = OP_NONE;
+#endif
 }
 
 void handle_button_interrupt(uint16_t channel) {

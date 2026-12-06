@@ -24,7 +24,10 @@ enum {
   DT_SCR_ABOUT,        // version and credits
   DT_SCR_TUNE,         // one frequency, live
   DT_SCR_KEYPAD,       // type a frequency
+  DT_SCR_CHART,        // SWR, Smith or R / X chart with a marker
 };
+
+enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
 
 // Analyzer result flags (same meaning as in dt_analyzer.c)
 #define DTM_DIP_BELOW  0x01
@@ -38,6 +41,7 @@ enum {
 
 #define DT_LIST_MAX   12
 #define DT_CURVE_MAX  64
+#define DT_CHART_MAX  101
 
 typedef struct {
   const char *label;
@@ -76,6 +80,11 @@ typedef struct {
   // tune mode (uses swr, r, x, uncal; flags DTM_VALID / DTM_OPEN)
   uint32_t tune_f, tune_step;
   float tune_best;             // lowest SWR seen at this frequency, 0 = none
+  // charts (also use f0, f1, band_lo, band_hi; marker values in swr, r, x)
+  uint8_t chart, chart_n, mk;  // chart type, samples, marker sample
+  uint32_t mk_f;               // marker frequency
+  float ca[DT_CHART_MAX];      // SWR / gamma real / R
+  float cb[DT_CHART_MAX];      // -    / gamma imag / X
   // keypad
   const char *kp_text;         // digits typed so far
   const char *kp_err;          // why the last entry was refused, or NULL
@@ -108,6 +117,16 @@ void dt_screen_build(const dt_model_t *m);
 #define DT_MENU_ROW_H 36
 #define DT_CHECK_ROW_H    29                              // Antenna Check detail rows
 #define DT_CHECK_TARGET_Y (DT_STATUS_H + 100 + 4 * DT_CHECK_ROW_H)   // the TARGET row
+// Charts: plot area (SWR and R/X use a frame inside it, Smith the whole height)
+#define DT_CHART_Y    116
+#define DT_CHART_H    296
+#define DT_CHART_PX   12                                // SWR, R/X frame
+#define DT_CHART_PY   (DT_CHART_Y + 4)
+#define DT_CHART_PW   296
+#define DT_CHART_PH   270
+// Sample nearest a touch on the chart, or -1
+int dt_chart_hit(const dt_model_t *m, int x, int y);
+
 // Frequency keypad: 3 x 4 grid of 1-9, ".", 0, backspace
 #define DT_KP_LEN     10
 #define DT_KP_MIN     10000                             // 10 kHz

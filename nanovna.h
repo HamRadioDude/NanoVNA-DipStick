@@ -94,6 +94,11 @@
 #endif
 // Add measure module option (allow made some measure calculations on data)
 #define __VNA_MEASURE_MODULE__
+// DipStick only: the H4 build has no Classic Mode. DipStick draws every screen;
+// the NanoVNA-D graph engine, menus and keypads are not built (see dt_plot.c)
+#ifdef NANOVNA_F303
+#define __DT_ONLY__
+#endif
 // Add Z normalization feature
 //#define __VNA_Z_RENORMALIZATION__
 
@@ -1038,6 +1043,12 @@ typedef struct {
 } dt_result_t;
 void  dt_analyze(dt_result_t *out);
 float dt_swr_point(int i);
+// DipStick settings kept in config._reserved (see dt_ui.c)
+#define DT_CFG_FLAGS_RAW  config._reserved[1]
+#define DT_FLAG_Z75       0x10      // SWR and Smith against 75 ohm instead of 50
+float dt_port_z(void);
+// One sweep point: reflection (gamma) and impedance R + jX in ohms
+void  dt_point(int i, float *gr, float *gi, float *r, float *x);
 // SWR and impedance R + jX at the sweep point nearest f
 void  dt_at_freq(freq_t f, float *swr, float *r, float *x);
 float dt_swr_at_freq(freq_t f);

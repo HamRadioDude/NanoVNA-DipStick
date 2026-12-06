@@ -99,7 +99,11 @@ static freq_t getFrequency(int i) { return frequency0 + (uint64_t)(frequency1 - 
 static freq_t getFrequencyStep(void) { return (frequency1 - frequency0) / (sweep_points - 1); }
 static freq_t get_sweep_frequency(int t) { return t == ST_CENTER ? frequency0 / 2 + frequency1 / 2 : t == ST_START ? frequency0 : frequency1; }
 static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
-static float swr(int i, const float *v) { (void)i; float x = linear(v); return x > 0.99f ? INFINITY : (1 + x) / (1 - x); }
+#define DT_CFG_FLAGS_RAW  config._reserved[1]
+#define DT_FLAG_Z75       0x10
+float dt_port_z(void);
+static void dt_rereference(const float *v, float *o);   // in dt_analyzer.c, as on the H4
+static float swr(int i, const float *v) { (void)i; float g[2]; dt_rereference(v, g); float x = linear(g); return x > 0.99f ? INFINITY : (1 + x) / (1 - x); }
 static float resistance(int i, const float *v) { (void)i; float complex g = v[0] + I * v[1]; return crealf(50 * (1 + g) / (1 - g)); }
 static float reactance(int i, const float *v) { (void)i; float complex g = v[0] + I * v[1]; return cimagf(50 * (1 + g) / (1 - g)); }
 static void set_trace_type(int t, int ty, int ch) { (void)ch; trace[t].type = ty; }
@@ -217,7 +221,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -525,15 +529,32 @@ int main(void) {
   push(); expect_view(V_SETTINGS, S_ABOUT);
   long_push(); expect_view(V_MENU, M_SETTINGS);
 
-  printf("11. Charts and Classic Mode, and coming back\n");
-  dt_go(V_MENU, M_SMITH); push(); expect("Smith chart opens in classic", !U.active && trace[0].type == TRC_SMITH && rotation == 0);
-  dt_ui_enter(); expect_view(V_MENU, M_CHECK); expect("portrait again", rotation == DT_ROT_PORTRAIT);
-  dt_go(V_MENU, M_RX); push(); expect("R+jX opens two traces", !U.active && trace[0].type == TRC_R && trace[1].enabled && trace[1].type == TRC_X);
-  dt_ui_enter();
-  dt_go(V_MENU, M_CLASSIC); push(); expect("Classic Mode leaves, without staying there at power-on", !U.active && !(DT_CFG_FLAGS & DT_FLAG_CLASSIC));
-  dt_ui_start(); expect("next power-on is DipStick again", U.active);
-  dt_ui_leave(0);
-  DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old flag set, and clears it", U.active && !(DT_CFG_FLAGS & DT_FLAG_CLASSIC));
+  printf("11. Charts (DipStick's own, portrait)\n");
+  attached = PART_ANTENNA; dt_select_band(5); dt_band = 5;
+  dt_go(V_MENU, M_SWR); push(); expect_view(V_CHART, -1);
+  expect("SWR chart, still DipStick, portrait", U.active && U.chart == DT_CHART_SWR && rotation == DT_ROT_PORTRAIT);
+  loop_once(); dt_build_model();
+  expect("101 samples over the band view", M.chart_n == DT_CHART_MAX && M.f0 == frequency0);
+  expect("marker starts on the dip (~14.050 MHz, SWR 1.20)", fabs((double)M.mk_f - 14.05e6) < 40e3 && fabsf(M.swr - 1.2f) < 0.05f);
+  dt_render(); expect("chart_swr fits its display list", !dt_gfx_overflow()); shot("chart_swr");
+  int mk0 = U.mk; jog(1); jog(1); expect("jog moves the marker", U.mk == mk0 + 2 && U.mk_set);
+  loop_once(); expect("a moved marker stays put", U.mk == mk0 + 2);
+  tap(DT_CHART_PX + 10, DT_CHART_PY + 100); expect("tap jumps the marker", U.mk <= 4);
+  push(); expect("jog push: Smith chart", U.chart == DT_CHART_SMITH && U.view == V_CHART);
+  loop_once(); dt_build_model();
+  expect("Smith data is gamma (|g| <= 1)", fabsf(M.ca[50]) <= 1.01f && fabsf(M.cb[50]) <= 1.01f);
+  dt_render(); expect("chart_smith fits its display list", !dt_gfx_overflow()); shot("chart_smith");
+  key(1); expect("CHART key: R + jX chart", U.chart == DT_CHART_RX);
+  loop_once(); dt_build_model();
+  expect("R/X data: R near 60 at the marker sample nearest the dip", M.ca[mk0] > 40 && M.ca[mk0] < 80);
+  dt_render(); expect("chart_rx fits its display list", !dt_gfx_overflow()); shot("chart_rx");
+  key(2); loop_once(); expect("band up from the chart: 17m, marker back on the dip", dt_band == 6 && U.view == V_CHART && !U.mk_set);
+  key(3); expect_view(V_MENU, M_RX);
+  dt_go(V_CHART, 0); long_push(); expect_view(V_MENU, M_RX);
+  { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; }
+  expect("no Classic Mode in the menu", M_COUNT == 9 && S_COUNT == 8);
+  DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old Classic flag set", U.active);
+  DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC;
   expect("later starts do not import again", import_calls == 1);
   slots[6] = slots[0]; slots[6]._reserved = DT_CAL_IMPORTED; slot_used[6] = true;
   expect("an imported slot is named IMPORTED", !strcmp(dt_slot_name(6), "IMPORTED"));
@@ -543,14 +564,13 @@ int main(void) {
   dt_go(V_MENU, 0); loop_once();
   row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);
   key(2); expect_view(V_MENU, M_SETTINGS);
-  key(1); expect("DOWN key moves selection", U.sel == M_CLASSIC);
   key(1); expect("DOWN wraps to top", U.sel == M_CHECK);
-  key(0); expect("UP wraps to bottom", U.sel == M_CLASSIC);
+  key(0); expect("UP wraps to bottom", U.sel == M_SETTINGS);
   tap(160, DT_STATUS_H + M_COUNT * DT_MENU_ROW_H + 20); expect("tap below the list does nothing", U.view == V_MENU);
 
   printf("13. Long-press back from every screen\n");
   dt_band = 5;                                     // a band is in use
-  int views[] = {V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE};
+  int views[] = {V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_CHART};
   int expect_after[] = {V_MENU, V_MENU, V_CHECK, V_GROUPS, V_MENU, V_CAL_SETUP, V_MENU, V_MENU, V_SETTINGS, V_MENU, V_MENU};
   for (unsigned i = 0; i < sizeof views / sizeof views[0]; i++) {
     dt_go(views[i], 0); long_push();
@@ -559,7 +579,7 @@ int main(void) {
   }
 
   printf("14. Every screen fits its display list\n");
-  for (int v = V_MENU; v <= V_KEYPAD; v++) {
+  for (int v = V_MENU; v <= V_CHART; v++) {
     dt_go(v, 0); dt_render();
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());

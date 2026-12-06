@@ -6,7 +6,7 @@
 #include "dt_gfx.h"
 
 #define DT_MAX_PRIMS   150
-#define DT_MAX_POINTS  640
+#define DT_MAX_POINTS  1200                     // Smith chart: grid circles plus a 101-point trace
 #define DT_TEXT_POOL  2048
 
 enum { P_RECT, P_TEXT, P_POLY, P_LINE, P_HDASH, P_VDASH };

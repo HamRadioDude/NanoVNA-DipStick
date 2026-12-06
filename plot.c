@@ -24,6 +24,10 @@
 #include "chprintf.h"
 #include "nanovna.h"
 
+#ifdef __DT_ONLY__
+#include "vna_modules/dt_plot.c"
+#else
+
 static uint16_t redraw_request = 0; // contains REDRAW_XXX flags
 
 static uint16_t area_width  = AREA_WIDTH_NORMAL;
@@ -1779,3 +1783,4 @@ void plot_init(void) {
   request_to_redraw(REDRAW_PLOT | REDRAW_ALL);
   draw_all();
 }
+#endif // __DT_ONLY__

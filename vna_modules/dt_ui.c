@@ -3,8 +3,8 @@
  *
  * Included at the end of ui.c so it can use the button and touch helpers.
  * Screens are drawn by dt_screens.c from a dt_model_t that this file fills
- * from the live firmware state. The stock DiSlord screens stay available as
- * "Classic Mode" (landscape); long-press the jog there to come back.
+ * from the live firmware state. On the H4 this is the whole interface: the
+ * NanoVNA-D Classic screens are not built (see dt_plot.c).
  *
  * GPL v3 or later, same as NanoVNA-D.
  */
@@ -22,15 +22,15 @@ void lcd_set_flip(bool flip);
 #define DT_CFG_BAND      config._reserved[2]   // last band used + 1 (0 = none)
 #define DT_FLAG_ROT_ALT  0x01
 #define DT_FLAG_JOG_REV  0x02
-#define DT_FLAG_CLASSIC  0x04      // old: start in Classic Mode (no longer used, cleared on entry)
+#define DT_FLAG_CLASSIC  0x04      // old: start in Classic Mode (Classic is gone; ignored)
 #define DT_FLAG_IMPORTED 0x08      // stock-layout calibrations already looked for
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART };
 
 // Main menu entries
-enum { M_CHECK, M_MULTI, M_TUNE, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_CLASSIC, M_COUNT };
+enum { M_CHECK, M_MULTI, M_TUNE, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
 // Settings entries
-enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_BACKUP, S_RESTORE, S_ABOUT, S_CLASSIC, S_COUNT };
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_BACKUP, S_RESTORE, S_ABOUT, S_COUNT };
 
 typedef struct { const char *name, *span; freq_t lo, hi; uint8_t slot; } dt_calrange_t;
 static const dt_calrange_t dt_cal_ranges[] = {
@@ -66,6 +66,7 @@ static struct {
   uint8_t sd_armed;                    // Restore pressed once, press again to restore
   const char *sd_msg;                  // result of the last SD backup / restore
   uint8_t band_save;                   // band changed with the arrows, not saved yet
+  uint8_t chart, mk, mk_set;           // chart type, marker sample, marker placed by the user
   systime_t band_time;                 // when it changed
   // tune mode
   freq_t tune_f;
@@ -250,16 +251,15 @@ static void dt_saved_text(char *t, const dt_saved_t *r) {
 // Model building
 //------------------------------------------------------------------------------
 static const char *const dt_menu_notes[M_COUNT] = {
-  "Big SWR at the dip, 2:1 width and a trim hint for the chosen band.",
+  "Big SWR at your target, best SWR, 2:1 width and a trim hint for the chosen band.",
   "Best SWR in every band of a group, one sweep each. Good for multiband antennas.",
   "One frequency, live: SWR, impedance and L or C. For adjusting a tuner, a whip or a match.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
-  "Classic SWR graph, landscape. Long-press the jog to come back here.",
-  "Classic Smith chart, landscape. Long-press the jog to come back here.",
-  "Classic resistance and reactance graph, landscape. Long-press the jog to come back.",
+  "SWR across the band with a marker. Jog moves it, tap the chart to jump.",
+  "Impedance on the Smith chart, with the 2:1 circle and a marker.",
+  "Resistance and reactance across the band, with a marker.",
   "Step-by-step open, short and load calibration on PORT 1.",
-  "Theme, brightness, screen orientation, jog direction and touch calibration.",
-  "The full original NanoVNA-D screens and menus, landscape. Long-press the jog to come back.",
+  "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
 };
 
 static void dt_build_model(void) {
@@ -271,7 +271,7 @@ static void dt_build_model(void) {
   switch (U.view) {
   case V_MENU: {
     static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode", "Saved Results", "SWR Chart", "Smith Chart",
-                                                "R + jX Chart", "Calibrate", "Settings", "Classic Mode"};
+                                                "R + jX Chart", "Calibrate", "Settings"};
     bool any_cal = dt_any_cal_slot() >= 0;
     M.screen = DT_SCR_MENU; M.title = "MAIN MENU"; M.numbered = 1;
     M.cal = dt_cal_ok();
@@ -282,7 +282,7 @@ static void dt_build_model(void) {
     { static char cnt[10]; int n = dt_saved_count();
       if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
       else M.items[M_SAVED].value = "none"; }
-    M.items[M_SWR].value = M.items[M_SMITH].value = M.items[M_RX].value = "landscape";
+    M.items[M_SWR].value = M.items[M_SMITH].value = M.items[M_RX].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_ok() ? "OK" : "NEEDED";
     M.items[M_CAL].value_good = any_cal && dt_cal_ok();
     M.items[M_CAL].value_warn = !M.items[M_CAL].value_good;
@@ -430,7 +430,6 @@ static void dt_build_model(void) {
                                                      U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
     M.items[S_RESTORE].value_warn = U.sd_armed;
     M.items[S_ABOUT].label = "About";
-    M.items[S_CLASSIC].label = "Classic Mode";
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
@@ -459,6 +458,41 @@ static void dt_build_model(void) {
     dt_set_keys("STEP", "\x81", "+", "FREQ");
     M.keys[4] = "MENU";
     break;
+  case V_CHART: {
+    static const char *const titles[DT_CHART_COUNT] = {"SWR CHART", "SMITH CHART", "R + jX CHART"};
+    M.screen = DT_SCR_CHART; M.title = titles[U.chart];
+    M.chart = U.chart;
+    M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
+    M.cal = dt_cal_ok();
+    M.f0 = frequency0; M.f1 = frequency1;
+    if (dt_band >= 0) { M.band_lo = dt_bands[dt_band].lo; M.band_hi = dt_bands[dt_band].hi; }
+    if (U.have && sweep_points >= 2) {
+      int n = DT_CHART_MAX, best = 0;
+      float bs = INFINITY;
+      for (int i = 0; i < n; i++) {
+        int k = i * (sweep_points - 1) / (n - 1);
+        float gr, gi, r, x;
+        dt_point(k, &gr, &gi, &r, &x);
+        float s = dt_swr_point(k);
+        if (s < bs) { bs = s; best = i; }
+        if (U.chart == DT_CHART_SWR)        { M.ca[i] = s; M.cb[i] = 0; }
+        else if (U.chart == DT_CHART_SMITH) { M.ca[i] = gr; M.cb[i] = gi; }
+        else                                { M.ca[i] = r; M.cb[i] = x; }
+      }
+      M.chart_n = n;
+      if (!U.mk_set) U.mk = best;                  // until moved, the marker follows the dip
+      if (U.mk >= n) U.mk = n - 1;
+      M.mk = U.mk;
+      int k = U.mk * (sweep_points - 1) / (n - 1);
+      float gr, gi;
+      dt_point(k, &gr, &gi, &M.r, &M.x);
+      M.swr = dt_swr_point(k);
+      M.mk_f = getFrequency(k);
+    }
+    M.note = !M.cal ? "NO CAL: readings are rough" : "Jog moves the marker. Push: next chart";
+    dt_set_keys(DT_KEY_DOWN, "CHART", DT_KEY_UP, "MENU");
+    break;
+  }
   case V_KEYPAD:
     M.screen = DT_SCR_KEYPAD; M.title = "ENTER FREQUENCY";
     M.kp_text = U.kp;
@@ -540,7 +574,7 @@ bool dt_ui_draw(uint16_t redraw) {
   if (redraw & REDRAW_PLOT) {            // a sweep finished
     dt_analyze(&U.res);
     U.have = true;
-    if (U.view == V_CHECK) U.dirty = true;
+    if (U.view == V_CHECK || U.view == V_CHART) U.dirty = true;
     // Save the band picked with the arrows once it has stayed for 5 s, so
     // stepping through several bands is one flash write, not one per press
     if (U.band_save && dt_band >= 0 && chVTGetSystemTimeX() - U.band_time >= MS2ST(5000)) {
@@ -562,32 +596,13 @@ bool dt_ui_draw(uint16_t redraw) {
 // Enter / leave
 //------------------------------------------------------------------------------
 void dt_ui_enter(void) {
-  if (ui_mode != UI_NORMAL) ui_mode_normal();
   U.active = true;
   dt_apply_rotation();
-  if (DT_CFG_FLAGS & DT_FLAG_CLASSIC) { DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC; dt_save_config(); }
   dt_go(V_MENU, dt_any_cal_slot() < 0 ? M_CAL : M_CHECK);   // first run: point at Calibrate
 }
 
-static void dt_ui_leave(int chart) {
-  U.active = false;
-  dt_restore_landscape();
-  if (chart) {
-    plot_set_measure_mode(MEASURE_NONE);
-    for (int t = 1; t < TRACES_MAX; t++) if (trace[t].enabled) set_trace_enable(t, false);
-    if (!trace[0].enabled) set_trace_enable(0, true);
-    if (chart == M_SWR)   set_trace_type(0, TRC_SWR, 0);
-    if (chart == M_SMITH) set_trace_type(0, TRC_SMITH, 0);
-    if (chart == M_RX)    { set_trace_type(0, TRC_R, 0); set_trace_enable(1, true); set_trace_type(1, TRC_X, 0); }
-  }
-  request_to_redraw(REDRAW_ALL | REDRAW_PLOT);
-}
-
 void dt_ui_start(void) {
-  // Jog held up or down at power-on: stay in Classic Mode. (Holding the push
-  // button at power-on enters the update bootloader on the H4, so it is not used.)
   DT_LOG("dt start flags %x band %d", DT_CFG_FLAGS, DT_CFG_BAND);
-  if (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) { DT_LOG("jog held: classic"); return; }
   // Once: bring over calibrations from the stock layout (factory or DipStick 0.6)
   if (!(DT_CFG_FLAGS & DT_FLAG_IMPORTED)) {
     DT_CFG_FLAGS |= DT_FLAG_IMPORTED;              // marked first: never retried, even if it fails
@@ -595,8 +610,7 @@ void dt_ui_start(void) {
     dt_import_old_cal();
   }
   // Nothing calibrated at all: starter calibrations from the card, if there are any
-  if (dt_any_cal_slot() < 0) { int n = dt_sd_restore(DT_CAL_FROM_SD); DT_LOG("sd starter %d", n); }
-  // Always start in DipStick, even if Classic Mode was in use at power-off
+  if (dt_any_cal_slot() < 0) { int n = dt_sd_restore(DT_CAL_FROM_SD); DT_LOG("sd starter %d", n); (void)n; }
   dt_ui_enter();
   // Power up on the last band used, if its calibration is still there
   int b = (int)DT_CFG_BAND - 1;
@@ -771,7 +785,17 @@ static void dt_back(void) {
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
     case V_KEYPAD:    dt_go(V_TUNE, 0); break;
+    case V_CHART:     dt_go(V_MENU, M_SWR + U.chart); break;
   }
+}
+
+// SWR, Smith or R/X chart of the band in use (pick one first if there is none)
+static void dt_chart_open(int chart) {
+  U.chart = chart; U.mk_set = 0;
+  if (dt_band < 0) { dt_go(V_GROUPS, 0); return; }
+  dt_select_band(dt_band);
+  U.have = false;
+  dt_go(V_CHART, 0);
 }
 
 static void dt_open_check(void) {
@@ -836,7 +860,7 @@ static void dt_saved_compare(int i) {
 
 //------------------------------------------------------------------------------
 // SD card: every calibration slot as DIPSTICK/SLOTn.CAL (the same format as the
-// classic SAVE CAL, so Classic's LOAD CAL can read them too). The card's file
+// NanoVNA-D's SAVE CAL, so stock firmware can load them too). The card's file
 // buffers live in spi_buffer, so nothing is drawn while a file is open.
 //------------------------------------------------------------------------------
 #ifdef __USE_SD_CARD__
@@ -999,10 +1023,9 @@ static void dt_select(void) {
       case M_MULTI:    dt_multi_reset(); dt_go(V_MULTI, 0); dt_multi_scan(); break;
       case M_TUNE:     dt_tune_open(); break;
       case M_SAVED:    U.del_armed = 0; { int n = dt_saved_count(); dt_go(V_SAVED, n ? n - 1 : 0); } break;
-      case M_SWR: case M_SMITH: case M_RX: dt_ui_leave(U.sel); break;
+      case M_SWR: case M_SMITH: case M_RX: dt_chart_open(U.sel - M_SWR); break;
       case M_CAL:      dt_go(V_CAL_SETUP, 0); break;
       case M_SETTINGS: dt_go(V_SETTINGS, 0); break;
-      case M_CLASSIC:  dt_ui_leave(0); break;
     }
     break;
   case V_MULTI:
@@ -1036,7 +1059,6 @@ static void dt_select(void) {
         if (!U.sd_armed) { U.sd_armed = 1; U.sd_msg = NULL; U.dirty = true; return; }   // first press asks
         U.sd_armed = 0; dt_sd_result(dt_sd_restore(0), " restored"); U.dirty = true; return;
       case S_ABOUT:  dt_go(V_ABOUT, 0); return;
-      case S_CLASSIC: dt_ui_leave(0); return;
     }
     dt_save_config();
     U.dirty = true;
@@ -1044,12 +1066,19 @@ static void dt_select(void) {
   case V_ABOUT: dt_back(); break;
   case V_SAVED: dt_saved_compare(U.sel); break;
   case V_TUNE:  U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; break;   // jog push: next step
+  case V_CHART: U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; break;          // jog push: next chart
   case V_KEYPAD: dt_kp_enter(1000000); break;      // jog push: MHz
   }
 }
 
 static void dt_move(int dir) {
   if (U.view == V_TUNE) { dt_tune_move(dir); return; }
+  if (U.view == V_CHART) {                         // jog moves the marker
+    int mk = U.mk + dir;
+    if (mk >= 0 && mk < DT_CHART_MAX) U.mk = mk;
+    U.mk_set = 1; U.dirty = true;
+    return;
+  }
   if (U.view == V_CHECK) {                         // jog nudges the target frequency
     freq_t span = dt_band >= 0 ? dt_bands[dt_band].hi - dt_bands[dt_band].lo : frequency1 - frequency0;
     freq_t step = span / 50 ? span / 50 : 1;
@@ -1134,6 +1163,12 @@ static void dt_key(int k) {
     if (k == 3) dt_kp_open();
     if (k == 4) dt_go(V_MENU, M_TUNE);
     break;
+  case V_CHART:
+    if (k == 0) { dt_band_step(-1); U.mk_set = 0; }
+    if (k == 1) { U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; }
+    if (k == 2) { dt_band_step(1); U.mk_set = 0; }
+    if (k == 3) dt_go(V_MENU, M_SWR + U.chart);
+    break;
   case V_KEYPAD:
     if (k == 0) dt_go(V_TUNE, 0);
     if (k == 1) dt_kp_enter(1000);
@@ -1180,6 +1215,11 @@ static void dt_touch(int lx, int ly) {
   if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);
   if (U.view == V_TUNE && y >= DT_STATUS_H + 100 && y < DT_STATUS_H + 100 + DT_CHECK_ROW_H) dt_kp_open();   // tap FREQUENCY
   if (U.view == V_KEYPAD) { char c = dt_kp_key_at(x, y); if (c) dt_kp_press(c); }
+  if (U.view == V_CHART) {                         // tap the chart: marker there
+    dt_build_model();
+    int i = dt_chart_hit(&M, x, y);
+    if (i >= 0) { U.mk = i; U.mk_set = 1; U.dirty = true; }
+  }
 }
 
 static void dt_ui_input(void) {

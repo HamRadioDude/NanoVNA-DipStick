@@ -165,6 +165,34 @@ void dt_analyze(dt_result_t *out) {
   out->stamp = dt_stamp_visible();
 }
 
+//------------------------------------------------------------------------------
+// Reference impedance: calibration is always against the 50 ohm LOAD; in 75 ohm
+// mode SWR and the Smith chart are worked out against 75 ohm instead.
+//------------------------------------------------------------------------------
+float dt_port_z(void) { return (DT_CFG_FLAGS_RAW & DT_FLAG_Z75) ? 75.0f : 50.0f; }
+
+static void dt_rereference(const float *v, float *o) {
+  float z = dt_port_z();
+  if (z == 50.0f) { o[0] = v[0]; o[1] = v[1]; return; }
+  // Z = 50 (1 + G) / (1 - G), then G' = (Z - z) / (Z + z)
+  float dr = 1.0f - v[0], di = -v[1], l = dr * dr + di * di;
+  if (l < 1e-12f) { o[0] = 1; o[1] = 0; return; }
+  float zr = 50.0f * (2.0f * dr / l - 1.0f), zi = 50.0f * (2.0f * v[1] / l);
+  float nr = zr - z, mr = zr + z, ml = mr * mr + zi * zi;
+  o[0] = (nr * mr + zi * zi) / ml;
+  o[1] = (zi * mr - nr * zi) / ml;
+}
+
+void dt_point(int i, float *gr, float *gi, float *r, float *x) {
+  if (i < 0) i = 0;
+  if (i >= sweep_points) i = sweep_points - 1;
+  const float *v = measured[0][i];
+  float g[2];
+  dt_rereference(v, g);
+  *gr = g[0]; *gi = g[1];
+  *r = resistance(i, v); *x = reactance(i, v);
+}
+
 void dt_at_freq(freq_t f, float *s, float *r, float *x) {
   int i = 0;
   if (frequency1 > frequency0 && sweep_points >= 2 && f > frequency0)

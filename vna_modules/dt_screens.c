@@ -83,7 +83,7 @@ char *dt_fmt_freq(char *p, uint32_t hz) {
 //------------------------------------------------------------------------------
 static const dt_theme_t *T;
 // Curve points for dt_polyline (it copies them), kept off the small UI thread stack
-static int16_t dt_pts[2 * DT_CURVE_MAX];
+static int16_t dt_pts[2 * (DT_CHART_MAX + 1)];
 
 static void status_bar(const dt_model_t *m) {
   char buf[8];
@@ -691,6 +691,216 @@ static void build_about(const dt_model_t *m) {
   soft_keys(m);
 }
 
+
+//------------------------------------------------------------------------------
+// Charts: SWR, Smith and R + jX across the band view, with a marker
+//------------------------------------------------------------------------------
+#define SM_CX  (DT_W / 2)
+#define SM_CY  (DT_CHART_Y + DT_CHART_H / 2)
+#define SM_R   146
+
+static int smith_px(float gr) { return SM_CX + (int)(gr * SM_R + (gr < 0 ? -0.5f : 0.5f)); }
+static int smith_py(float gi) { return SM_CY - (int)(gi * SM_R + (gi < 0 ? -0.5f : 0.5f)); }
+
+// Point of the Smith chart for normalised impedance r + jx
+static void smith_z(float r, float x, int16_t *p) {
+  float dr = (r + 1) * (r + 1) + x * x;              // gamma = (z - 1) / (z + 1)
+  float gr = (r * r + x * x - 1) / dr, gi = 2 * x / dr;
+  p[0] = smith_px(gr); p[1] = smith_py(gi);
+}
+
+// Circle by rotation (no trig in the firmware): n points, closed
+static void smith_circle(float cx, float cy, float rad, int n, dt_color_t c) {
+  const float cs = 0.99144486f, sn = 0.13052619f;    // cos, sin of 7.5 degrees: n = 48 is a full circle
+  float x = rad, y = 0;
+  int16_t *p = dt_pts;
+  int k = 0;
+  for (int i = 0; i <= n; i++) {
+    p[2 * k] = smith_px(cx + x); p[2 * k + 1] = smith_py(cy + y); k++;
+    float nx = x * cs - y * sn; y = x * sn + y * cs; x = nx;
+    if (k > DT_CHART_MAX) break;
+  }
+  dt_polyline(p, k, 1, c);
+}
+
+static void build_smith(const dt_model_t *m) {
+  // Grid: outer circle, R = 0.5, 1, 2 circles, X = +-0.5, 1, 2 arcs, real axis
+  smith_circle(0, 0, 1, 48, T->border);
+  static const float rs[3] = {0.5f, 1, 2};
+  for (int i = 0; i < 3; i++) smith_circle(rs[i] / (rs[i] + 1), 0, 1 / (rs[i] + 1), 48, T->rule);
+  static const float xs[3] = {0.5f, 1, 2};
+  static const float rr[12] = {0, 0.1f, 0.25f, 0.45f, 0.7f, 1, 1.5f, 2.3f, 3.5f, 6, 12, 40};
+  for (int i = 0; i < 3; i++)
+    for (int sgn = -1; sgn <= 1; sgn += 2) {
+      for (int k = 0; k < 12; k++) smith_z(rr[k], sgn * xs[i], &dt_pts[2 * k]);
+      dt_polyline(dt_pts, 12, 1, T->rule);
+    }
+  dt_hline(SM_CX - SM_R, SM_CY, 2 * SM_R, 1, T->rule);
+  // 2:1 SWR circle
+  smith_circle(0, 0, 1.0f / 3, 48, T->two_line);
+  dt_text(smith_px(0.33f) + 3, SM_CY - 15, &dt_font_small, T->two_line, DT_LEFT, "2:1");
+  dt_text(SM_CX - SM_R + 2, SM_CY + 3, &dt_font_small, T->muted, DT_LEFT, "short");
+  dt_text(SM_CX + SM_R - 2, SM_CY + 3, &dt_font_small, T->muted, DT_RIGHT, "open");
+  // Trace and marker
+  if (m->chart_n >= 2) {
+    for (int i = 0; i < m->chart_n; i++) { dt_pts[2 * i] = smith_px(m->ca[i]); dt_pts[2 * i + 1] = smith_py(m->cb[i]); }
+    dt_polyline(dt_pts, m->chart_n, 2, T->trace_color);
+    int mx = smith_px(m->ca[m->mk]), my = smith_py(m->cb[m->mk]);
+    dt_rect(mx - 4, my - 4, 9, 9, T->strong);
+    dt_rect(mx - 2, my - 2, 5, 5, T->bg);
+  }
+}
+
+static int chart_x(const dt_model_t *m, int i) {
+  return DT_CHART_PX + (m->chart_n > 1 ? i * (DT_CHART_PW - 1) / (m->chart_n - 1) : 0);
+}
+
+// Frame, band shading, band edges and frequency labels shared by SWR and R/X
+static void chart_frame(const dt_model_t *m) {
+  int x0 = DT_CHART_PX, y0 = DT_CHART_PY, w = DT_CHART_PW, h = DT_CHART_PH;
+  if (m->band_hi > m->band_lo) {
+    int bx0 = graph_x(m, m->band_lo) - G_X + x0, bx1 = graph_x(m, m->band_hi) - G_X + x0;
+    dt_rect(bx0, y0, bx1 - bx0, h, T->band_fill);
+    dt_vline(bx0, y0, h, 1, T->accent);
+    dt_vline(bx1, y0, h, 1, T->accent);
+    if (m->band) dt_text(bx0 + 4, y0 + 3, &dt_font_small, T->accent_text, DT_LEFT, m->band);
+  }
+  dt_frame(x0, y0, w, h, 1, T->border);
+  char b[16];
+  dt_fmt_fixed(b, m->f0 / 1e6f, 3); dt_text(x0, y0 + h + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
+  dt_text(DT_W / 2, y0 + h + 4, &dt_font_small, T->muted, DT_CENTER, "MHz");
+  dt_fmt_fixed(b, m->f1 / 1e6f, 3); dt_text(x0 + w, y0 + h + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b));
+}
+
+static void chart_marker(const dt_model_t *m) {
+  if (m->chart_n < 2) return;
+  dt_vline(chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong);
+}
+
+static int swr_chart_y(float v, float top) {
+  if (!(v < top)) v = top;                            // also catches NaN
+  if (v < 1) v = 1;
+  return DT_CHART_PY + DT_CHART_PH - 1 - (int)((v - 1) * (DT_CHART_PH - 1) / (top - 1));
+}
+
+static int rx_chart_y(float v, float s) {
+  if (!(v < s)) v = s;
+  if (v < -s) v = -s;
+  return DT_CHART_PY + DT_CHART_PH / 2 - (int)(v * (DT_CHART_PH / 2 - 1) / s);
+}
+
+static void build_swr_chart(const dt_model_t *m) {
+  chart_frame(m);
+  float top = 2;                                      // scale 1..top
+  for (int i = 0; i < m->chart_n; i++) if (m->ca[i] > top) top = m->ca[i];
+  top = top <= 2 ? 2 : top <= 3 ? 3 : top <= 5 ? 5 : 10;
+  int y0 = DT_CHART_PY;
+  #define SY(v) swr_chart_y(v, top)
+  for (int g = 2; g < top; g += top > 5 ? 2 : 1) {
+    if (g != 2) dt_hline(DT_CHART_PX, SY(g), DT_CHART_PW, 1, T->rule);
+    char b[4] = {(char)('0' + g), 0};
+    dt_text(DT_CHART_PX + 4, SY(g) - 13, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
+  }
+  dt_hdash(DT_CHART_PX, SY(2), DT_CHART_PW, 1, 4, 3, T->two_line);
+  dt_text(DT_CHART_PX + 4, SY(2) - 13, &dt_font_small, T->two_line, DT_LEFT, "2:1");
+  char b[6]; dt_fmt_uint(b, (uint32_t)top);
+  dt_text(DT_CHART_PX + 4, y0 + 3, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
+  if (m->chart_n >= 2) {
+    for (int i = 0; i < m->chart_n; i++) { dt_pts[2 * i] = chart_x(m, i); dt_pts[2 * i + 1] = SY(m->ca[i]); }
+    dt_polyline(dt_pts, m->chart_n, 2, T->trace_color);
+  }
+  #undef SY
+  chart_marker(m);
+}
+
+static void build_rx_chart(const dt_model_t *m) {
+  chart_frame(m);
+  float mx = 10;
+  for (int i = 0; i < m->chart_n; i++) {
+    float a = m->ca[i] < 0 ? -m->ca[i] : m->ca[i], c = m->cb[i] < 0 ? -m->cb[i] : m->cb[i];
+    if (a > mx) mx = a;
+    if (c > mx) mx = c;
+  }
+  static const uint16_t scales[] = {25, 50, 100, 200, 500, 1000, 2000, 5000};
+  float s = 5000;
+  for (unsigned i = 0; i < sizeof scales / sizeof scales[0]; i++) if (mx <= scales[i]) { s = scales[i]; break; }
+  int y0 = DT_CHART_PY, h = DT_CHART_PH, mid = y0 + h / 2;
+  #define RY(v) rx_chart_y(v, s)
+  dt_hline(DT_CHART_PX, mid, DT_CHART_PW, 1, T->border);
+  dt_hline(DT_CHART_PX, RY(s / 2), DT_CHART_PW, 1, T->rule);
+  dt_hline(DT_CHART_PX, RY(-s / 2), DT_CHART_PW, 1, T->rule);
+  char b[12], *p = b;
+  *p++ = '+'; p = dt_fmt_uint(p, (uint32_t)s); cat(p, " " OHM);
+  dt_text(DT_CHART_PX + DT_CHART_PW - 4, y0 + 3, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b));
+  b[0] = '-'; dt_text(DT_CHART_PX + DT_CHART_PW - 4, y0 + h - 16, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b));
+  dt_text(DT_CHART_PX + DT_CHART_PW - 4, mid - 14, &dt_font_small, T->muted, DT_RIGHT, "0");
+  // Legend
+  int ly = y0 + h - 16;                               // legend, bottom left
+  dt_rect(DT_CHART_PX + 6, ly + 6, 14, 3, T->trace_color);
+  dt_text(DT_CHART_PX + 24, ly, &dt_font_small, T->trace_color, DT_LEFT, "R");
+  dt_rect(DT_CHART_PX + 42, ly + 6, 14, 3, T->text);
+  dt_text(DT_CHART_PX + 60, ly, &dt_font_small, T->text, DT_LEFT, "X");
+  if (m->chart_n >= 2) {
+    for (int i = 0; i < m->chart_n; i++) { dt_pts[2 * i] = chart_x(m, i); dt_pts[2 * i + 1] = RY(m->cb[i]); }
+    dt_polyline(dt_pts, m->chart_n, 2, T->text);
+    for (int i = 0; i < m->chart_n; i++) { dt_pts[2 * i] = chart_x(m, i); dt_pts[2 * i + 1] = RY(m->ca[i]); }
+    dt_polyline(dt_pts, m->chart_n, 2, T->trace_color);
+  }
+  #undef RY
+  chart_marker(m);
+}
+
+int dt_chart_hit(const dt_model_t *m, int x, int y) {
+  if (m->chart_n < 2 || y < DT_CHART_Y || y >= DT_CHART_Y + DT_CHART_H) return -1;
+  if (m->chart != DT_CHART_SMITH) {
+    if (x < DT_CHART_PX || x >= DT_CHART_PX + DT_CHART_PW) return -1;
+    return (x - DT_CHART_PX) * (m->chart_n - 1) / (DT_CHART_PW - 1);
+  }
+  int best = -1; int32_t bd = 30 * 30;                // within 30 px of the trace
+  for (int i = 0; i < m->chart_n; i++) {
+    int32_t dx = smith_px(m->ca[i]) - x, dy = smith_py(m->cb[i]) - y, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+
+static void build_chart(const dt_model_t *m) {
+  char b1[24], b2[24];
+  // Marker readout
+  int y = DT_STATUS_H, h = 90;
+  highlight(y, h, T->accent);
+  bool ok = m->chart_n >= 2;
+  dt_text(18, y + 6, &dt_font_small, T->muted, DT_LEFT, "MARKER");
+  if (ok) {
+    char *p = dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? 4 : 3);
+    cat(p, " MHz");
+    dt_text(18, y + 22, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b1));
+    if (m->swr < 9.995f) dt_fmt_fixed(b2, m->swr, 2); else strcpy(b2, "HI");
+    dt_text(DT_W - 14, y + 22, &dt_font_title, m->swr <= 1.5f ? T->good : m->swr <= 2 ? T->text : T->warn, DT_RIGHT, dt_strdup(b2));
+    dt_text(DT_W - 14, y + 6, &dt_font_small, T->muted, DT_RIGHT, "SWR");
+    p = cat(b1, "Z ");
+    p = dt_fmt_fixed(p, m->r, 1);
+    p = cat(p, m->x < 0 ? " " MINUS " j" : " + j");
+    p = dt_fmt_fixed(p, m->x < 0 ? -m->x : m->x, 1);
+    cat(p, " " OHM);
+    dt_text(18, y + 62, &dt_font_body, T->text, DT_LEFT, dt_strdup(b1));
+    if (m->swr > 1.0005f && m->swr < 99) {             // return loss from SWR
+      float g = (m->swr - 1) / (m->swr + 1);
+      p = cat(b2, "RL "); p = dt_fmt_fixed(p, -20.0f * log10f(g), 1); cat(p, " dB");
+      dt_text(DT_W - 14, y + 62, &dt_font_body, T->muted, DT_RIGHT, dt_strdup(b2));
+    }
+  } else
+    dt_text(18, y + 30, &dt_font_body, T->para, DT_LEFT, "Sweeping...");
+  switch (m->chart) {
+    case DT_CHART_SMITH: build_smith(m); break;
+    case DT_CHART_RX:    build_rx_chart(m); break;
+    default:             build_swr_chart(m); break;
+  }
+  if (m->note)
+    dt_text(DT_W / 2, DT_KEYS_Y - 16, &dt_font_small, T->muted, DT_CENTER, m->note);
+  soft_keys(m);
+}
+
 //------------------------------------------------------------------------------
 // Frequency keypad
 //------------------------------------------------------------------------------
@@ -738,5 +948,6 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_ABOUT:    build_about(m); break;
     case DT_SCR_TUNE:     status_bar(m); build_tune(m); soft_keys(m); break;
     case DT_SCR_KEYPAD:   status_bar(m); build_keypad(m); soft_keys(m); break;
+    case DT_SCR_CHART:    status_bar(m); build_chart(m); break;
   }
 }
