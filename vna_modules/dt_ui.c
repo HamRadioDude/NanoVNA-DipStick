@@ -603,6 +603,7 @@ static void dt_cal_advance(void) {
   // All three done: compute and save
   cal_done();
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 3);
+  current_props._reserved = 0;               // a new calibration is never "imported"
   caldata_save(slot);
   dt_go(V_CAL_DONE, 0);
 }

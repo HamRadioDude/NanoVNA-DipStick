@@ -73,6 +73,7 @@ typedef struct {
   uint8_t _reserved;
 } properties_t;
 #define DT_CAL_IMPORTED 0xD1
+static struct { uint8_t _reserved; } current_props;
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
 
