@@ -245,6 +245,71 @@ void dt_tune_read(float *s, float *r, float *x) {
   *s = swr(0, g); *r = resistance(0, g); *x = reactance(0, g);
 }
 
+//------------------------------------------------------------------------------
+// Import calibrations kept in the stock NanoVNA-D layout (7 slots of 16 KB,
+// 401 points, just below the config page). That is where a seller's factory
+// calibration, or one made in DipStick 0.6, lives. Each valid one is resampled
+// to this build's points and saved to a free slot, marked as imported.
+//------------------------------------------------------------------------------
+#if defined(NANOVNA_F303)
+#define DT_OLD_SLOTS   7
+#define DT_OLD_SIZE    0x4000
+#define DT_OLD_POINTS  401
+#define DT_OLD_BASE    (FLASH_START_ADDRESS + FLASH_TOTAL_SIZE - SAVE_CONFIG_SIZE - DT_OLD_SLOTS * DT_OLD_SIZE)
+
+_Static_assert(offsetof(properties_t, _cal_data) + CAL_TYPE_COUNT * DT_OLD_POINTS * 8 + 4 <= DT_OLD_SIZE, "stock record fits its slot");
+
+static uint32_t dt_old_checksum(const uint32_t *p, uint32_t len) {   // same sum as data_storage.c
+  uint32_t v = 0;
+  for (len /= 4; len; len--) v = ((v >> 31) | (v << 1)) + *p++;
+  return v;
+}
+
+int dt_import_old_cal(void) {
+  const uint32_t hdr = offsetof(properties_t, _cal_data);
+  const uint32_t len = hdr + CAL_TYPE_COUNT * DT_OLD_POINTS * 2 * sizeof(float);
+  int done = 0;
+  for (int j = 0; j < DT_OLD_SLOTS; j++) {
+    const uint8_t *src = (const uint8_t *)(DT_OLD_BASE + j * DT_OLD_SIZE);
+    const properties_t *h = (const properties_t *)src;        // header fields only
+    if (h->magic != PROPERTIES_MAGIC || !(h->_cal_status & CALSTAT_APPLY)) continue;
+    int n_old = h->_cal_sweep_points;
+    if (n_old < 2 || n_old > DT_OLD_POINTS || h->_cal_frequency1 <= h->_cal_frequency0) continue;
+    if (dt_old_checksum((const uint32_t *)src, len) != *(const uint32_t *)(src + len)) continue;
+    // Already here (imported before, or the same range calibrated again)?
+    bool have = false;
+    for (int id = 0; id < SAVEAREA_MAX && !have; id++) {
+      const properties_t *p = get_properties(id);
+      have = p && p->_cal_frequency0 == h->_cal_frequency0 && p->_cal_frequency1 == h->_cal_frequency1;
+    }
+    if (have) continue;
+    int dst = -1;                                             // a free slot, from the top
+    for (int id = SAVEAREA_MAX - 1; id >= 0 && dst < 0; id--) if (!get_properties(id)) dst = id;
+    if (dst < 0) break;
+    memcpy(&current_props, src, hdr);
+    int n_new = n_old <= SWEEP_POINTS_MAX ? n_old : SWEEP_POINTS_MAX;
+    const float *oc = (const float *)(src + hdr);              // [CAL_TYPE_COUNT][DT_OLD_POINTS][2]
+    for (int k = 0; k < CAL_TYPE_COUNT; k++)
+      for (int i = 0; i < n_new; i++) {
+        // same frequency grid, fewer points: linear between the two nearest old points
+        uint32_t num = (uint32_t)i * (n_old - 1);
+        int a = num / (n_new - 1), b = a + 1 < n_old ? a + 1 : a;
+        float t = (float)(num % (n_new - 1)) / (float)(n_new - 1);
+        for (int c = 0; c < 2; c++)
+          current_props._cal_data[k][i][c] = oc[(k * DT_OLD_POINTS + a) * 2 + c] * (1.0f - t) +
+                                             oc[(k * DT_OLD_POINTS + b) * 2 + c] * t;
+      }
+    current_props._cal_sweep_points = n_new;
+    if (current_props._sweep_points > SWEEP_POINTS_MAX) current_props._sweep_points = SWEEP_POINTS_MAX;
+    current_props._reserved = DT_CAL_IMPORTED;
+    caldata_save(dst);
+    done++;
+  }
+  if (done) { int s = dt_any_cal_slot(); if (s >= 0) load_properties(s); }
+  return done;
+}
+#endif
+
 // Returns saved slot that was loaded, or -1 if none matched
 int dt_select_band(int b) {
   if (b < 0 || b >= DT_BAND_COUNT) return -1;

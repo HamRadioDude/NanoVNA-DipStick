@@ -1,6 +1,10 @@
 # Dude Tested firmware changelog
 
 ## DT-0.8
+- Imports calibrations kept in the stock layout once, on the first start:
+  a seller's factory calibration, or one made in DipStick 0.6. They are
+  resampled to 201 points, saved to free slots and shown as IMPORTED.
+  Your own calibrations of the same range take priority.
 - Star rating (0-5) for the dip SWR in Antenna Check, Multi-band Scan and
   Saved Results: 5 at 1.20 or lower, 4 to 1.50, 3 to 2.00, 2 to 2.50,
   1 to 3.00

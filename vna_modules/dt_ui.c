@@ -23,6 +23,7 @@ void lcd_set_flip(bool flip);
 #define DT_FLAG_ROT_ALT  0x01
 #define DT_FLAG_JOG_REV  0x02
 #define DT_FLAG_CLASSIC  0x04      // old: start in Classic Mode (no longer used, cleared on entry)
+#define DT_FLAG_IMPORTED 0x08      // stock-layout calibrations already looked for
 
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE };
 
@@ -100,6 +101,8 @@ static const char *dt_slot_name(int slot) {
       if (p && p->_cal_frequency0 == dt_cal_ranges[i].lo && p->_cal_frequency1 == dt_cal_ranges[i].hi)
         return dt_cal_ranges[i].name;
     }
+  const properties_t *p = get_properties(slot);
+  if (p && p->_reserved == DT_CAL_IMPORTED) return "IMPORTED";
   memcpy(buf, "SLOT ", 5);
   dt_fmt_uint(buf + 5, slot);
   return buf;
@@ -524,6 +527,12 @@ void dt_ui_start(void) {
   // Jog held up or down at power-on: stay in Classic Mode. (Holding the push
   // button at power-on enters the update bootloader on the H4, so it is not used.)
   if (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) return;
+  // Once: bring over calibrations from the stock layout (factory or DipStick 0.6)
+  if (!(DT_CFG_FLAGS & DT_FLAG_IMPORTED)) {
+    dt_import_old_cal();
+    DT_CFG_FLAGS |= DT_FLAG_IMPORTED;
+    dt_save_config();
+  }
   // Always start in DipStick, even if Classic Mode was in use at power-off
   dt_ui_enter();
   // Power up on the last band used, if its calibration is still there

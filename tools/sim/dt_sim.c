@@ -70,7 +70,11 @@ extern const dt_band_t dt_bands[DT_BAND_COUNT];
 typedef struct {
   freq_t _cal_frequency0, _cal_frequency1, _frequency0, _frequency1;
   uint16_t _cal_status, _sweep_points, _cal_sweep_points;
+  uint8_t _reserved;
 } properties_t;
+#define DT_CAL_IMPORTED 0xD1
+static int import_calls;
+static int dt_import_old_cal(void) { import_calls++; return 0; }
 
 static struct { uint8_t _reserved[4]; uint8_t _brightness; } config = {{0}, 70};
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
@@ -236,6 +240,7 @@ static void row(int i, int row_h) { tap(160, DT_STATUS_H + i * row_h + row_h / 2
 int main(void) {
   printf("1. First power-on, nothing calibrated\n");
   dt_ui_start(); loop_once();
+  expect("first start looks for stock-layout calibrations once", import_calls == 1 && (DT_CFG_FLAGS & DT_FLAG_IMPORTED));
   expect_view(V_MENU, M_CAL);
   expect("rotation set to portrait", rotation == DT_ROT_PORTRAIT);
   dt_build_model(); expect("Calibrate says START HERE", !strcmp(M.items[M_CAL].value, "START HERE"));
@@ -427,6 +432,10 @@ int main(void) {
   dt_ui_start(); expect("next power-on is DipStick again", U.active);
   dt_ui_leave(0);
   DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old flag set, and clears it", U.active && !(DT_CFG_FLAGS & DT_FLAG_CLASSIC));
+  expect("later starts do not import again", import_calls == 1);
+  slots[6] = slots[0]; slots[6]._reserved = DT_CAL_IMPORTED; slot_used[6] = true;
+  expect("an imported slot is named IMPORTED", !strcmp(dt_slot_name(6), "IMPORTED"));
+  slot_used[6] = false;
 
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();

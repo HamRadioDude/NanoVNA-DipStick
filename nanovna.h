@@ -999,6 +999,8 @@ extern freq_t dt_target_freq;
 extern int8_t dt_band;
 void dt_enter(void);
 int  dt_select_band(int b);
+int  dt_import_old_cal(void);
+#define DT_CAL_IMPORTED 0xD1      // properties._reserved: calibration imported from the stock layout
 void dt_tune_reset(void);
 int  dt_tune_set(freq_t f);
 void dt_tune_read(float *s, float *r, float *x);
