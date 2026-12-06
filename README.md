@@ -1,159 +1,132 @@
-NanoVNA - Very tiny handheld Vector Network Analyzer
-==========================================================
-[release]: https://github.com/DiSlord/NanoVNA-D/releases
+# Dude Tested firmware for the NanoVNA-H4
 
-<div align="center">
-<img src="/doc/nanovna.jpg" width="480px">
-</div>
+Turn a NanoVNA-H4 into an easy, handheld antenna analyzer: hold it with the
+ports on top, pick a band, read the SWR. Calibration walks you through it with
+an arrow pointing at the right connector.
 
-# About
+Built on [NanoVNA-D](https://github.com/DiSlord/NanoVNA-D) by DiSlord, which is
+based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
+Every stock NanoVNA-D screen is still there in **Classic Mode**.
 
-**NanoVNA-H** and **NanoVNA-H4** are very tiny handheld Vector Network Analyzers (VNA).
-They are standalone portable devices withLCD and battery.
-This project aims to provide improved firmware for this useful instrument for enthusiast.
+| Main menu | Calibrate | Antenna Check | Multi-band scan |
+|---|---|---|---|
+| ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |
 
-This repository contains the source code of the improved NanoVNA-H and NanoVNA-H4 firmware.
+## Features
 
-The documentation describes the build and flash process on a MacOS or a Linux (Debian or Ubuntu) system, other Linux (or even BSD) systems may behave similar.
+- **Portrait, ports on top**, like a handheld analyzer. Big, smooth text
+  (Atkinson Hyperlegible) that's easy to read at arm's length.
+- **Calibration wizard**: an arrow points at PORT 1, then OPEN, SHORT, LOAD.
+  If you attach the wrong part it tells you ("That reads like an OPEN").
+  Calibrations are saved by range: HF all bands, VHF/UHF, LoRa/33cm, or one band.
+- **Antenna Check**: large SWR at the dip, dip frequency, impedance, 2:1
+  bandwidth, SWR at both band edges, and a **lengthen / shorten** hint against
+  your target frequency.
+- **Band presets**: 160m to 23cm, LoRa 433/868/915, Airband, MURS, Marine,
+  GMRS/FRS and CB. Each shows which saved calibration covers it.
+- **Multi-band scan**: best SWR and frequency in every band of a group, for
+  multiband antennas.
+- Powers up on the **last band you used**.
+- **Five themes**: DT (black and yellow), Night red, Daylight, Phosphor green,
+  Colorblind-safe. Plus brightness, screen orientation, jog direction and
+  touch calibration in Settings.
+- Warns when nothing is connected, when the response is flat (dummy load or
+  lossy coax), and when there is no calibration.
+- A small easter egg for a perfect match.
 
-## Prepare ARM Cross Tools
+## Install
 
-**UPDATE**: Recent gcc version works to build NanoVNA, no need to use old version.
+Hardware: **NanoVNA-H4** (STM32F303, 4" screen). The 2.8" NanoVNA-H is not
+supported by these screens yet (not enough flash).
 
-### MacOSX
+1. Download `NanoVNA-H4_DT-x.y.bin` from [Releases](../../releases).
+2. Put the H4 in update (DFU) mode: CONFIG → DFU, or hold the jog button in
+   while switching on. The screen stays dark.
+3. Flash it:
+   - **Windows**: STM32CubeProgrammer → USB → Connect → Erasing & Programming →
+     the `.bin` file, start address `0x08000000` → Start Programming.
+   - **Mac / Linux**:
+     ```
+     dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H4_DT-x.y.bin
+     ```
+   Tip: first back up what's on it now:
+   `dfu-util -d 0483:df11 -a 0 -s 0x08000000:262144 -U h4-backup.bin`
+4. Switch it off and on. In Classic Mode, check CONFIG → EXPERT SETTINGS →
+   MORE → MODE matches your oscillator chip (Si5351 or MS5351); updates can
+   reset it.
 
-Install cross tools and firmware updating tool.
+To go back to stock, flash your backup or the H4 file from
+[NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
 
-    brew tap px4/px4
-    brew install gcc-arm-none-eabi-80
-    brew install dfu-util
+## Quick start
 
-### Linux (ubuntu)
+1. **Main menu → Calibrate → HF all bands.** Follow the arrow: OPEN, SHORT,
+   LOAD on PORT 1 (top right with the ports facing up). About a minute, once.
+2. **Antenna Check → BAND → HF → 20m.** Read the big number.
+3. Turn the jog to move the target frequency, follow the SHORTEN / LENGTHEN
+   hint, sweep again.
 
-Download arm cross tools from [here](https://developer.arm.com/tools-and-software/open-source-software/developer-tools/gnu-toolchain/gnu-rm/downloads).
+Calibrate at the point where your antenna connects (the end of your cable or
+adapter). Redo it when you change cables or adapters.
 
-    wget https://developer.arm.com/-/media/Files/downloads/gnu-rm/8-2018q4/gcc-arm-none-eabi-8-2018-q4-major-linux.tar.bz2
-    sudo tar xfj gcc-arm-none-eabi-8-2018-q4-major-linux.tar.bz2 -C /usr/local
-    PATH=/usr/local/gcc-arm-none-eabi-8-2018-q4-major/bin:$PATH
-    sudo apt install -y dfu-util
+## Controls
 
-### Debian
+| | Jog up / down | Jog press | Jog long press |
+|---|---|---|---|
+| Lists | move selection | open | back |
+| Antenna Check | move target frequency | main menu | main menu |
+| Classic screens | (stock) | stock menu | **back to the DT screens** |
 
-    sudo apt install gcc-arm-none-eabi
-    sudo apt install -y dfu-util
+The soft keys along the bottom and the list rows also work by touch.
+In the classic screens, the first menu item **◀ DT MENU** also returns.
 
-## Fetch Source Code
+**Start in Classic Mode:** hold the jog up or down while switching on.
+(Holding the jog *in* at power-on enters DFU update mode on the H4.)
 
-Fetch the firmware source and the submodule, do this once to initialize your local clone from GitHub:
-
-    git clone https://github.com/DiSlord/NanoVNA-D.git
-    cd NanoVNA-D
-    git submodule update --init --recursive
-
-## Update Source Code
-
-To get updates from the GitHub repository, go to your `NanoVNA-D` directory and type:
-
-    git pull
-
-## Build the NanoVNA-H Firmware
-
-Go to your `NanoVNA-D` directory and type:
-
-    export TARGET=F072
-    make clean
-    make
-
-## Build the NanoVNA-H4 Firmware
-
-Go to your `NanoVNA-D` directory and type:
-
-    export TARGET=F303
-    make clean
-    make
-
-## Flash Firmware
-
-When the build of your firmware is finished, you can flash it onto your NanoVNA device.
-First, let the device enter DFU mode by one of following methods.
-
-* Open the device and jumper `BOOT0` pin to `Vdd` pin when powering the device.
-* Select menu Config->DFU (needs recent firmware).
-* Press the jog switch on your -H4 when powering the device.
-
-Then, flash the firmware using `dfu-util` via USB.
-
-#### For NanoVNA-H:
-
-Go to your `NanoVNA-D` directory and type:
-
-    dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/H.bin
-
-#### For NanoVNA-H4:
-
-Go to your `NanoVNA-D` directory and type:
-
-    dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/H4.bin
-
-#### Or simply type directly after building the firmware (for both variants).
-
-Go to your `NanoVNA-D` directory and type:
-
-    make flash
-
-#### Ignore the apparent error message during flashing
-
-The low-level tool `dfu-util` displays a lot of information that is very useful especially for developers, but can confuse the user.
-In particular, please ignore the message about corrupt firmware, this is the normal behaviour of the unit before clearing the status.
-It is important to note that after clearing the status, there is no longer an error condition present.
+## Building
 
 ```
-...
-Determining device status...
-DFU state(10) = dfuERROR, status(10) = Device's firmware is corrupt. It cannot return to run-time (non-DFU) operations
-Clearing status
-Determining device status...
-DFU state(2) = dfuIDLE, status(0) = No error condition is present
-...
+git clone --recurse-submodules https://github.com/hamradiodude/<this-repo>.git
+cd <this-repo>
+make TARGET=F303          # build/H4.bin
 ```
+Needs `arm-none-eabi-gcc` (tested with 13.2). The DT screens are enabled for
+the F303 (H4) target only.
 
-## Companion Tools
+### Source map
 
-There are several numbers of great companion PC tools from third-party.
+| File | What it does |
+|---|---|
+| `vna_modules/dt_ui.c` | Portrait interface: navigation, jog/touch input, calibration wizard, multi-band scan |
+| `vna_modules/dt_screens.c` | Draws each screen from a plain data model; themes |
+| `vna_modules/dt_gfx.c` | Display list rendered in strips, anti-aliased text |
+| `vna_modules/dt_analyzer.c` | SWR dip analysis, band presets, saved-calibration lookup |
+| `vna_modules/dt_fonts.c` | Generated font bitmaps (see `tools/dtfont.py`, `vna_modules/FONTS-LICENSE.md`) |
+| `tools/sim/dt_sim.c` | PC simulator: runs the real UI and analyzer code against a simulated antenna, cal parts, jog, touch and LCD |
 
-* [NanoVNA-App software](https://github.com/OneOfEleven/NanoVNA-H/blob/master/Release/NanoVNA-App.rar) by OneOfEleven
-* [NanoVNASharp Windows software](https://drive.google.com/drive/folders/1IZEtx2YdqchaTO8Aa9QbhQ8g_Pr5iNhr) by hugen79
-* [NanoVNA WebSerial/WebUSB](https://github.com/cho45/NanoVNA-WebUSB-Client) by cho45
-* [Android NanoVNA app](https://play.google.com/store/apps/details?id=net.lowreal.nanovnawebapp) by cho45
-* [NanoVNASaver](https://github.com/NanoVNA-Saver/nanovna-saver) by mihtjel and the members of NanoVNA-Saver
-* [TAPR VNAR4](https://groups.io/g/nanovna-users/files/NanoVNA%20PC%20Software/TAPR%20VNA) supports NanoVNA by erikkaashoek
-* [The NanoVNA toolbox](https://github.com/Ho-Ro/nanovna-tools) by Ho-Ro
-* see [python](/python/README.md) directory to use NanoVNA with Python and Jupyter Notebook.
+### Testing on a PC
 
-## Documentation
+```
+cd tools/sim
+gcc -O0 -w -I../../vna_modules -o dt_sim dt_sim.c ../../vna_modules/dt_screens.c \
+    ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+mkdir -p out && ./dt_sim
+```
+It walks every screen and path (calibration with wrong parts, bands, multi-band
+scan, settings, classic mode and back) and saves screenshots to `out/`.
 
-* [NanoVNA User Guide(ja)](https://cho45.github.io/NanoVNA-manual/) by cho45. [(en:google translate)](https://translate.google.com/translate?sl=ja&tl=en&u=https%3A%2F%2Fcho45.github.io%2FNanoVNA-manual%2F)
-* [NanoVNA user group](https://groups.io/g/nanovna-users/topics) on groups.io.
+## Credits and licenses
 
-## Reference
+- Firmware: GPL v3 or later, same as NanoVNA-D. See the source headers.
+- NanoVNA-D by DiSlord; original NanoVNA by edy555 (ttrftech).
+- Power-on band and CB / 23cm presets: ideas from
+  [NanoAnalyzer](https://github.com/pcpackrat/NanoAnalyzer) by pcpackrat.
+- Text: Atkinson Hyperlegible by the Braille Institute (SIL Open Font
+  License 1.1), converted to bitmaps; Ohm sign from DejaVu Sans. See
+  `vna_modules/FONTS-LICENSE.md`.
+- Original NanoVNA-D README: [doc/README-NanoVNA-D.md](doc/README-NanoVNA-D.md).
 
-* [Schematics](/doc/nanovna-sch.pdf)
-* [PCB Photo](/doc/nanovna-pcb-photo.jpg)
-* [Block Diagram](/doc/nanovna-blockdiagram.png)
-* Kit available from https://ttrf.tk/kit/nanovna
+Not affiliated with RigExpert or any analyzer maker. Use at your own risk;
+the NanoVNA puts out a very low-power signal and is not for transmitter power.
 
-## Note
-
-Hardware design material is disclosed to prevent bad quality clone. Please let me know if you would have your own unit.
-
-## Credit
-* [@DiSlord](https://github.com/DiSlord/)
-
-## Based on code from:
-* [@edy555](https://github.com/edy555)
-
-### Contributors
-* [@OneOfEleven](https://github.com/OneOfEleven)
-* [@hugen79](https://github.com/hugen79)
-* [@cho45](https://github.com/cho45)
-
+**Dude Tested** · 73
