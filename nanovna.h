@@ -1030,6 +1030,7 @@ void dt_logf(const char *fmt, ...);
 #define DT_LOG(...) do {} while (0)
 #endif
 #define DT_CAL_IMPORTED 0xD1      // properties._reserved: calibration imported from the stock layout
+#define DT_CAL_STARTER  0xD3      // properties._reserved: built-in starter calibration (another unit's)
 void dt_tune_reset(void);
 int  dt_tune_set(freq_t f);
 void dt_tune_read(float *s, float *r, float *x);

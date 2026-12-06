@@ -57,7 +57,7 @@ typedef struct {
   // status bar
   const char *title;           // e.g. "ANTENNA CHECK"
   const char *band;            // e.g. "20m" or NULL
-  int8_t cal;                  // 1 ok, 0 none, -1 not shown
+  int8_t cal;                  // 1 ok, 2 starter (approximate), 0 none, -1 not shown
   int8_t battery;              // percent, -1 unknown
   // keys along the bottom (up to 5, last one is the main action); NULL = unused.
   // DT_KEY_DOWN / DT_KEY_UP draw as a triangle instead of text.

@@ -114,11 +114,23 @@ static int8_t dt_battery_pct(void) {
 }
 
 static bool dt_cal_ok(void) { return (cal_status & CALSTAT_APPLY) != 0; }
+// For the status bar: 1 calibrated, 2 a built-in starter (approximate), 0 none
+static int dt_cal_state(void) { return !dt_cal_ok() ? 0 : current_props._reserved == DT_CAL_STARTER ? 2 : 1; }
+// Any calibration made on this unit (not a built-in starter)?
+static bool dt_own_cal(void) {
+  for (int id = 0; id < SAVEAREA_MAX; id++) {
+    const properties_t *p = get_properties(id);
+    if (p && (p->_cal_status & CALSTAT_APPLY) && p->_reserved != DT_CAL_STARTER) return true;
+  }
+  return false;
+}
 
 // Name for a saved slot: preset name if it is one of ours, else "SLOT n"
 static const char *dt_slot_name(int slot) {
   static char buf[8];
   if (slot < 0) return NULL;
+  { const properties_t *p = get_properties(slot);
+    if (p && p->_reserved == DT_CAL_STARTER) return "STARTER"; }
   for (int i = 0; i < DT_CAL_PRESETS; i++)
     if (dt_cal_ranges[i].slot == slot) {
       const properties_t *p = get_properties(slot);
@@ -289,9 +301,9 @@ static void dt_build_model(void) {
   case V_MENU: {
     static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode", "Cable Check", "Saved Results", "SWR Chart", "Smith Chart",
                                                 "R + jX Chart", "Calibrate", "Settings"};
-    bool any_cal = dt_any_cal_slot() >= 0;
+    bool any_cal = dt_own_cal();                   // starters alone still say START HERE
     M.screen = DT_SCR_MENU; M.title = "MAIN MENU"; M.numbered = 1;
-    M.cal = dt_cal_ok();
+    M.cal = dt_cal_state();
     for (int i = 0; i < M_COUNT; i++) M.items[i].label = labels[i];
     M.items[M_CHECK].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_MULTI].value = dt_groups[U.multi_group].name;
@@ -301,11 +313,13 @@ static void dt_build_model(void) {
       if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
       else M.items[M_SAVED].value = "none"; }
     M.items[M_SWR].value = M.items[M_SMITH].value = M.items[M_RX].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
-    M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_ok() ? "OK" : "NEEDED";
-    M.items[M_CAL].value_good = any_cal && dt_cal_ok();
+    M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_state() == 1 ? "OK" : "NEEDED";
+    M.items[M_CAL].value_good = any_cal && dt_cal_state() == 1;
     M.items[M_CAL].value_warn = !M.items[M_CAL].value_good;
     M.n_items = M_COUNT;
-    M.note = !any_cal ? "No calibration saved yet. Start with Calibrate: it takes about a minute and you only do it once."
+    M.note = !any_cal ? (dt_any_cal_slot() >= 0
+                          ? "Starter calibrations let you measure now, roughly. Calibrate with your kit for real accuracy: about a minute per range."
+                          : "No calibration saved yet. Start with Calibrate: it takes about a minute and you only do it once.")
                       : dt_menu_notes[U.sel < M_COUNT ? U.sel : 0];
     dt_set_keys("UP", "DOWN", "BACK", "OPEN");
     break;
@@ -313,7 +327,7 @@ static void dt_build_model(void) {
   case V_CHECK: {
     M.screen = DT_SCR_CHECK; M.title = "ANTENNA CHECK";
     M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
-    M.cal = dt_cal_ok();
+    M.cal = dt_cal_state();
     M.uncal = !dt_cal_ok();
     const dt_saved_t *ref = U.cmp_seq ? dt_saved_find(U.cmp_seq) : NULL;
     if (!ref || ref->band != dt_band) { ref = NULL; U.cmp_seq = 0; }
@@ -481,7 +495,7 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_CHART; M.title = titles[U.chart];
     M.chart = U.chart;
     M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
-    M.cal = dt_cal_ok();
+    M.cal = dt_cal_state();
     M.f0 = frequency0; M.f1 = frequency1;
     if (dt_band >= 0) { M.band_lo = dt_bands[dt_band].lo; M.band_hi = dt_bands[dt_band].hi; }
     if (U.have && sweep_points >= 2) {
@@ -624,10 +638,38 @@ bool dt_ui_draw(uint16_t redraw) {
 //------------------------------------------------------------------------------
 // Enter / leave
 //------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// Built-in starter calibrations: a range with no calibration at all gets one in
+// its preset slot (only if that slot is free). Calibrating the range replaces it.
+//------------------------------------------------------------------------------
+#include "dt_starter.c"
+
+static void dt_install_starters(void) {
+  bool any = false;
+  for (int k = 0; k < DT_STARTER_COUNT; k++) {
+    const dt_starter_t *s = &dt_starters[k];
+    if (dt_cal_slot_for(s->f0, s->f1) >= 0 || get_properties(s->slot) != NULL) continue;
+    cal_frequency0 = s->f0;
+    cal_frequency1 = s->f1;
+    cal_sweep_points = DT_STARTER_POINTS;
+    cal_status = CALSTAT_ED | CALSTAT_ES | CALSTAT_ER | CALSTAT_APPLY;
+    for (int i = 0; i < DT_STARTER_POINTS; i++) {
+      for (int t = 0; t < 3; t++) { cal_data[t][i][0] = s->e[t][i][0]; cal_data[t][i][1] = s->e[t][i][1]; }
+      cal_data[CAL_THRU][i][0] = 1; cal_data[CAL_THRU][i][1] = 0;     // ET
+      cal_data[CAL_ISOLN][i][0] = 0; cal_data[CAL_ISOLN][i][1] = 0;   // EX
+    }
+    current_props._reserved = DT_CAL_STARTER;
+    caldata_save(s->slot);
+    DT_LOG("starter cal -> slot %d", s->slot);
+    any = true;
+  }
+  if (any) { int sl = dt_any_cal_slot(); if (sl >= 0) load_properties(sl); }
+}
+
 void dt_ui_enter(void) {
   U.active = true;
   dt_apply_rotation();
-  dt_go(V_MENU, dt_any_cal_slot() < 0 ? M_CAL : M_CHECK);   // first run: point at Calibrate
+  dt_go(V_MENU, dt_own_cal() ? M_CHECK : M_CAL);   // first run: point at Calibrate
 }
 
 void dt_ui_start(void) {
@@ -640,6 +682,8 @@ void dt_ui_start(void) {
   }
   // Nothing calibrated at all: starter calibrations from the card, if there are any
   if (dt_any_cal_slot() < 0) { int n = dt_sd_restore(DT_CAL_FROM_SD); DT_LOG("sd starter %d", n); (void)n; }
+  // Ranges still with nothing: the built-in starter calibrations
+  dt_install_starters();
   dt_ui_enter();
   // Power up on the last band used, if its calibration is still there
   int b = (int)DT_CFG_BAND - 1;

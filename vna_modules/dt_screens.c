@@ -104,10 +104,10 @@ static void status_bar(const dt_model_t *m) {
     dt_vline(r, 0, h, 1, T->border);
   }
   if (m->cal >= 0) {
-    const char *s = m->cal ? "CAL OK" : "NO CAL";
+    const char *s = m->cal == 2 ? "STARTER CAL" : m->cal ? "CAL OK" : "NO CAL";
     w = dt_text_width(&dt_font_small, s) + 12;
     r -= w;
-    dt_text(r + 6, 5, &dt_font_small, m->cal ? T->text : T->warn, DT_LEFT, s);
+    dt_text(r + 6, 5, &dt_font_small, m->cal == 1 ? T->text : T->warn, DT_LEFT, s);
     dt_vline(r, 0, h, 1, T->border);
   }
   if (m->band) {

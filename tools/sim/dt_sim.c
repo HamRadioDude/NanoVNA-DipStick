@@ -42,6 +42,11 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define CAL_LOAD 0
 #define CAL_OPEN 1
 #define CAL_SHORT 2
+#define CAL_THRU 3
+#define CAL_ISOLN 4
+#define CALSTAT_ED 0x01
+#define CALSTAT_ES 0x20
+#define CALSTAT_ER 0x40
 #define REDRAW_PLOT 0x01
 #define REDRAW_ALL  0x02
 #define UI_NORMAL 0
@@ -75,6 +80,7 @@ typedef struct {
 #define DT_CAL_IMPORTED 0xD1
 #define DT_LOG(...) do {} while (0)
 #define DT_CAL_FROM_SD 0xD2
+#define DT_CAL_STARTER 0xD3
 static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } current_props;
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
@@ -82,7 +88,7 @@ static int dt_import_old_cal(void) { import_calls++; return 0; }
 static struct { uint8_t _reserved[4]; uint8_t _brightness; } config = {{0}, 70};
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
 static uint16_t cal_status; static freq_t cal_frequency0, cal_frequency1; static uint16_t cal_sweep_points;
-static float cal_data[3][SWEEP_POINTS_MAX][2];
+static float cal_data[5][SWEEP_POINTS_MAX][2];
 static freq_t frequency0 = 50000, frequency1 = 900000000; static int sweep_points = 101;
 static float measured[2][SWEEP_POINTS_MAX][2];
 static struct { bool enabled; int type; } trace[TRACES_MAX] = {{true, 0}, {true, 0}, {false, 0}, {false, 0}};
@@ -129,10 +135,11 @@ static int load_properties(int id) {
   const properties_t *p = &slots[id];
   cal_status = p->_cal_status; cal_frequency0 = p->_cal_frequency0; cal_frequency1 = p->_cal_frequency1;
   cal_sweep_points = p->_cal_sweep_points; frequency0 = p->_frequency0; frequency1 = p->_frequency1; sweep_points = p->_sweep_points;
+  current_props._reserved = p->_reserved;
   return 0;
 }
 static int caldata_save(int id) {
-  slots[id] = (properties_t){cal_frequency0, cal_frequency1, frequency0, frequency1, cal_status, sweep_points, cal_sweep_points};
+  slots[id] = (properties_t){cal_frequency0, cal_frequency1, frequency0, frequency1, cal_status, sweep_points, cal_sweep_points, current_props._reserved};
   slot_used[id] = true;
   return 0;
 }
@@ -271,6 +278,15 @@ int main(void) {
   expect("rotation set to portrait", rotation == DT_ROT_PORTRAIT);
   dt_build_model(); expect("Calibrate says START HERE", !strcmp(M.items[M_CAL].value, "START HERE"));
   shot("menu_first_run");
+  expect("starter calibrations installed in the 3 preset slots", slot_used[0] && slot_used[1] && slot_used[2] &&
+         slots[0]._reserved == DT_CAL_STARTER && slots[1]._cal_frequency0 == 45000000 && slots[2]._cal_sweep_points == 51);
+  expect("named STARTER", !strcmp(dt_slot_name(0), "STARTER"));
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
+  expect("20m measures straight away on the starter: STARTER CAL in the bar", M.cal == 2 && !M.uncal);
+  dt_render(); shot("check_starter");
+  dt_band = -1; dt_go(V_MENU, M_CAL);
+  { int n0 = config_saves; dt_ui_start(); expect("no reinstall when starters are there", slots[0]._reserved == DT_CAL_STARTER); (void)n0; }
+  dt_go(V_MENU, M_CAL);
 
   printf("2. Calibrate HF ALL with the jog, including a wrong part\n");
   push(); expect_view(V_CAL_SETUP, 0); shot("cal_setup");
@@ -283,6 +299,7 @@ int main(void) {
   attached = PART_SHORT; push(); expect("SHORT on LOAD step is caught", U.cal_warn == 2);
   attached = PART_LOAD; push(); expect_view(V_CAL_DONE, -1);
   expect("saved to slot 0", slot_used[0] && slots[0]._cal_frequency0 == 1500000 && (slots[0]._cal_status & CALSTAT_APPLY));
+  expect("your calibration replaced the HF starter", slots[0]._reserved != DT_CAL_STARTER && slots[0]._cal_sweep_points == 201);
   shot("cal_done");
 
   printf("3. Calibration on VHF/UHF and at UHF with a wrong part (phase rotates a lot at 900 MHz)\n");
@@ -508,9 +525,11 @@ int main(void) {
   dt_ui_start(); loop_once();
   expect("powers up in Antenna Check on 40m", U.view == V_CHECK && dt_band == 3 && frequency0 == 6850000);
   shot("poweron_40m");
-  slot_used[0] = false; memset(&U, 0, sizeof U); dt_band = -1;
-  dt_ui_start(); expect("if that calibration is gone, powers up on the menu", U.view == V_MENU);
-  slot_used[0] = true;
+  { properties_t keep = slots[0];
+    slot_used[0] = false; memset(&U, 0, sizeof U); dt_band = -1;
+    dt_ui_start(); loop_once(); dt_build_model();
+    expect("if that calibration is gone, the HF starter fills in and 40m still opens", U.view == V_CHECK && dt_band == 3 && slots[0]._reserved == DT_CAL_STARTER && M.cal == 2);
+    slots[0] = keep; slot_used[0] = true; dt_select_band(3); }
 
   printf("9. Not calibrated warning on Antenna Check\n");
   cal_status = 0; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
