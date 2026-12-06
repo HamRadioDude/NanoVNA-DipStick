@@ -226,7 +226,7 @@ static void loop_once(void) {           // one pass of the firmware's main loop
 }
 static void shot(const char *name) {
   char path[256];
-  snprintf(path, sizeof path, "/home/claude/tools/sim/out/%02d_%s.ppm", ++shot_n, name);
+  snprintf(path, sizeof path, "out/%02d_%s.ppm", ++shot_n, name);   // screenshots go to ./out
   FILE *f = fopen(path, "wb"); fprintf(f, "P6 320 480 255\n"); fwrite(fb, 1, sizeof fb, f); fclose(f);
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }

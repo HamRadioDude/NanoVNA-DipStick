@@ -17,7 +17,10 @@ SIL Open Font License they are not called "Atkinson Hyperlegible".
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
-ATK = {400: '/home/claude/fontwork/atkinson-400.ttf', 700: '/home/claude/fontwork/atkinson-700.ttf'}
+import os
+# Atkinson Hyperlegible TTFs: set ATK_DIR, or put them in ./fontwork
+_ATK_DIR = os.environ.get('ATK_DIR', 'fontwork')
+ATK = {400: os.path.join(_ATK_DIR, 'atkinson-400.ttf'), 700: os.path.join(_ATK_DIR, 'atkinson-700.ttf')}
 DEJAVU = {400: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 700: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'}
 EXTRA = {0x7F: ('Ω', 'dejavu'), 0x80: ('·', 'atk'), 0x81: ('−', 'atk'), 0x82: ('°', 'atk'), 0x83: ('–', 'atk'), 0x84: ('★', 'dejavu')}
 ASCII = ''.join(chr(c) for c in range(0x20, 0x7F))
