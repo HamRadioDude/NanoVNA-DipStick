@@ -1,6 +1,8 @@
 # Dude Tested firmware changelog
 
 ## DT-0.8
+- Jog wheel direction fixed for the ports-on-top screen (rolling up moves
+  up); the flipped screen swaps it back, and Settings > Jog still reverses it
 - Fixed: 201-point builds never drew DipStick (the Classic Smith chart
   stayed up). Its drawing memory was borrowed from the classic plot's
   trace index, which shrinks with the point count to about 4 KB; DipStick

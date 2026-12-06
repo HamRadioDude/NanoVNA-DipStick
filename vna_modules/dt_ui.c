@@ -846,7 +846,6 @@ static void dt_select(void) {
 }
 
 static void dt_move(int dir) {
-  if (DT_CFG_FLAGS & DT_FLAG_JOG_REV) dir = -dir;
   if (U.view == V_TUNE) { dt_tune_move(dir); return; }
   if (U.view == V_CHECK) {                         // jog nudges the target frequency
     freq_t span = dt_band >= 0 ? dt_bands[dt_band].hi - dt_bands[dt_band].lo : frequency1 - frequency0;
@@ -931,8 +930,8 @@ static void dt_key(int k) {
     if (k == 3) dt_go(V_MENU, M_TUNE);
     break;
   default:                                         // lists: UP DOWN BACK SELECT
-    if (k == 0) dt_move(DT_CFG_FLAGS & DT_FLAG_JOG_REV ? 1 : -1);
-    if (k == 1) dt_move(DT_CFG_FLAGS & DT_FLAG_JOG_REV ? -1 : 1);
+    if (k == 0) dt_move(-1);
+    if (k == 1) dt_move(1);
     if (k == 2) dt_back();
     if (k == 3) dt_select();
     break;
@@ -976,8 +975,13 @@ static void dt_ui_input(void) {
       else if (U.view == V_CAL_STEP && U.cal_warn) dt_cal_measure();
       else dt_select();
     }
-    if (status & EVT_UP)   dt_move(-1);
-    if (status & EVT_DOWN) dt_move(1);
+    // The jog's UP/DOWN are for the landscape screen. Turned on its side with the
+    // ports on top, rolling the wheel up sends DOWN, so swap them; the flipped
+    // screen turns the H4 over and swaps them back. Settings > Jog reverses both.
+    int d = (status & EVT_UP) ? 1 : (status & EVT_DOWN) ? -1 : 0;
+    if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) d = -d;
+    if (DT_CFG_FLAGS & DT_FLAG_JOG_REV) d = -d;
+    if (d) dt_move(d);
   }
   if (operation_requested & OP_TOUCH) {
     int status = touch_check();

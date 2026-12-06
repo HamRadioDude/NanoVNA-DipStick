@@ -231,7 +231,7 @@ static void expect_view(int v, int sel) {
 static void act(void) { operation_requested |= OP_LEVER; dt_ui_input(); loop_once(); }
 static void push(void)      { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_SINGLE_CLICK; act(); }
 static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_DOWN_LONG; act(); }
-static void jog(int d)      { q_btn = d > 0 ? EVT_DOWN : EVT_UP; act(); }
+static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }   // d > 0: down the screen (wheel signal is swapped in portrait)
 static void tap(int x, int y) {   // portrait coordinates -> landscape touch (default orientation)
   q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; q_touch_phase = 1;
   operation_requested |= OP_TOUCH; dt_ui_input(); loop_once();
@@ -416,6 +416,8 @@ int main(void) {
   jog(1); push(); expect("brightness 70 -> 75", config._brightness == 75 && brightness_set == 75);
   push(); push(); expect("brightness 100 -> 25 wraps", config._brightness == 25); push(); push(); push();
   jog(1); push(); expect("screen flipped", rotation == DT_ROT_PORTRAIT_ALT);
+  jog(1); expect("flipped screen: same wheel turn now moves up", U.sel == S_SCREEN - 1);
+  jog(-1); expect("and back down", U.sel == S_SCREEN);
   push(); expect("screen back", rotation == DT_ROT_PORTRAIT);
   jog(1); push(); expect("jog reversed", DT_CFG_FLAGS & DT_FLAG_JOG_REV);
   jog(1); expect("reversed jog moves up instead", U.sel == S_JOG - 1);
