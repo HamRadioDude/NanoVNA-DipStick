@@ -16,6 +16,10 @@ screens, flash stock NanoVNA-D.
 |---|---|---|---|
 | ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |
 
+| SWR chart | Smith chart | Cable Check | Settings |
+|---|---|---|---|
+| ![SWR chart](doc/dt/chart-swr.png) | ![Smith chart](doc/dt/chart-smith.png) | ![Cable Check](doc/dt/cable-check.png) | ![Settings](doc/dt/settings.png) |
+
 ## Features
 
 - **Portrait, ports on top**, like a handheld analyzer. Big, smooth text
