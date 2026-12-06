@@ -8,7 +8,7 @@ Built on [NanoVNA-D](https://github.com/DiSlord/NanoVNA-D) by DiSlord, which is
 based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
 Every stock NanoVNA-D screen is still there in **Classic Mode**.
 
-**Current version: DT-0.91** (test release). What's new in each version is in
+**Current version: DT-0.92** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
