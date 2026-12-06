@@ -8,6 +8,9 @@ Built on [NanoVNA-D](https://github.com/DiSlord/NanoVNA-D) by DiSlord, which is
 based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
 Every stock NanoVNA-D screen is still there in **Classic Mode**.
 
+**Current version: DT-0.91** (test release). What's new in each version is in
+[CHANGELOG-DT.md](CHANGELOG-DT.md).
+
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
 |---|---|---|---|
 | ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |
@@ -28,7 +31,7 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
   the next calibrated band (30m → 20m, 10m → 6m), no menus.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
   multiband antennas, each with a 0-5 star rating.
-- **Tune Mode**: one frequency, live. Big SWR, impedance, series L or C, return
+- **Tune Mode**: one frequency, live. Big SWR with a star rating, impedance, series L or C, return
   loss and an SWR meter with a best-seen mark, for adjusting a tuner, a whip or
   a matching network. Jog or the - / + keys move the frequency, or press FREQ
   to type one in (e.g. 14.074 MHz).
