@@ -24,6 +24,8 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
   your target frequency.
 - **Band presets**: 160m to 23cm, LoRa 433/868/915, Airband, MURS, Marine,
   GMRS/FRS and CB. Each shows which saved calibration covers it.
+- **Band ▲ / ▼**: the arrow keys either side of BAND in Antenna Check step to
+  the next calibrated band (30m → 20m, 10m → 6m), no menus.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
   multiband antennas, each with a 0-5 star rating.
 - **Tune Mode**: one frequency, live. Big SWR, impedance, series L or C, return
@@ -78,7 +80,8 @@ stock NanoVNA-D.
 
 1. **Main menu → Calibrate → HF all bands.** Follow the arrow: OPEN, SHORT,
    LOAD on PORT 1 (top right with the ports facing up). About a minute, once.
-2. **Antenna Check → BAND → HF → 20m.** Read the big number.
+2. **Antenna Check → BAND → HF → 20m.** Read the big number. The ▲ / ▼ keys
+   either side of BAND step to the next band.
 3. Turn the jog to move the target frequency, follow the SHORTEN / LENGTHEN
    hint, sweep again.
 
@@ -94,7 +97,8 @@ adapter). Redo it when you change cables or adapters.
 | Tune Mode | move frequency | next step size | main menu |
 | Classic screens | (stock) | stock menu | **back to the DT screens** |
 
-The soft keys along the bottom and the list rows also work by touch.
+The soft keys along the bottom and the list rows also work by touch. In
+Antenna Check, tap the TARGET row to put the target back at the band center.
 In the classic screens, the first menu item **◀ DT MENU** also returns.
 
 **Start in Classic Mode:** hold the jog up or down while switching on.
