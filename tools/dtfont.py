@@ -28,10 +28,12 @@ TITLE = ' %-.0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 FONTS = [
     ('dt_font_huge',  700, 70, ' -.0123456789HI', True),   # SWR readout
     ('dt_font_title', 700, 28, TITLE, True),
-    ('dt_font_big',   700, 20, ASCII + '\x7f\x80\x81\x83\x84', False),
+    ('dt_font_big',   700, 20, ASCII + '\x7f\x80\x81\x83', False),
     ('dt_font_body',  400, 13, ASCII + '\x7f\x80\x81\x82\x83', False),
     ('dt_font_bodyb', 700, 13, ' %+-./0123456789:<>ABCDEFGHIJKLMNOPQRSTUVWXYZkmz\x7f\x80\x81', False),
-    ('dt_font_small', 400, 11, ASCII + '\x7f\x80\x81\x82\x83\x84', False),
+    ('dt_font_small', 400, 11, ASCII + '\x7f\x80\x81\x82\x83', False),
+    ('dt_font_star16', 700, 16, '\x84', False),          # rating stars in lists
+    ('dt_font_star24', 700, 24, '\x84', False),          # rating stars in Antenna Check
 ]
 
 

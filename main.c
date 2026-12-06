@@ -2949,11 +2949,13 @@ typedef struct {
 
 #ifdef DT_DEBUG
 VNA_SHELL_FUNCTION(cmd_dtlog);
+VNA_SHELL_FUNCTION(cmd_dtcal);
 #endif
 static const VNAShellCommand commands[] =
 {
 #ifdef DT_DEBUG
     {"dtlog"       , cmd_dtlog       , 0},
+    {"dtcal"       , cmd_dtcal       , 0},
 #endif
     {"scan"        , cmd_scan        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #ifdef ENABLE_SCANBIN_COMMAND
@@ -3514,6 +3516,32 @@ VNA_SHELL_FUNCTION(cmd_dtlog)
       streamWrite(shell_stream, (const uint8_t *)VNA_SHELL_NEWLINE_STR, sizeof VNA_SHELL_NEWLINE_STR - 1);
       a = i + 1;
     }
+}
+
+// dtcal: list the calibration slots; dtcal N: print slot N's error terms as hex
+// (exact float bits), for building a typical-H4 default calibration
+VNA_SHELL_FUNCTION(cmd_dtcal)
+{
+  if (argc < 1) {
+    for (int id = 0; id < SAVEAREA_MAX; id++) {
+      const properties_t *p = get_properties(id);
+      if (!p) { shell_printf("slot %d empty" VNA_SHELL_NEWLINE_STR, id); continue; }
+      shell_printf("slot %d %u-%u Hz %d pts st %x%s" VNA_SHELL_NEWLINE_STR, id, p->_cal_frequency0, p->_cal_frequency1,
+                   p->_cal_sweep_points, p->_cal_status, p->_reserved == DT_CAL_IMPORTED ? " IMPORTED" : "");
+    }
+    return;
+  }
+  int id = my_atoi(argv[0]);
+  const properties_t *p = (id >= 0 && id < SAVEAREA_MAX) ? get_properties(id) : NULL;
+  if (!p) { shell_printf("no slot %d" VNA_SHELL_NEWLINE_STR, id); return; }
+  shell_printf("DTCAL %d %u %u %d %x %d" VNA_SHELL_NEWLINE_STR, id, p->_cal_frequency0, p->_cal_frequency1,
+               p->_cal_sweep_points, p->_cal_status, CAL_TYPE_COUNT);
+  for (int k = 0; k < CAL_TYPE_COUNT; k++)
+    for (int i = 0; i < p->_cal_sweep_points; i++) {
+      const uint32_t *v = (const uint32_t *)p->_cal_data[k][i];
+      shell_printf("%d %d %08x %08x" VNA_SHELL_NEWLINE_STR, k, i, v[0], v[1]);
+    }
+  shell_printf("END" VNA_SHELL_NEWLINE_STR);
 }
 
 // Drawn with interrupts off: plain text, landscape, then the newest log lines
