@@ -6,10 +6,6 @@
 #include <math.h>
 #include "dt_screens.h"
 
-#define OHM    "\x7f"
-#define MDOT   "\x80"
-#define MINUS  "\x81"
-#define NDASH  "\x83"
 
 //------------------------------------------------------------------------------
 // Themes (one font, one accent; green/orange only for good/act)
@@ -93,6 +89,12 @@ static void status_bar(const dt_model_t *m) {
   x = 26;
   int w = dt_text_width(&dt_font_small, m->title) + 14;
   dt_text(x + 7, 5, &dt_font_small, T->accent_text, DT_LEFT, m->title);
+  if (m->help) {                                      // "?" in a box: tap the title for help
+    int hx = x + w - 2;
+    dt_frame(hx, 3, 15, 15, 1, T->muted);
+    dt_text(hx + 8, 4, &dt_font_small, T->muted, DT_CENTER, "?");
+    w += 17;
+  }
   dt_vline(x + w, 0, h, 1, T->border);
   // right side cells, laid out from the right edge
   int r = DT_W;
@@ -103,8 +105,14 @@ static void status_bar(const dt_model_t *m) {
     dt_text(r + 6, 5, &dt_font_small, T->text, DT_LEFT, dt_strdup(buf));
     dt_vline(r, 0, h, 1, T->border);
   }
+  if (m->z75) {
+    w = dt_text_width(&dt_font_small, "75 " OHM) + 12;
+    r -= w;
+    dt_text(r + 6, 5, &dt_font_small, T->accent_text, DT_LEFT, "75 " OHM);
+    dt_vline(r, 0, h, 1, T->border);
+  }
   if (m->cal >= 0) {
-    const char *s = m->cal == 2 ? "STARTER CAL" : m->cal ? "CAL OK" : "NO CAL";
+    const char *s = m->cal == 2 ? "STARTER" : m->cal ? "CAL OK" : "NO CAL";
     w = dt_text_width(&dt_font_small, s) + 12;
     r -= w;
     dt_text(r + 6, 5, &dt_font_small, m->cal == 1 ? T->text : T->warn, DT_LEFT, s);
@@ -526,8 +534,17 @@ static void build_tune(const dt_model_t *m) {
     if (g > 0.0001f) { char *p = dt_fmt_fixed(b1, -20.0f * log10f(g), 1); cat(p, " dB"); } else strcpy(b1, "> 80 dB");
   }
   row(y, rh, "RETURN LOSS", ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  if (ok) {                                           // |Z|, phase and Q of the impedance
+    float z = sqrtf(m->r * m->r + m->x * m->x), ph = atan2f(m->x, m->r) * 57.29578f;
+    char *p = dt_fmt_fixed(b1, z, z < 100 ? 1 : 0); p = cat(p, " " OHM "  ");
+    if (ph < 0) { p = cat(p, MINUS); ph = -ph; }
+    p = dt_fmt_fixed(p, ph, 1); p = cat(p, "\x82  Q ");
+    float q = m->r > 0.01f ? (m->x < 0 ? -m->x : m->x) / m->r : 999;
+    dt_fmt_fixed(p, q > 999 ? 999 : q, q < 10 ? 2 : 1);
+  }
+  row(y, rh, "|Z|  PHASE  Q", ok ? dt_strdup(b1) : "-", T->text); y += rh;
   // SWR meter
-  y += 14;
+  y += 8;
   int x0 = 18, w = DT_W - 36, bh = 22;
   dt_text(x0, y, &dt_font_small, T->muted, DT_LEFT, "SWR METER");
   y += 20;
@@ -951,6 +968,27 @@ static void build_cable(const dt_model_t *m) {
   soft_keys(m);
 }
 
+
+//------------------------------------------------------------------------------
+// Help: paragraphs of m->note, split at '\n'
+//------------------------------------------------------------------------------
+static void build_help(const dt_model_t *m) {
+  int y = DT_STATUS_H + 14;
+  const char *s = m->note ? m->note : "";
+  static char para[200];                            // static: the UI thread stack is small
+  while (*s && y < DT_KEYS_Y - 20) {
+    int n = 0;
+    while (s[n] && s[n] != '\n' && n < (int)sizeof para - 1) n++;
+    memcpy(para, s, n); para[n] = 0;
+    bool head = para[0] == '#';                       // "#TITLE" lines are headings
+    if (head) dt_text(18, y, &dt_font_bodyb, T->accent_text, DT_LEFT, dt_strdup(para + 1)), y += 22;
+    else y += wrap(18, y, DT_W - 36, &dt_font_body, T->para, dt_strdup(para), 18) + 10;
+    s += n;
+    if (*s == '\n') s++;
+  }
+  soft_keys(m);
+}
+
 //------------------------------------------------------------------------------
 // Frequency keypad
 //------------------------------------------------------------------------------
@@ -1000,5 +1038,6 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_KEYPAD:   status_bar(m); build_keypad(m); soft_keys(m); break;
     case DT_SCR_CHART:    status_bar(m); build_chart(m); break;
     case DT_SCR_CABLE:    status_bar(m); build_cable(m); break;
+    case DT_SCR_HELP:     status_bar(m); build_help(m); break;
   }
 }

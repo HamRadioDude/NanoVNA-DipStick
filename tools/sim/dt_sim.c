@@ -242,7 +242,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -552,6 +552,9 @@ int main(void) {
   jog(1); expect("reversed jog moves up instead", U.sel == S_JOG - 1);
   jog(-1); push(); expect("jog normal again", !(DT_CFG_FLAGS & DT_FLAG_JOG_REV));
   jog(1); push(); expect("touch calibration ran and portrait restored", touch_cal_runs == 1 && rotation == DT_ROT_PORTRAIT);
+  jog(1); expect_view(V_SETTINGS, S_REF); dt_build_model(); expect("Reference 50 ohm", !strcmp(M.items[S_REF].value, "50 " OHM));
+  push(); dt_build_model(); expect("Reference 75 ohm", (DT_CFG_FLAGS & DT_FLAG_Z75) && !strcmp(M.items[S_REF].value, "75 " OHM) && M.z75);
+  push(); expect("back to 50 ohm", !(DT_CFG_FLAGS & DT_FLAG_Z75));
   jog(1); expect_view(V_SETTINGS, S_BACKUP); push();
   dt_build_model(); expect("Back up with no card says so", !strcmp(M.items[S_BACKUP].value, "no card"));
   jog(1); expect("moving on clears the message", U.sel == S_RESTORE && !U.sd_msg);
@@ -585,7 +588,7 @@ int main(void) {
   key(3); expect_view(V_MENU, M_RX);
   dt_go(V_CHART, 0); long_push(); expect_view(V_MENU, M_RX);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-  expect("no Classic Mode in the menu", M_COUNT == 10 && S_COUNT == 8);
+  expect("no Classic Mode in the menu", M_COUNT == 10 && S_COUNT == 9);
   DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old Classic flag set", U.active);
   DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC;
   expect("later starts do not import again", import_calls == 1);
@@ -626,6 +629,34 @@ int main(void) {
   key(2); expect_view(V_MENU, M_CABLE);
   DT_CFG_THEME &= 0x0F; attached = PART_ANTENNA;
 
+  printf("11b. Help pages, 75 ohm reference, Tune data\n");
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
+  dt_build_model(); expect("Antenna Check has help", M.help);
+  tap(40, 8); expect_view(V_HELP, -1); dt_build_model();
+  expect("help page for Antenna Check", M.note && strstr(M.note, "SHORTEN"));
+  dt_render(); expect("help fits", !dt_gfx_overflow()); shot("help_check");
+  key(0); expect_view(V_CHECK, -1);
+  { int hv[] = {V_MENU, V_CHECK, V_MULTI, V_TUNE, V_CABLE, V_CHART, V_SAVED, V_SETTINGS};
+    for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++) {
+      U.help_from = hv[i]; U.view = V_HELP; dt_render();
+      char n[20]; snprintf(n, sizeof n, "help_%d", hv[i]); shot(n);
+      expect("help page fits", !dt_gfx_overflow());
+    }
+    dt_go(V_CHECK, 0); }
+  dt_tune_open(); loop_once(); tap(40, 8); expect_view(V_HELP, -1);
+  push(); expect("back from help to Tune, still in Tune Mode", U.view == V_TUNE && sweep_points == SWEEP_POINTS_MIN);
+  dt_build_model(); dt_render(); shot("tune_data");
+  key(4);
+  { float s50; dt_go(V_CHECK, 0); loop_once(); dt_build_model(); s50 = M.swr;
+    DT_CFG_FLAGS |= DT_FLAG_Z75; loop_once(); dt_build_model();
+    printf("     SWR at the 60 ohm dip %.3f (50 ohm) -> %.3f (75 ohm, expect 1.250)\n", s50, M.swr);
+    expect("75 ohm: status bar says so, SWR against 75", M.z75 && fabsf(s50 - 1.2f) < 0.01f && fabsf(M.swr - 1.25f) < 0.01f);
+    float gr, gi, r, x; dt_point(100, &gr, &gi, &r, &x);
+    float complex z = 75 * (1 + (gr + I * gi)) / (1 - (gr + I * gi));
+    expect("75 ohm gamma maps back to the same impedance", fabsf(crealf(z) - r) < 0.1f && fabsf(cimagf(z) - x) < 0.1f);
+    dt_render(); shot("check_75ohm");
+    DT_CFG_FLAGS &= ~DT_FLAG_Z75; }
+
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();
   row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);
@@ -645,7 +676,7 @@ int main(void) {
   }
 
   printf("14. Every screen fits its display list\n");
-  for (int v = V_MENU; v <= V_CABLE; v++) {
+  for (int v = V_MENU; v <= V_HELP; v++) {
     dt_go(v, 0); dt_render();
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());

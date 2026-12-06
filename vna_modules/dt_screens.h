@@ -26,6 +26,7 @@ enum {
   DT_SCR_KEYPAD,       // type a frequency
   DT_SCR_CHART,        // SWR, Smith or R / X chart with a marker
   DT_SCR_CABLE,        // cable length, loss and far end
+  DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
@@ -41,6 +42,12 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
 #define DTM_VALID      0x80
 
 #define DT_LIST_MAX   12
+// Glyphs outside ASCII in the DipStick fonts
+#define OHM    "\x7f"
+#define MDOT   "\x80"
+#define MINUS  "\x81"
+#define NDASH  "\x83"
+
 #define DT_CURVE_MAX  64
 #define DT_CHART_MAX  101
 
@@ -58,6 +65,8 @@ typedef struct {
   const char *title;           // e.g. "ANTENNA CHECK"
   const char *band;            // e.g. "20m" or NULL
   int8_t cal;                  // 1 ok, 2 starter (approximate), 0 none, -1 not shown
+  uint8_t help;                // a help page exists: tap the title for it
+  uint8_t z75;                 // 75 ohm reference in use
   int8_t battery;              // percent, -1 unknown
   // keys along the bottom (up to 5, last one is the main action); NULL = unused.
   // DT_KEY_DOWN / DT_KEY_UP draw as a triangle instead of text.

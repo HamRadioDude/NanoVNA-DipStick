@@ -29,7 +29,7 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP };
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -42,7 +42,7 @@ static const struct { const char *name; float vf; } dt_coax[] = {
 
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
 // Settings entries
-enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_BACKUP, S_RESTORE, S_ABOUT, S_COUNT };
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_BACKUP, S_RESTORE, S_ABOUT, S_COUNT };
 
 typedef struct { const char *name, *span; freq_t lo, hi; uint8_t slot; } dt_calrange_t;
 static const dt_calrange_t dt_cal_ranges[] = {
@@ -79,6 +79,7 @@ static struct {
   const char *sd_msg;                  // result of the last SD backup / restore
   uint8_t band_save;                   // band changed with the arrows, not saved yet
   uint8_t chart, mk, mk_set;           // chart type, marker sample, marker placed by the user
+  uint8_t help_from, help_sel;         // the screen a help page was opened from
   // cable check
   uint8_t cab_busy, cab_nocal;
   dt_cable_t cab;
@@ -155,7 +156,7 @@ static void dt_tune_leave(void);
 static int dt_sd_restore(uint8_t mark);
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
-  if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD) dt_tune_leave();   // the keypad stays in Tune Mode
+  if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
   U.view = view;
   U.sel = sel;
   U.dirty = true;
@@ -291,13 +292,44 @@ static const char *const dt_menu_notes[M_COUNT] = {
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
 };
 
+// Help pages: '#' starts a heading line, '\n' a new paragraph
+static const char *dt_help_text(uint8_t view) {
+  switch (view) {
+  case V_MENU:     return "#GETTING AROUND\nRoll the jog to move, push it to open. Hold the push to go back. You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
+                          "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then the built-in STARTER calibrations give rough readings.";
+  case V_CHECK:    return "#ANTENNA CHECK\nThe big number is the SWR at your TARGET frequency, rated GOOD / OK / HIGH and in stars. BEST SWR shows the lowest point of the sweep and where it is.\n"
+                          "#TRIMMING\nSHORTEN means the dip is below your target: the antenna is too long. LENGTHEN means it is too short. Roll the jog to move the target, tap TARGET to reset it.\n"
+                          "#KEYS\nThe arrows step to the next band, BAND opens the list, SAVE keeps the result to compare later.";
+  case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
+  case V_TUNE:     return "#TUNE MODE\nOne frequency, measured live: for adjusting a tuner, a matching network or a whip while you watch.\n"
+                          "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
+  case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it), pick the coax type and press MEASURE.\n"
+                          "Length comes from the coax's velocity factor, so the right type matters. Loss is one way through the whole run.\n"
+                          "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
+  case V_CHART:    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
+                          "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
+  case V_SAVED:    return "#SAVED RESULTS\nResults you saved in Antenna Check. Select one to lay its curve under a live sweep and see what your last change did.";
+  case V_SETTINGS: return "#SETTINGS\nReference 75 " OHM " is for TV coax and 75 " OHM " antennas: SWR and the Smith chart are worked out against 75 " OHM ". Calibrate with your normal 50 " OHM " LOAD as usual.\n"
+                          "Back up to SD copies every calibration to the card's DIPSTICK folder.";
+  }
+  return NULL;
+}
+
 static void dt_build_model(void) {
   memset(&M, 0, sizeof M);
   M.theme = DT_THEME_IDX;
   M.battery = dt_battery_pct();
   M.cal = -1;
   M.sel = U.sel;
+  M.z75 = (DT_CFG_FLAGS & DT_FLAG_Z75) != 0;
+  M.help = dt_help_text(U.view) != NULL;
   switch (U.view) {
+  case V_HELP:
+    M.screen = DT_SCR_HELP; M.title = "HELP";
+    M.note = dt_help_text(U.help_from);
+    M.help = 0;
+    dt_set_keys("BACK", NULL, NULL, NULL);
+    break;
   case V_MENU: {
     static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode", "Cable Check", "Saved Results", "SWR Chart", "Smith Chart",
                                                 "R + jX Chart", "Calibrate", "Settings"};
@@ -461,6 +493,7 @@ static void dt_build_model(void) {
     M.items[S_RESTORE].label = "Restore from SD";    M.items[S_RESTORE].value = U.sd_armed ? "press again" :
                                                      U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
     M.items[S_RESTORE].value_warn = U.sd_armed;
+    M.items[S_REF].label = "Reference";             M.items[S_REF].value = (DT_CFG_FLAGS & DT_FLAG_Z75) ? "75 " OHM : "50 " OHM;
     M.items[S_ABOUT].label = "About";
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
@@ -471,7 +504,7 @@ static void dt_build_model(void) {
   }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-0.8 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-1.0 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   case V_TUNE:
@@ -590,7 +623,9 @@ static void dt_flush(int y, int h, const uint16_t *buf) {
 static void dt_render(void) {
   // DipStick's own drawing memory. (It used to borrow the classic plot's
   // trace_index, but that shrinks with the point count: about 4 KB at 201.)
-  static uint32_t dt_gfx_mem[8020 / 4];
+  // 8020 bytes on the H4; a 64-bit host (the simulator) has bigger primitives
+  // (pointers), so it gets the same room for points and text
+  static uint32_t dt_gfx_mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];
   DT_STEP("render v%d", U.view);
   dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
   dt_build_model();
@@ -898,6 +933,7 @@ static void dt_back(void) {
     case V_KEYPAD:    dt_go(V_TUNE, 0); break;
     case V_CHART:     dt_go(V_MENU, M_SWR + U.chart); break;
     case V_CABLE:     dt_go(V_MENU, M_CABLE); break;
+    case V_HELP:      dt_go(U.help_from, U.help_sel); break;
   }
 }
 
@@ -1129,6 +1165,7 @@ static void dt_touch_calibrate(void) {
 
 static void dt_select(void) {
   switch (U.view) {
+  case V_HELP: dt_back(); break;
   case V_MENU:
     switch (U.sel) {
       case M_CHECK:    if (dt_band >= 0) dt_open_check(); else dt_go(V_GROUPS, 0); break;
@@ -1167,6 +1204,7 @@ static void dt_select(void) {
       case S_SCREEN: DT_CFG_FLAGS ^= DT_FLAG_ROT_ALT; dt_apply_rotation(); break;
       case S_JOG:    DT_CFG_FLAGS ^= DT_FLAG_JOG_REV; break;
       case S_TOUCH:  dt_touch_calibrate(); break;
+      case S_REF:    DT_CFG_FLAGS ^= DT_FLAG_Z75; break;
       case S_BACKUP:  U.sd_armed = 0; dt_sd_result(dt_sd_backup(), " saved"); U.dirty = true; return;
       case S_RESTORE:
         if (!U.sd_armed) { U.sd_armed = 1; U.sd_msg = NULL; U.dirty = true; return; }   // first press asks
@@ -1301,6 +1339,9 @@ static void dt_key(int k) {
     if (k == 1) dt_kp_enter(1000);
     if (k == 2) dt_kp_enter(1000000);
     break;
+  case V_HELP:
+    if (k == 0) dt_back();
+    break;
   default:                                         // lists: UP DOWN BACK SELECT
     if (k == 0) dt_move(-1);
     if (k == 1) dt_move(1);
@@ -1319,9 +1360,16 @@ static void dt_touch_to_portrait(int lx, int ly, int *x, int *y) {
   else                                { *x = LCD_HEIGHT - 1 - ly; *y = lx; }
 }
 
+static void dt_help_open(void) {
+  if (!dt_help_text(U.view)) return;
+  U.help_from = U.view; U.help_sel = U.sel;
+  dt_go(V_HELP, 0);
+}
+
 static void dt_touch(int lx, int ly) {
   int x, y;
   dt_touch_to_portrait(lx, ly, &x, &y);
+  if (y < DT_STATUS_H && x < DT_W / 2) { dt_help_open(); return; }   // tap the title: help
   if (y >= DT_KEYS_Y) {
     dt_build_model();                              // key layout for this view
     int k = dt_key_at(&M, x);
