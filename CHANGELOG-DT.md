@@ -1,6 +1,10 @@
 # Dude Tested firmware changelog
 
 ## DT-0.8
+- Fixed: 201-point builds never drew DipStick (the Classic Smith chart
+  stayed up). Its drawing memory was borrowed from the classic plot's
+  trace index, which shrinks with the point count to about 4 KB; DipStick
+  now has its own 8 KB.
 - Fixed: a freeze at power-on after moving from a 401-point build. Marker
   positions and the point count restored from flash or the backup
   registers could point past the end of the 201-point arrays; both are

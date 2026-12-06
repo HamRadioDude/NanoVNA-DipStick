@@ -467,24 +467,48 @@ static void dt_build_model(void) {
 //------------------------------------------------------------------------------
 // Drawing
 //------------------------------------------------------------------------------
+#ifdef DT_DEBUG
+static uint16_t dt_dbg_renders, dt_dbg_flushes, dt_dbg_sweeps, dt_dbg_trace = 3;   // step-log the first 3 renders
+#define DT_STEP(...) do { if (dt_dbg_trace) DT_LOG(__VA_ARGS__); } while (0)
+#else
+#define DT_STEP(...) do {} while (0)
+#endif
+
 static void dt_flush(int y, int h, const uint16_t *buf) {
   (void)buf;                       // buf is spi_buffer, which lcd_bulk sends
+#ifdef DT_DEBUG
+  if (dt_dbg_trace && y == 0) DT_LOG(" flush y0 h%d", h);
+  dt_dbg_flushes++;
+#endif
   lcd_bulk(0, y, DT_W, h);
 }
 
 static void dt_render(void) {
-  static bool first = true;
-  if (first) { first = false; DT_LOG("first render view %d", U.view); }
-  uint32_t size;
-  void *mem = plot_scratch_memory(&size);
-  dt_gfx_set_memory(mem, size);
+  // DipStick's own drawing memory. (It used to borrow the classic plot's
+  // trace_index, but that shrinks with the point count: about 4 KB at 201.)
+  static uint32_t dt_gfx_mem[8020 / 4];
+  DT_STEP("render v%d", U.view);
+  dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
   dt_build_model();
+  DT_STEP(" model ok scr%d stars%d", M.screen, M.stars);
   dt_screen_build(&M);
+  DT_STEP(" built %d prims ovf%d", dt_gfx_prim_count(), dt_gfx_overflow());
   dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+  DT_STEP(" rendered");
+#ifdef DT_DEBUG
+  dt_dbg_renders++;
+  if (dt_dbg_trace) dt_dbg_trace--;
+#endif
   U.dirty = false;
 }
 
 bool dt_ui_draw(uint16_t redraw) {
+#ifdef DT_DEBUG
+  { static systime_t last; systime_t now = chVTGetSystemTimeX();
+    if (redraw & REDRAW_PLOT) dt_dbg_sweeps++;
+    if (now - last > MS2ST(3000)) { last = now;
+      DT_LOG("alive act%d v%d sweeps%u renders%u flushes%u", U.active, U.view, dt_dbg_sweeps, dt_dbg_renders, dt_dbg_flushes); } }
+#endif
   if (!U.active) return false;
   if (redraw & REDRAW_PLOT) {            // a sweep finished
     dt_analyze(&U.res);
