@@ -42,7 +42,7 @@ static const struct { const char *name; float vf; } dt_coax[] = {
 
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
 // Settings entries
-enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_BACKUP, S_RESTORE, S_ABOUT, S_COUNT };
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 
 typedef struct { const char *name, *span; freq_t lo, hi; uint8_t slot; } dt_calrange_t;
 static const dt_calrange_t dt_cal_ranges[] = {
@@ -80,6 +80,7 @@ static struct {
   uint8_t band_save;                   // band changed with the arrows, not saved yet
   uint8_t chart, mk, mk_set;           // chart type, marker sample, marker placed by the user
   uint8_t help_from, help_sel;         // the screen a help page was opened from
+  uint8_t dfu_armed;                   // Settings > Firmware update pressed once
   // cable check
   uint8_t cab_busy, cab_nocal;
   dt_cable_t cab;
@@ -494,10 +495,17 @@ static void dt_build_model(void) {
                                                      U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
     M.items[S_RESTORE].value_warn = U.sd_armed;
     M.items[S_REF].label = "Reference";             M.items[S_REF].value = (DT_CFG_FLAGS & DT_FLAG_Z75) ? "75 " OHM : "50 " OHM;
+    { static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
+      M.items[S_GEN].label = "Generator chip";      M.items[S_GEN].value = gen[config._band_mode < 3 ? config._band_mode : 0]; }
+    M.items[S_DFU].label = "Firmware update";       M.items[S_DFU].value = U.dfu_armed ? "press again" : "DFU mode";
+    M.items[S_DFU].value_warn = U.dfu_armed;
     M.items[S_ABOUT].label = "About";
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
+           : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
+           : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
+           : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
            : "CHANGE steps through each setting. Screen: pick Flipped if the picture is upside down with the ports on top.";
     dt_set_keys("UP", "DOWN", "BACK", "CHANGE");
     break;
@@ -1205,6 +1213,14 @@ static void dt_select(void) {
       case S_JOG:    DT_CFG_FLAGS ^= DT_FLAG_JOG_REV; break;
       case S_TOUCH:  dt_touch_calibrate(); break;
       case S_REF:    DT_CFG_FLAGS ^= DT_FLAG_Z75; break;
+      case S_GEN:    if (++config._band_mode >= 3) config._band_mode = 0;
+                     si5351_set_band_mode(config._band_mode); break;
+      case S_DFU:
+        if (!U.dfu_armed) { U.dfu_armed = 1; U.dirty = true; return; }   // first press asks
+#ifdef __DFU_SOFTWARE_MODE__
+        ui_enter_dfu();
+#endif
+        return;
       case S_BACKUP:  U.sd_armed = 0; dt_sd_result(dt_sd_backup(), " saved"); U.dirty = true; return;
       case S_RESTORE:
         if (!U.sd_armed) { U.sd_armed = 1; U.sd_msg = NULL; U.dirty = true; return; }   // first press asks
@@ -1249,7 +1265,7 @@ static void dt_move(int dir) {
   }
   int n = dt_list_len();
   if (!n) return;
-  U.del_armed = 0; U.sd_armed = 0; U.sd_msg = NULL;
+  U.del_armed = 0; U.sd_armed = 0; U.sd_msg = NULL; U.dfu_armed = 0;
   U.sel = (U.sel + n + (dir > 0 ? 1 : -1)) % n;
   U.dirty = true;
 }

@@ -85,7 +85,9 @@ static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } cu
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
 
-static struct { uint8_t _reserved[4]; uint8_t _brightness; } config = {{0}, 70};
+static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 70, 0};
+static int band_mode_set = -1;
+static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
 static uint16_t cal_status; static freq_t cal_frequency0, cal_frequency1; static uint16_t cal_sweep_points;
 static float cal_data[5][SWEEP_POINTS_MAX][2];
@@ -555,13 +557,20 @@ int main(void) {
   jog(1); expect_view(V_SETTINGS, S_REF); dt_build_model(); expect("Reference 50 ohm", !strcmp(M.items[S_REF].value, "50 " OHM));
   push(); dt_build_model(); expect("Reference 75 ohm", (DT_CFG_FLAGS & DT_FLAG_Z75) && !strcmp(M.items[S_REF].value, "75 " OHM) && M.z75);
   push(); expect("back to 50 ohm", !(DT_CFG_FLAGS & DT_FLAG_Z75));
+  jog(1); expect_view(V_SETTINGS, S_GEN); dt_build_model(); expect("generator chip shown", !strcmp(M.items[S_GEN].value, "Si5351"));
+  push(); dt_build_model(); expect("generator chip MS5351, applied", config._band_mode == 1 && band_mode_set == 1 && !strcmp(M.items[S_GEN].value, "MS5351"));
+  push(); push(); expect("cycles back to Si5351", config._band_mode == 0 && band_mode_set == 0);
   jog(1); expect_view(V_SETTINGS, S_BACKUP); push();
   dt_build_model(); expect("Back up with no card says so", !strcmp(M.items[S_BACKUP].value, "no card"));
   jog(1); expect("moving on clears the message", U.sel == S_RESTORE && !U.sd_msg);
   push(); dt_build_model(); expect("Restore asks first", U.sd_armed && !strcmp(M.items[S_RESTORE].value, "press again"));
   push(); dt_build_model(); expect("second press tries, no card", !U.sd_armed && !strcmp(M.items[S_RESTORE].value, "no card"));
   push(); jog(-1); jog(1); expect("moving away disarms Restore", !U.sd_armed);
-  jog(1); push(); expect_view(V_ABOUT, -1); shot("about");
+  jog(1); expect_view(V_SETTINGS, S_DFU); push(); dt_build_model();
+  expect("Firmware update asks first", U.dfu_armed && !strcmp(M.items[S_DFU].value, "press again"));
+  shot("settings_dfu_armed");
+  jog(1); expect("moving away disarms it", !U.dfu_armed);
+  push(); expect_view(V_ABOUT, -1); shot("about");
   push(); expect_view(V_SETTINGS, S_ABOUT);
   long_push(); expect_view(V_MENU, M_SETTINGS);
 
@@ -588,7 +597,7 @@ int main(void) {
   key(3); expect_view(V_MENU, M_RX);
   dt_go(V_CHART, 0); long_push(); expect_view(V_MENU, M_RX);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-  expect("no Classic Mode in the menu", M_COUNT == 10 && S_COUNT == 9);
+  expect("no Classic Mode in the menu", M_COUNT == 10 && S_COUNT == 11);
   DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old Classic flag set", U.active);
   DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC;
   expect("later starts do not import again", import_calls == 1);

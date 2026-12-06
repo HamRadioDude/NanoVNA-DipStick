@@ -1,5 +1,26 @@
 # Dude Tested firmware changelog
 
+## DT-1.0
+- **Classic Mode removed** from the H4 build: DipStick draws every screen.
+  That freed about 30 KB of flash for everything below. For the stock
+  NanoVNA-D screens, flash stock NanoVNA-D. USB / PC programs unchanged.
+- **Charts**: DipStick's own portrait SWR, Smith (2:1 circle) and R + jX
+  charts with a marker (jog or tap): frequency, SWR, impedance, return loss.
+  Jog push or CHART switches chart; the arrows step bands.
+- **Cable Check**: coax length in feet or metres from the coax type's velocity
+  factor (RG-58, RG-8X, RG-213, LMR-240, LMR-400, RG-174, RG-316, RG-6,
+  RG-59), loss at 28 and 146 MHz, open or shorted far end with the distance to
+  a short, and a warning when an antenna is still connected.
+- **Starter calibrations built in** for HF, VHF/UHF and LoRa/33cm, used for
+  any of those ranges with nothing else: a freshly flashed H4 measures
+  straight away. Shown as STARTER (status bar in orange); calibrating a range
+  replaces it. Calibrate still says START HERE until you do.
+- **Help pages**: tap a title with a ? for what that screen does.
+- **75 Ω reference** in Settings: SWR and the Smith chart against 75 Ω.
+- **Tune Mode**: new |Z|, phase and Q row.
+- **Settings**: Generator chip (Si5351 / MS5351 / SWC5351, was only in Classic)
+  and Firmware update (DFU, press twice).
+
 ## DT-0.94
 - Calibration on 23cm (and other high ranges): the OPEN step no longer says
   "reads like a LOAD" when the part is right. Above 300 MHz the H4's raw

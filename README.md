@@ -6,9 +6,10 @@ an arrow pointing at the right connector.
 
 Built on [NanoVNA-D](https://github.com/DiSlord/NanoVNA-D) by DiSlord, which is
 based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
-Every stock NanoVNA-D screen is still there in **Classic Mode**.
+From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
+screens, flash stock NanoVNA-D.
 
-**Current version: DT-0.94** (test release). What's new in each version is in
+**Current version: DT-1.0** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
@@ -29,11 +30,17 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
 - **Band presets**: 160m to 23cm, LoRa 433/868/915, Airband, MURS, Marine,
   GMRS/FRS and CB. Each shows which saved calibration covers it.
 - **Band ▲ / ▼**: the arrow keys either side of BAND in Antenna Check step to
-  the next calibrated band (30m → 20m, 10m → 6m), no menus.
+  the next band (30m → 20m, 10m → 6m), no menus.
+- **Charts**: SWR, Smith (with the 2:1 circle) and R + jX across the band, with
+  a marker you move with the jog or a tap: frequency, SWR, impedance and
+  return loss at the marker.
+- **Cable Check**: coax length (feet or metres, from the coax type's velocity
+  factor), loss at 28 and 146 MHz, and whether the far end is open or shorted,
+  with the distance to a short.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
   multiband antennas, each with a 0-5 star rating.
 - **Tune Mode**: one frequency, live. Big SWR with a star rating, impedance, series L or C, return
-  loss and an SWR meter with a best-seen mark, for adjusting a tuner, a whip or
+  loss, |Z|, phase and Q, and an SWR meter with a best-seen mark, for adjusting a tuner, a whip or
   a matching network. Jog or the - / + keys move the frequency, or press FREQ
   to type one in (e.g. 14.074 MHz).
 - **SD card backup** (H4 hardware 4.3 and later): Settings > Back up to SD saves
@@ -42,10 +49,15 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
 - **Saved Results**: SAVE a reading in Antenna Check (the newest 10 are kept),
   then COMPARE draws it under a live sweep of the same band: before and after
   a trim, a storm or a new feedline.
+- **Starter calibrations built in** (HF, VHF/UHF, LoRa/33cm), so a freshly
+  flashed H4 measures straight away. They are approximate and say STARTER;
+  calibrating a range with your own kit replaces its starter.
+- **Help pages**: tap a screen title with a **?** for what the screen does.
+- **75 Ω reference** (Settings) for TV coax and 75 Ω antennas.
 - Powers up on the **last band you used**.
 - **Five themes**: DT (black and yellow), Night red, Daylight, Phosphor green,
-  Colorblind-safe. Plus brightness, screen orientation, jog direction and
-  touch calibration in Settings.
+  Colorblind-safe. Plus brightness, screen orientation, jog direction, touch
+  calibration, generator chip and firmware update mode in Settings.
 - Warns when nothing is connected, when the response is flat (dummy load or
   lossy coax), and when there is no calibration.
 - A small easter egg for a perfect match.
@@ -56,8 +68,8 @@ Hardware: **NanoVNA-H4** (STM32F303, 4" screen). The 2.8" NanoVNA-H is not
 supported by these screens yet (not enough flash).
 
 1. Download `NanoVNA-H4_DT-x.y.bin` from [Releases](../../releases).
-2. Put the H4 in update (DFU) mode: CONFIG → DFU, or hold the jog button in
-   while switching on. The screen stays dark.
+2. Put the H4 in update (DFU) mode: Settings → Firmware update (press twice),
+   or hold the jog button in while switching on. The screen stays dark.
 3. Flash it:
    - **Windows**: STM32CubeProgrammer → USB → Connect → Erasing & Programming →
      the `.bin` file, start address `0x08000000` → Start Programming.
@@ -67,29 +79,28 @@ supported by these screens yet (not enough flash).
      ```
    Tip: first back up what's on it now:
    `dfu-util -d 0483:df11 -a 0 -s 0x08000000:262144 -U h4-backup.bin`
-4. Switch it off and on. In Classic Mode, check CONFIG → EXPERT SETTINGS →
-   MORE → MODE matches your oscillator chip (Si5351 or MS5351); updates can
-   reset it.
+4. Switch it off and on. Check Settings → Generator chip matches your H4's
+   oscillator chip (most new units are MS5351); updates can reset it.
 
 ### Do I need to load calibrations?
 
-DipStick has no calibration built in. What you see after installing depends on
-what was already there:
+No: you can measure straight away. What you start with depends on what was
+already there:
 
 | Your H4 before installing | What DipStick does on first start | Shown as |
 |---|---|---|
 | Already running DipStick 0.8 or later | Keeps your calibrations | your ranges |
 | Stock firmware or DipStick 0.6, with a calibration saved (most new H4s ship with one) | Imports it once | **IMPORTED** |
 | An SD card with a `DIPSTICK` folder of `.CAL` files in it | Loads them, if nothing else was found | **FROM SD** |
-| None of these | Nothing to load | **NO CAL** on every band |
+| Any range still without one (HF, VHF/UHF, LoRa/33cm) | Uses the built-in starter for it | **STARTER** |
 
-**NO CAL is normal on a fresh install, not a fault.** Press **CAL** on the band
-(or Main menu → Calibrate) and follow the arrow: OPEN, SHORT, LOAD with the kit
-that came with the H4. About a minute per range, and every band in the range is
-then ready.
+Bands outside those ranges (23cm) show **NO CAL** until you calibrate them:
+that is normal, not a fault. Press **CAL** on the band (or Main menu →
+Calibrate) and follow the arrow: OPEN, SHORT, LOAD with the kit that came with
+the H4. About a minute per range, and every band in the range is then ready.
 
-IMPORTED and FROM SD calibrations from another unit, or the factory's
-full-range one, work but are rough. For the best readings, calibrate each range
+STARTER, IMPORTED and FROM SD calibrations come from another unit (or the
+factory's full-range one): they work, but are rough. For the best readings, calibrate each range
 you use with your own kit and cables. Then **Settings → Back up to SD** keeps a
 copy on the card.
 
@@ -99,18 +110,19 @@ STM32CubeProgrammer, and use the `dfu-util` command above as it is.
 To go back to stock, flash your backup or the H4 file from
 [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
 
-**What's different from stock in the H4 build:** sweeps go up to 201 points
-instead of 401 (plenty for antennas, and it leaves room for features), and a few
-rarely used extras are off: the serial console on the internal header pins, and
-Classic Mode's series-measure option, data smoothing, grid values, resonance search, SD file browser, TIFF screenshots and firmware dump. USB is unchanged, so PC programs like
-NanoVNA-Saver and NanoVNA-App connect as usual. For 401-point lab work, use
-stock NanoVNA-D.
+**What's different from stock in the H4 build:** from DT-1.0 there is no
+Classic Mode: the NanoVNA-D graph screens, menus and keypads are not built, and
+DipStick draws everything (that freed about 30 KB for the features above).
+Sweeps go up to 201 points instead of 401 (plenty for antennas), and the serial
+console on the internal header pins is off. USB is unchanged, so PC programs
+like NanoVNA-Saver and NanoVNA-App connect as usual and can still drive full
+sweeps. For the stock screens or 401-point lab work, flash stock NanoVNA-D.
 
 ## Quick start
 
-1. **Main menu → Calibrate → HF all bands** (skip if your range already shows
-   calibrated, see above). Follow the arrow: OPEN, SHORT,
+1. **Main menu → Calibrate → HF all bands.** Follow the arrow: OPEN, SHORT,
    LOAD on PORT 1 (top right with the ports facing up). About a minute, once.
+   (You can skip this at first: the STARTER calibration gives rough readings.)
 2. **Antenna Check → BAND → HF → 20m.** Read the big number. The ▲ / ▼ keys
    either side of BAND step to the next band.
 3. Turn the jog to move the target frequency, follow the SHORTEN / LENGTHEN
@@ -127,14 +139,13 @@ adapter). Redo it when you change cables or adapters.
 | Antenna Check | move target frequency | main menu | main menu |
 | Tune Mode | move frequency | next step size | main menu |
 | Frequency pad | | enter as MHz | back to Tune Mode |
-| Classic screens | (stock) | stock menu | **back to the DT screens** |
+| Charts | move marker | next chart | main menu |
+| Cable Check | coax type | measure | main menu |
+| Help pages | | back | back |
 
 The soft keys along the bottom and the list rows also work by touch. In
-Antenna Check, tap the TARGET row to put the target back at the band center.
-In the classic screens, the first menu item **◀ DT MENU** also returns.
-
-**Start in Classic Mode:** hold the jog up or down while switching on.
-Otherwise it always starts in DipStick, even if Classic Mode was on at power-off.
+Antenna Check, tap the TARGET row to put the target back at the band center;
+on a chart, tap to put the marker there. Tap a title with a **?** for help.
 (Holding the jog *in* at power-on enters DFU update mode on the H4.)
 
 ## Building
@@ -151,10 +162,12 @@ the F303 (H4) target only.
 
 | File | What it does |
 |---|---|
-| `vna_modules/dt_ui.c` | Portrait interface: navigation, jog/touch input, calibration wizard, multi-band scan |
+| `vna_modules/dt_ui.c` | Portrait interface: navigation, jog/touch input, calibration wizard, multi-band scan, Cable Check, help |
 | `vna_modules/dt_screens.c` | Draws each screen from a plain data model; themes |
 | `vna_modules/dt_gfx.c` | Display list rendered in strips, anti-aliased text |
-| `vna_modules/dt_analyzer.c` | SWR dip analysis, band presets, saved-calibration lookup |
+| `vna_modules/dt_analyzer.c` | SWR dip analysis, cable length / loss, 75 Ω reference, band presets, saved-calibration lookup |
+| `vna_modules/dt_plot.c` | What the H4 build keeps of `plot.c` (DipStick draws every screen) |
+| `vna_modules/dt_starter.c` | Built-in starter calibrations (generated data) |
 | `vna_modules/dt_fonts.c` | Generated font bitmaps (see `tools/dtfont.py`, `vna_modules/FONTS-LICENSE.md`) |
 | `tools/sim/dt_sim.c` | PC simulator: runs the real UI and analyzer code against a simulated antenna, cal parts, jog, touch and LCD |
 
@@ -167,7 +180,8 @@ gcc -O0 -w -I../../vna_modules -o dt_sim dt_sim.c ../../vna_modules/dt_screens.c
 mkdir -p out && ./dt_sim
 ```
 It walks every screen and path (calibration with wrong parts, bands, multi-band
-scan, settings, classic mode and back) and saves screenshots to `out/`.
+scan, charts, a simulated coax for Cable Check, settings, help) and saves
+screenshots to `out/`.
 
 ## Credits and licenses
 
