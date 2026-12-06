@@ -1107,7 +1107,7 @@ static const struct {
   [MEASURE_S11_RESONANCE]= {MESAURE_S11, MEASURE_UPD_ALL,  draw_s11_resonance, prepare_s11_resonance},
 #endif
 #ifdef __DT_ANALYZER__
-  [MEASURE_DT_ANALYZER] = {MESAURE_S11, MEASURE_UPD_ALL,    draw_dt_analyzer, prepare_dt_analyzer},
+  [MEASURE_DT_ANALYZER] = {MESAURE_S11, MEASURE_UPD_SWEEP,              NULL, prepare_dt_analyzer},
 #endif
 };
 

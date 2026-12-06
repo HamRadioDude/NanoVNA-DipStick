@@ -61,6 +61,7 @@ typedef struct {
   float curve[DT_CURVE_MAX];   // SWR across the sweep
   uint8_t curve_n;
   uint8_t stamp;               // DUDE APPROVED easter egg visible
+  uint8_t uncal;               // no calibration loaded: show a warning instead of the trim hint
   // list screens (menu, bands, setup, settings)
   dt_item_t items[DT_LIST_MAX];
   uint8_t n_items, sel, numbered;

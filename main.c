@@ -134,7 +134,7 @@ const char *info_about[]={
   "Licensed under GPL.",
   "  https://github.com/DiSlord/NanoVNA-D",
 #ifdef __DT_ANALYZER__
-  "Dude Tested edition DT-0.4.1 (portrait screens)",
+  "Dude Tested edition DT-0.5 (portrait screens)",
 #endif
   "Donate support:",
 //  "  https://paypal.me/DiSlord",
@@ -1932,6 +1932,17 @@ cal_collect(uint16_t type)
   config._bandwidth = bw;          // restore
   request_to_redraw(REDRAW_CAL_STATUS);
 }
+
+#ifdef __DT_UI__
+// Sweep [lo, hi] right now (blocking), calibrated if a calibration is loaded.
+// Results are left in measured[]. Used by the multi-band scan.
+void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
+  set_sweep_points(points);
+  set_sweep_frequency(ST_START, lo);
+  set_sweep_frequency(ST_STOP, hi);
+  sweep(false, get_sweep_mask());
+}
+#endif
 
 void
 cal_done(void)

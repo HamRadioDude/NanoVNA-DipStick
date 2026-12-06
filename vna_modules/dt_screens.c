@@ -195,6 +195,32 @@ static int wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, const cha
   return lines * line_h;
 }
 
+// Number of lines wrap() would use
+static int wrap_lines(int w, const dt_font_t *f, const char *s) {
+  char line[64];
+  int lines = 0;
+  while (*s) {
+    int len = 0, fit = 0;
+    while (s[len] && len < 63) {
+      if (s[len] == ' ') {
+        memcpy(line, s, len); line[len] = 0;
+        if (dt_text_width(f, line) > w) break;
+        fit = len;
+      }
+      len++;
+    }
+    if (!s[len]) {
+      memcpy(line, s, len); line[len] = 0;
+      if (dt_text_width(f, line) <= w || !fit) fit = len;
+    }
+    if (!fit) fit = len;
+    lines++;
+    s += fit;
+    while (*s == ' ') s++;
+  }
+  return lines;
+}
+
 static void tri_down(int cx, int cy, int s, dt_color_t c) {
   int16_t p[6] = {cx - s, cy - s / 2, cx + s, cy - s / 2, cx, cy + s - s / 4};
   dt_poly(p, 3, c);
@@ -238,7 +264,8 @@ static void build_list(const dt_model_t *m, int row_h) {
       dt_text(r, y + (row_h - dt_font_small.height) / 2, &dt_font_small, vc, DT_RIGHT, it->value);
     }
   }
-  if (m->note) {
+  // The note only if all of it fits above the keys (long lists leave no room)
+  if (m->note && y + 18 + 18 * wrap_lines(DT_W - 36, &dt_font_body, m->note) <= DT_KEYS_Y - 4) {
     int ny = y + 10;
     dt_hline(14, ny, DT_W - 28, 1, T->rule);
     wrap(18, ny + 8, DT_W - 36, &dt_font_body, T->para, m->note, 18);
@@ -319,7 +346,10 @@ static void build_check(const dt_model_t *m) {
   row(y, rh, "TARGET", dt_strdup(b2), T->accent_text); y += rh;
   // Action row: trim hint
   int ah = 41;
-  if (ok && !(m->flags & DTM_FLAT)) {
+  if (m->uncal) {
+    dt_text(18, y + 5, &dt_font_bodyb, T->warn, DT_LEFT, "NOT CALIBRATED");
+    dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, "Readings are rough. Press CAL to calibrate.");
+  } else if (ok && !(m->flags & DTM_FLAT)) {
     float ratio = (float)m->f_dip / (float)m->target;
     float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
     const char *what; int dir = 0;

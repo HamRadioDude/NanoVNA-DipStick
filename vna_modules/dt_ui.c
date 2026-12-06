@@ -4,7 +4,7 @@
  * Included at the end of ui.c so it can use the button and touch helpers.
  * Screens are drawn by dt_screens.c from a dt_model_t that this file fills
  * from the live firmware state. The stock DiSlord screens stay available as
- * "Classic Mode" (landscape).
+ * "Classic Mode" (landscape); long-press the jog there to come back.
  *
  * GPL v3 or later, same as NanoVNA-D.
  */
@@ -23,7 +23,12 @@ void lcd_set_flip(bool flip);
 #define DT_FLAG_JOG_REV  0x02
 #define DT_FLAG_CLASSIC  0x04      // start in Classic Mode
 
-enum { V_MENU, V_CHECK, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT };
+
+// Main menu entries
+enum { M_CHECK, M_MULTI, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_CLASSIC, M_COUNT };
+// Settings entries
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_ABOUT, S_CLASSIC, S_COUNT };
 
 typedef struct { const char *name, *span; freq_t lo, hi; uint8_t slot; } dt_calrange_t;
 static const dt_calrange_t dt_cal_ranges[] = {
@@ -39,17 +44,25 @@ static const struct { const char *name, *span; uint8_t first, count; } dt_groups
   {"LoRa / ISM",     "433 \x80 868 \x80 915", DT_BAND_LORA_FIRST, DT_BAND_SVC_FIRST - DT_BAND_LORA_FIRST},
   {"Other services", "Air \x80 Marine \x80 GMRS", DT_BAND_SVC_FIRST, DT_BAND_COUNT - DT_BAND_SVC_FIRST},
 };
+#define DT_GROUPS 4
 
+#define DT_MULTI_MAX 10
 static struct {
   bool active, dirty, have;
   uint8_t view, sel, group;
   uint8_t cal_range;               // 0..2 presets, 3 = this band only
   uint8_t cal_step, cal_done, cal_warn, cal_busy;
   dt_result_t res;
+  // multi-band scan
+  uint8_t multi_group, multi_busy, multi_n;
+  uint8_t multi_state[DT_MULTI_MAX];   // 0 not scanned, 1 measured, 2 no calibration, 3 scanning
+  float   multi_swr[DT_MULTI_MAX];
+  freq_t  multi_f[DT_MULTI_MAX];
 } U;
 
 static dt_model_t M;
 static char dt_cal_name[12];
+static char dt_multi_txt[DT_MULTI_MAX][20];
 
 bool dt_ui_active(void) { return U.active; }
 
@@ -75,9 +88,8 @@ static const char *dt_slot_name(int slot) {
       if (p && p->_cal_frequency0 == dt_cal_ranges[i].lo && p->_cal_frequency1 == dt_cal_ranges[i].hi)
         return dt_cal_ranges[i].name;
     }
-  char *e = dt_fmt_uint(buf + 5, slot);
   memcpy(buf, "SLOT ", 5);
-  (void)e;
+  dt_fmt_uint(buf + 5, slot);
   return buf;
 }
 
@@ -95,22 +107,35 @@ static void dt_go(uint8_t view, uint8_t sel) {
 
 static void dt_save_config(void) { config_save(); }
 
-//------------------------------------------------------------------------------
-// Model building
-//------------------------------------------------------------------------------
-static const char *const dt_menu_notes[] = {
-  "Big SWR at the dip, 2:1 width and a trim hint for the chosen band.",
-  "Opens the classic SWR graph. Turn the unit sideways.",
-  "Opens the classic Smith chart. Turn the unit sideways.",
-  "Opens the classic resistance and reactance graph. Turn the unit sideways.",
-  "Step-by-step open, short and load calibration on PORT 1.",
-  "Theme, screen orientation and jog direction.",
-  "The full original NanoVNA-D screens and menus, in landscape.",
-};
-
 static void dt_set_keys(const char *a, const char *b, const char *c, const char *d) {
   M.keys[0] = a; M.keys[1] = b; M.keys[2] = c; M.keys[3] = d;
 }
+
+static void dt_apply_rotation(void) {
+  lcd_set_rotation((DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? DT_ROT_PORTRAIT_ALT : DT_ROT_PORTRAIT);
+}
+
+static void dt_restore_landscape(void) {
+#ifdef __FLIP_DISPLAY__
+  lcd_set_flip(VNA_MODE(VNA_MODE_FLIP_DISPLAY));
+#else
+  lcd_set_rotation(0);
+#endif
+}
+
+//------------------------------------------------------------------------------
+// Model building
+//------------------------------------------------------------------------------
+static const char *const dt_menu_notes[M_COUNT] = {
+  "Big SWR at the dip, 2:1 width and a trim hint for the chosen band.",
+  "Best SWR in every band of a group, one sweep each. Good for multiband antennas.",
+  "Classic SWR graph, landscape. Long-press the jog to come back here.",
+  "Classic Smith chart, landscape. Long-press the jog to come back here.",
+  "Classic resistance and reactance graph, landscape. Long-press the jog to come back.",
+  "Step-by-step open, short and load calibration on PORT 1.",
+  "Theme, brightness, screen orientation, jog direction and touch calibration.",
+  "The full original NanoVNA-D screens and menus, landscape. Long-press the jog to come back.",
+};
 
 static void dt_build_model(void) {
   memset(&M, 0, sizeof M);
@@ -120,16 +145,21 @@ static void dt_build_model(void) {
   M.sel = U.sel;
   switch (U.view) {
   case V_MENU: {
+    static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "SWR Chart", "Smith Chart",
+                                                "R + jX Chart", "Calibrate", "Settings", "Classic Mode"};
+    bool any_cal = dt_any_cal_slot() >= 0;
     M.screen = DT_SCR_MENU; M.title = "MAIN MENU"; M.numbered = 1;
     M.cal = dt_cal_ok();
-    static const char *const labels[] = {"Antenna Check", "SWR Chart", "Smith Chart", "R + jX Chart", "Calibrate", "Settings", "Classic Mode"};
-    for (int i = 0; i < 7; i++) M.items[i].label = labels[i];
-    M.items[0].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
-    M.items[1].value = M.items[2].value = M.items[3].value = "landscape";
-    M.items[4].value = dt_cal_ok() ? "OK" : "NEEDED";
-    M.items[4].value_good = dt_cal_ok(); M.items[4].value_warn = !dt_cal_ok();
-    M.n_items = 7;
-    M.note = dt_menu_notes[U.sel < 7 ? U.sel : 0];
+    for (int i = 0; i < M_COUNT; i++) M.items[i].label = labels[i];
+    M.items[M_CHECK].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
+    M.items[M_MULTI].value = dt_groups[U.multi_group].name;
+    M.items[M_SWR].value = M.items[M_SMITH].value = M.items[M_RX].value = "landscape";
+    M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_ok() ? "OK" : "NEEDED";
+    M.items[M_CAL].value_good = any_cal && dt_cal_ok();
+    M.items[M_CAL].value_warn = !M.items[M_CAL].value_good;
+    M.n_items = M_COUNT;
+    M.note = !any_cal ? "No calibration saved yet. Start with Calibrate: it takes about a minute and you only do it once."
+                      : dt_menu_notes[U.sel < M_COUNT ? U.sel : 0];
     dt_set_keys("UP", "DOWN", "BACK", "OPEN");
     break;
   }
@@ -137,7 +167,8 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_CHECK; M.title = "ANTENNA CHECK";
     M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.cal = dt_cal_ok();
-    dt_set_keys("BAND", "TARGET", "THEME", "MENU");
+    M.uncal = !dt_cal_ok();
+    dt_set_keys("BAND", "TARGET", M.uncal ? "CAL" : "THEME", "MENU");
     M.f0 = frequency0; M.f1 = frequency1;
     M.target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
     if (dt_band >= 0) { M.band_lo = dt_bands[dt_band].lo; M.band_hi = dt_bands[dt_band].hi; }
@@ -151,10 +182,41 @@ static void dt_build_model(void) {
     }
     break;
   }
+  case V_MULTI: {
+    int first = dt_groups[U.multi_group].first;
+    M.screen = DT_SCR_LIST; M.title = "MULTI-BAND SCAN";
+    for (int i = 0; i < U.multi_n; i++) {
+      M.items[i].label = dt_bands[first + i].name;
+      char *t = dt_multi_txt[i];
+      switch (U.multi_state[i]) {
+        case 1: {
+          if (!(U.multi_swr[i] < 5.0f)) {                  // no usable dip in this band
+            M.items[i].value = "HIGH"; M.items[i].value_warn = 1;
+            break;
+          }
+          char *p = dt_fmt_fixed(t, U.multi_swr[i], 2);
+          *p++ = ' '; *p++ = '\x80'; *p++ = ' ';
+          dt_fmt_fixed(p, U.multi_f[i] / 1e6f, U.multi_f[i] >= 100000000 ? 2 : 3);
+          M.items[i].value = t;
+          M.items[i].value_good = U.multi_swr[i] <= 1.5f;
+          M.items[i].value_warn = U.multi_swr[i] > 2.0f;
+          break;
+        }
+        case 2: M.items[i].value = "NO CAL"; M.items[i].value_warn = 1; break;
+        case 3: M.items[i].value = "scanning..."; break;
+        default: M.items[i].value = "-"; break;
+      }
+    }
+    M.n_items = U.multi_n;
+    M.note = U.multi_busy ? "Scanning, one band at a time..." :
+             "Best SWR and its frequency in MHz. Select a band to tune it. GROUP picks HF, VHF/UHF, LoRa or other.";
+    dt_set_keys("GROUP", "SCAN", "BACK", "OPEN");
+    break;
+  }
   case V_GROUPS:
     M.screen = DT_SCR_LIST; M.title = "BANDS";
-    for (int i = 0; i < 4; i++) { M.items[i].label = dt_groups[i].name; M.items[i].value = dt_groups[i].span; }
-    M.n_items = 4;
+    for (int i = 0; i < DT_GROUPS; i++) { M.items[i].label = dt_groups[i].name; M.items[i].value = dt_groups[i].span; }
+    M.n_items = DT_GROUPS;
     M.note = "Pick a group, then a band. Bands without a calibration go straight to the calibration steps.";
     dt_set_keys("UP", "DOWN", "BACK", "SELECT");
     break;
@@ -173,7 +235,7 @@ static void dt_build_model(void) {
   }
   case V_CAL_SETUP:
     M.screen = DT_SCR_LIST; M.title = "CALIBRATE"; M.cal = dt_cal_ok();
-    for (int i = 0; i < DT_CAL_PRESETS; i++) { M.items[i].label = dt_cal_ranges[i].name; M.items[i].value = dt_cal_ranges[i].span; }
+    for (int i = 0; i < DT_CAL_PRESETS; i++) M.items[i].value = dt_cal_ranges[i].span;
     M.items[0].label = "HF all bands"; M.items[1].label = "VHF / UHF"; M.items[2].label = "LoRa / 33cm";
     M.n_items = DT_CAL_PRESETS;
     if (dt_band >= 0) { M.items[3].label = "This band only"; M.items[3].value = dt_bands[dt_band].name; M.n_items = 4; }
@@ -190,7 +252,7 @@ static void dt_build_model(void) {
     break;
   case V_CAL_DONE: {
     M.screen = DT_SCR_CAL_DONE; M.title = "CALIBRATE"; M.cal = 1;
-    M.cal_name = dt_cal_name; M.cal_lo = frequency0; M.cal_hi = frequency1; M.cal_points = sweep_points;
+    M.cal_name = dt_cal_name; M.cal_lo = cal_frequency0; M.cal_hi = cal_frequency1; M.cal_points = cal_sweep_points;
     int first = -1, last = -1;
     for (int b = 0; b < DT_BAND_COUNT && M.cal_band_n < 12; b++)
       if (dt_bands[b].lo >= cal_frequency0 && dt_bands[b].hi <= cal_frequency1) {
@@ -210,20 +272,25 @@ static void dt_build_model(void) {
     dt_set_keys("REDO", "MENU", "ANTENNA CHECK", NULL);
     break;
   }
-  case V_SETTINGS:
+  case V_SETTINGS: {
+    static char bright[8];
+    char *p = dt_fmt_uint(bright, config._brightness); p[0] = '%'; p[1] = 0;
     M.screen = DT_SCR_LIST; M.title = "SETTINGS";
-    M.items[0].label = "Theme";          M.items[0].value = dt_themes[M.theme].name;
-    M.items[1].label = "Screen";         M.items[1].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Flipped" : "Ports on top";
-    M.items[2].label = "Jog direction";  M.items[2].value = (DT_CFG_FLAGS & DT_FLAG_JOG_REV) ? "Reversed" : "Normal";
-    M.items[3].label = "About";
-    M.items[4].label = "Classic Mode";
-    M.n_items = 5;
-    M.note = "Screen: choose Flipped if the picture is upside down with the ports on top. Jog: swap it if up and down feel backwards.";
+    M.items[S_THEME].label = "Theme";               M.items[S_THEME].value = dt_themes[M.theme].name;
+    M.items[S_BRIGHT].label = "Brightness";         M.items[S_BRIGHT].value = bright;
+    M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Flipped" : "Ports on top";
+    M.items[S_JOG].label = "Jog direction";         M.items[S_JOG].value = (DT_CFG_FLAGS & DT_FLAG_JOG_REV) ? "Reversed" : "Normal";
+    M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "landscape";
+    M.items[S_ABOUT].label = "About";
+    M.items[S_CLASSIC].label = "Classic Mode";
+    M.n_items = S_COUNT;
+    M.note = "CHANGE steps through each setting. Screen: pick Flipped if the picture is upside down with the ports on top.";
     dt_set_keys("UP", "DOWN", "BACK", "CHANGE");
     break;
+  }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-0.4.1 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-0.5 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   }
@@ -264,25 +331,21 @@ bool dt_ui_draw(uint16_t redraw) {
 void dt_ui_enter(void) {
   if (ui_mode != UI_NORMAL) ui_mode_normal();
   U.active = true;
-  lcd_set_rotation((DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? DT_ROT_PORTRAIT_ALT : DT_ROT_PORTRAIT);
+  dt_apply_rotation();
   if (DT_CFG_FLAGS & DT_FLAG_CLASSIC) { DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC; dt_save_config(); }
-  dt_go(V_MENU, 0);
+  dt_go(V_MENU, dt_any_cal_slot() < 0 ? M_CAL : M_CHECK);   // first run: point at Calibrate
 }
 
 static void dt_ui_leave(int chart) {
   U.active = false;
-#ifdef __FLIP_DISPLAY__
-  lcd_set_flip(VNA_MODE(VNA_MODE_FLIP_DISPLAY));
-#else
-  lcd_set_rotation(0);
-#endif
+  dt_restore_landscape();
   if (chart) {
     plot_set_measure_mode(MEASURE_NONE);
     for (int t = 1; t < TRACES_MAX; t++) if (trace[t].enabled) set_trace_enable(t, false);
     if (!trace[0].enabled) set_trace_enable(0, true);
-    if (chart == 1) set_trace_type(0, TRC_SWR, 0);
-    if (chart == 2) set_trace_type(0, TRC_SMITH, 0);
-    if (chart == 3) { set_trace_type(0, TRC_R, 0); set_trace_enable(1, true); set_trace_type(1, TRC_X, 0); }
+    if (chart == M_SWR)   set_trace_type(0, TRC_SWR, 0);
+    if (chart == M_SMITH) set_trace_type(0, TRC_SMITH, 0);
+    if (chart == M_RX)    { set_trace_type(0, TRC_R, 0); set_trace_enable(1, true); set_trace_type(1, TRC_X, 0); }
   }
   request_to_redraw(REDRAW_ALL | REDRAW_PLOT);
 }
@@ -333,7 +396,7 @@ static uint8_t dt_cal_check(uint8_t step) {
       else if (s[0] * o[0] + s[1] * o[1] > 0) votes_open++;          // same direction as the open
     } else {
       float mo = dt_mag(o), ms = dt_mag(s), ml = dt_mag(l);
-      if (ml > 0.5f * (mo + ms) * 0.5f) {
+      if (ml > 0.25f * (mo + ms)) {                                   // a load reads far below both
         float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
         float dshort = (l[0] - s[0]) * (l[0] - s[0]) + (l[1] - s[1]) * (l[1] - s[1]);
         if (dopen < dshort) votes_open++; else votes_short++;
@@ -370,15 +433,54 @@ static void dt_cal_measure(void) {
 }
 
 //------------------------------------------------------------------------------
+// Multi-band scan: each band of the group, with its own saved calibration
+//------------------------------------------------------------------------------
+static void dt_multi_reset(void) {
+  int n = dt_groups[U.multi_group].count;
+  U.multi_n = n > DT_MULTI_MAX ? DT_MULTI_MAX : n;
+  for (int i = 0; i < U.multi_n; i++) U.multi_state[i] = 0;
+}
+
+static void dt_multi_scan(void) {
+  int first = dt_groups[U.multi_group].first;
+  int loaded = -1;
+  dt_multi_reset();
+  U.multi_busy = 1;
+  for (int i = 0; i < U.multi_n; i++) {
+    int b = first + i, slot = dt_band_cal_slot(b);
+    if (slot < 0) { U.multi_state[i] = 2; continue; }
+    U.multi_state[i] = 3;
+    dt_render();
+    if (slot != loaded) { load_properties(slot); loaded = slot; }
+    dt_sweep_now(dt_bands[b].lo, dt_bands[b].hi, 51);
+    int imin = 0;
+    float smin = INFINITY;
+    for (int k = 0; k < sweep_points; k++) {
+      float s = dt_swr_point(k);
+      if (s < smin) { smin = s; imin = k; }
+    }
+    U.multi_swr[i] = smin;
+    U.multi_f[i] = getFrequency(imin);
+    U.multi_state[i] = 1;
+  }
+  U.multi_busy = 0;
+  last_button = 0;
+  // Back to the band in use, if any, so Antenna Check carries on where it was
+  if (dt_band >= 0) dt_select_band(dt_band);
+  U.dirty = true;
+}
+
+//------------------------------------------------------------------------------
 // Actions
 //------------------------------------------------------------------------------
 static int dt_list_len(void) {
   switch (U.view) {
-    case V_MENU:      return 7;
-    case V_GROUPS:    return 4;
+    case V_MENU:      return M_COUNT;
+    case V_MULTI:     return U.multi_n;
+    case V_GROUPS:    return DT_GROUPS;
     case V_BANDS:     return dt_groups[U.group].count;
     case V_CAL_SETUP: return dt_band >= 0 ? 4 : DT_CAL_PRESETS;
-    case V_SETTINGS:  return 5;
+    case V_SETTINGS:  return S_COUNT;
   }
   return 0;
 }
@@ -386,14 +488,15 @@ static int dt_list_len(void) {
 static void dt_back(void) {
   switch (U.view) {
     case V_MENU:      dt_go(V_CHECK, 0); break;
-    case V_CHECK:     dt_go(V_MENU, 0); break;
+    case V_CHECK:     dt_go(V_MENU, M_CHECK); break;
+    case V_MULTI:     dt_go(V_MENU, M_MULTI); break;
     case V_GROUPS:    dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
     case V_BANDS:     dt_go(V_GROUPS, U.group); break;
-    case V_CAL_SETUP: dt_go(V_MENU, 4); break;
+    case V_CAL_SETUP: dt_go(V_MENU, M_CAL); break;
     case V_CAL_STEP:  dt_go(V_CAL_SETUP, U.cal_range); break;
-    case V_CAL_DONE:  dt_go(V_MENU, 0); break;
-    case V_SETTINGS:  dt_go(V_MENU, 5); break;
-    case V_ABOUT:     dt_go(V_SETTINGS, 3); break;
+    case V_CAL_DONE:  dt_go(V_MENU, M_CHECK); break;
+    case V_SETTINGS:  dt_go(V_MENU, M_SETTINGS); break;
+    case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
   }
 }
 
@@ -403,16 +506,40 @@ static void dt_open_check(void) {
   dt_go(V_CHECK, 0);
 }
 
+static void dt_open_band(int b) {
+  if (dt_band_cal_slot(b) < 0) {                   // no calibration covers it: calibrate first
+    dt_band = b;
+    int sel = 3;
+    for (int i = 0; i < DT_CAL_PRESETS; i++)
+      if (dt_bands[b].lo >= dt_cal_ranges[i].lo && dt_bands[b].hi <= dt_cal_ranges[i].hi) { sel = i; break; }
+    dt_go(V_CAL_SETUP, sel);
+  } else {
+    dt_select_band(b);
+    dt_go(V_CHECK, 0);
+  }
+}
+
+static void dt_touch_calibrate(void) {
+  dt_restore_landscape();
+  ui_touch_cal_exec();
+  dt_apply_rotation();
+  U.dirty = true;
+}
+
 static void dt_select(void) {
   switch (U.view) {
   case V_MENU:
     switch (U.sel) {
-      case 0: if (dt_band >= 0) dt_open_check(); else dt_go(V_GROUPS, 0); break;
-      case 1: case 2: case 3: dt_ui_leave(U.sel); break;
-      case 4: dt_go(V_CAL_SETUP, 0); break;
-      case 5: dt_go(V_SETTINGS, 0); break;
-      case 6: DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_save_config(); dt_ui_leave(0); break;
+      case M_CHECK:    if (dt_band >= 0) dt_open_check(); else dt_go(V_GROUPS, 0); break;
+      case M_MULTI:    dt_multi_reset(); dt_go(V_MULTI, 0); dt_multi_scan(); break;
+      case M_SWR: case M_SMITH: case M_RX: dt_ui_leave(U.sel); break;
+      case M_CAL:      dt_go(V_CAL_SETUP, 0); break;
+      case M_SETTINGS: dt_go(V_SETTINGS, 0); break;
+      case M_CLASSIC:  DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_save_config(); dt_ui_leave(0); break;
     }
+    break;
+  case V_MULTI:
+    if (U.sel < U.multi_n) dt_open_band(dt_groups[U.multi_group].first + U.sel);
     break;
   case V_GROUPS: {
     U.group = U.sel;
@@ -422,32 +549,25 @@ static void dt_select(void) {
     dt_go(V_BANDS, sel);
     break;
   }
-  case V_BANDS: {
-    int b = dt_groups[U.group].first + U.sel;
-    if (dt_band_cal_slot(b) < 0) {                 // no calibration covers it: calibrate first
-      dt_band = b;
-      int sel = 3;
-      for (int i = 0; i < DT_CAL_PRESETS; i++)
-        if (dt_bands[b].lo >= dt_cal_ranges[i].lo && dt_bands[b].hi <= dt_cal_ranges[i].hi) { sel = i; break; }
-      dt_go(V_CAL_SETUP, sel);
-    } else {
-      dt_select_band(b);
-      dt_go(V_CHECK, 0);
-    }
-    break;
-  }
+  case V_BANDS:     dt_open_band(dt_groups[U.group].first + U.sel); break;
   case V_CAL_SETUP: dt_cal_begin(U.sel); break;
   case V_CAL_STEP:  if (!U.cal_busy) dt_cal_measure(); break;
   case V_CAL_DONE:  dt_open_check(); break;
   case V_SETTINGS:
     switch (U.sel) {
-      case 0: DT_CFG_THEME = (DT_CFG_THEME + 1) % DT_THEME_COUNT; dt_save_config(); break;
-      case 1: DT_CFG_FLAGS ^= DT_FLAG_ROT_ALT; dt_save_config();
-              lcd_set_rotation((DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? DT_ROT_PORTRAIT_ALT : DT_ROT_PORTRAIT); break;
-      case 2: DT_CFG_FLAGS ^= DT_FLAG_JOG_REV; dt_save_config(); break;
-      case 3: dt_go(V_ABOUT, 0); return;
-      case 4: DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_save_config(); dt_ui_leave(0); return;
+      case S_THEME:  DT_CFG_THEME = (DT_CFG_THEME + 1) % DT_THEME_COUNT; break;
+      case S_BRIGHT: config._brightness = config._brightness >= 100 ? 25 : config._brightness + 25 - config._brightness % 25;
+#ifdef __LCD_BRIGHTNESS__
+                     lcd_setBrightness(config._brightness);
+#endif
+                     break;
+      case S_SCREEN: DT_CFG_FLAGS ^= DT_FLAG_ROT_ALT; dt_apply_rotation(); break;
+      case S_JOG:    DT_CFG_FLAGS ^= DT_FLAG_JOG_REV; break;
+      case S_TOUCH:  dt_touch_calibrate(); break;
+      case S_ABOUT:  dt_go(V_ABOUT, 0); return;
+      case S_CLASSIC: DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_save_config(); dt_ui_leave(0); return;
     }
+    dt_save_config();
     U.dirty = true;
     break;
   case V_ABOUT: dt_back(); break;
@@ -478,8 +598,22 @@ static void dt_key(int k) {
   case V_CHECK:
     if (k == 0) dt_go(V_GROUPS, 0);
     if (k == 1) { dt_target_freq = dt_band >= 0 ? dt_bands[dt_band].lo + (dt_bands[dt_band].hi - dt_bands[dt_band].lo) / 2 : 0; U.dirty = true; }
-    if (k == 2) { DT_CFG_THEME = (DT_CFG_THEME + 1) % DT_THEME_COUNT; dt_save_config(); U.dirty = true; }
-    if (k == 3) dt_go(V_MENU, 0);
+    if (k == 2) {
+      if (!dt_cal_ok()) {                           // CAL: calibrate this band's range
+        int sel = dt_band >= 0 ? 3 : 0;
+        for (int i = 0; dt_band >= 0 && i < DT_CAL_PRESETS; i++)
+          if (dt_bands[dt_band].lo >= dt_cal_ranges[i].lo && dt_bands[dt_band].hi <= dt_cal_ranges[i].hi) { sel = i; break; }
+        dt_go(V_CAL_SETUP, sel);
+      } else { DT_CFG_THEME = (DT_CFG_THEME + 1) % DT_THEME_COUNT; dt_save_config(); U.dirty = true; }
+    }
+    if (k == 3) dt_go(V_MENU, M_CHECK);
+    break;
+  case V_MULTI:
+    if (U.multi_busy) break;
+    if (k == 0) { U.multi_group = (U.multi_group + 1) % DT_GROUPS; dt_multi_reset(); U.sel = 0; U.dirty = true; dt_multi_scan(); }
+    if (k == 1) dt_multi_scan();
+    if (k == 2) dt_back();
+    if (k == 3) dt_select();
     break;
   case V_CAL_STEP:
     if (U.cal_busy) break;
@@ -489,7 +623,7 @@ static void dt_key(int k) {
     break;
   case V_CAL_DONE:
     if (k == 0) dt_cal_begin(U.cal_range);
-    if (k == 1) dt_go(V_MENU, 0);
+    if (k == 1) dt_go(V_MENU, M_CHECK);
     if (k == 2) dt_open_check();
     break;
   case V_ABOUT:
@@ -507,11 +641,15 @@ static void dt_key(int k) {
 //------------------------------------------------------------------------------
 // Input
 //------------------------------------------------------------------------------
+// Landscape touch coordinates (from the touch calibration) to portrait screen coordinates
+static void dt_touch_to_portrait(int lx, int ly, int *x, int *y) {
+  if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) { *x = ly; *y = LCD_WIDTH - 1 - lx; }
+  else                                { *x = LCD_HEIGHT - 1 - ly; *y = lx; }
+}
+
 static void dt_touch(int lx, int ly) {
-  // Landscape touch coordinates to portrait screen coordinates
   int x, y;
-  if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) { x = ly; y = LCD_WIDTH - 1 - lx; }
-  else                                { x = LCD_HEIGHT - 1 - ly; y = lx; }
+  dt_touch_to_portrait(lx, ly, &x, &y);
   if (y >= DT_KEYS_Y) {
     dt_build_model();                              // key layout for this view
     int k = dt_key_at(&M, x);
@@ -524,7 +662,7 @@ static void dt_touch(int lx, int ly) {
     if (i < dt_list_len()) { U.sel = i; dt_select(); }
     return;
   }
-  if (U.view == V_CHECK && y < DT_STATUS_H + 100) dt_go(V_MENU, 0);   // tap the SWR to open the menu
+  if (U.view == V_CHECK && y < DT_STATUS_H + 100) dt_go(V_MENU, M_CHECK);   // tap the SWR to open the menu
 }
 
 static void dt_ui_input(void) {
@@ -532,7 +670,7 @@ static void dt_ui_input(void) {
     uint16_t status = btn_check();
     if (status & EVT_BUTTON_SINGLE_CLICK) {
       if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) dt_back();
-      else if (U.view == V_CHECK) dt_go(V_MENU, 0);
+      else if (U.view == V_CHECK) dt_go(V_MENU, M_CHECK);
       else if (U.view == V_CAL_STEP && U.cal_warn) dt_cal_measure();
       else dt_select();
     }

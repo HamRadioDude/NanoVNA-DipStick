@@ -52,8 +52,10 @@
 #define __USE_SD_CARD__
 // Use unique serial string for USB
 #define __USB_UID__
-// If enabled serial in halconf.h, possible enable serial console control
+// If enabled serial in halconf.h, possible enable serial console control (off in the DT build: USB still works)
+#ifndef NANOVNA_F303
 #define __USE_SERIAL_CONSOLE__
+#endif
 // Add show y grid line values option
 #define __USE_GRID_VALUES__
 // Add remote desktop option
@@ -106,8 +108,10 @@
 #ifdef __VNA_MEASURE_MODULE__
 // Add LC match function
 #define __USE_LC_MATCHING__
-// Enable Series measure option
+// Enable Series measure option (lab feature, off in the Dude Tested build to free flash)
+#ifndef NANOVNA_F303
 #define __S21_MEASURE__
+#endif
 // Enable S11 cable measure option
 #define __S11_CABLE_MEASURE__
 // Enable S11 resonance search option
@@ -994,7 +998,7 @@ extern int8_t dt_band;
 void dt_enter(void);
 int  dt_select_band(int b);
 int  dt_band_cal_slot(int b);
-void dt_set_target_from_marker(void);
+int  dt_any_cal_slot(void);
 typedef struct {
   uint8_t flags;
   uint8_t stamp;
@@ -1011,6 +1015,7 @@ bool dt_ui_draw(uint16_t redraw);   // called from draw_all(), true if it drew t
 void dt_ui_start(void);             // called once at boot
 void dt_ui_enter(void);             // switch from the classic screens to the DT screens
 void *plot_scratch_memory(uint32_t *size);
+void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);
 #endif
 
 #endif
