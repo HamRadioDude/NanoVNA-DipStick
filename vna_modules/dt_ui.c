@@ -300,6 +300,7 @@ static void dt_build_model(void) {
     if (U.have) {
       M.flags = U.res.flags; M.swr = U.res.swr; M.r = U.res.r; M.x = U.res.x;
       M.f_dip = U.res.f_dip; M.bw = U.res.bw_hi - U.res.bw_lo; M.stamp = U.res.stamp;
+      if ((U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN)) M.stars = dt_stars(U.res.swr);
       if (M.band_hi > M.band_lo) { M.swr_edge_lo = dt_swr_at_freq(M.band_lo); M.swr_edge_hi = dt_swr_at_freq(M.band_hi); }
       int n = sweep_points < DT_CURVE_MAX ? sweep_points : DT_CURVE_MAX;
       for (int i = 0; i < n; i++) M.curve[i] = dt_swr_point(i * (sweep_points - 1) / (n - 1));
@@ -325,6 +326,7 @@ static void dt_build_model(void) {
           M.items[i].value = t;
           M.items[i].value_good = U.multi_swr[i] <= 1.5f;
           M.items[i].value_warn = U.multi_swr[i] > 2.0f;
+          M.items[i].stars = dt_stars(U.multi_swr[i]);
           break;
         }
         case 2: M.items[i].value = "NO CAL"; M.items[i].value_warn = 1; break;
@@ -443,6 +445,7 @@ static void dt_build_model(void) {
       M.items[i].label = lbl[i];
       dt_saved_text(dt_multi_txt[i], r);
       M.items[i].value = dt_multi_txt[i];
+      M.items[i].stars = dt_stars(r->swr100 / 100.0f);
       M.items[i].value_good = r->swr100 <= 150;
       M.items[i].value_warn = r->swr100 > 200;
     }

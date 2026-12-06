@@ -1,6 +1,9 @@
 # Dude Tested firmware changelog
 
 ## DT-0.8
+- Star rating (0-5) for the dip SWR in Antenna Check, Multi-band Scan and
+  Saved Results: 5 at 1.20 or lower, 4 to 1.50, 3 to 2.00, 2 to 2.50,
+  1 to 3.00
 - Fixed: 0.7 could stop at power-on on the Classic Smith chart. Drawing
   Antenna Check ran out of stack on the UI thread; the curve points now
   live off the stack and the thread has 1.5 KB instead of 1 KB

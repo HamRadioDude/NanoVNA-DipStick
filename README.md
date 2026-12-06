@@ -25,7 +25,7 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
 - **Band presets**: 160m to 23cm, LoRa 433/868/915, Airband, MURS, Marine,
   GMRS/FRS and CB. Each shows which saved calibration covers it.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
-  multiband antennas.
+  multiband antennas, each with a 0-5 star rating.
 - **Tune Mode**: one frequency, live. Big SWR, impedance, series L or C, return
   loss and an SWR meter with a best-seen mark, for adjusting a tuner, a whip or
   a matching network. Jog or the - / + keys move the frequency.

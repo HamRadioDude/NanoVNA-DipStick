@@ -8,6 +8,7 @@ Character codes: 0x20..0x7E ASCII, plus
   0x7F  Ohm sign   (from DejaVu Sans, Atkinson has none)
   0x80  middle dot
   0x81  minus sign
+  0x84  star, for ratings (from DejaVu Sans)
   0x82  degree
   0x83  en dash
 The converted bitmaps are a modified version of the fonts, so per the
@@ -18,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ATK = {400: '/home/claude/fontwork/atkinson-400.ttf', 700: '/home/claude/fontwork/atkinson-700.ttf'}
 DEJAVU = {400: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 700: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'}
-EXTRA = {0x7F: ('Ω', 'dejavu'), 0x80: ('·', 'atk'), 0x81: ('−', 'atk'), 0x82: ('°', 'atk'), 0x83: ('–', 'atk')}
+EXTRA = {0x7F: ('Ω', 'dejavu'), 0x80: ('·', 'atk'), 0x81: ('−', 'atk'), 0x82: ('°', 'atk'), 0x83: ('–', 'atk'), 0x84: ('★', 'dejavu')}
 ASCII = ''.join(chr(c) for c in range(0x20, 0x7F))
 
 # name, weight, pixel size (CSS font-size at 1x), charset
@@ -27,10 +28,10 @@ TITLE = ' %-.0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 FONTS = [
     ('dt_font_huge',  700, 70, ' -.0123456789HI', True),   # SWR readout
     ('dt_font_title', 700, 28, TITLE, True),
-    ('dt_font_big',   700, 20, ASCII + '\x7f\x80\x81\x83', False),
+    ('dt_font_big',   700, 20, ASCII + '\x7f\x80\x81\x83\x84', False),
     ('dt_font_body',  400, 13, ASCII + '\x7f\x80\x81\x82\x83', False),
     ('dt_font_bodyb', 700, 13, ' %+-./0123456789:<>ABCDEFGHIJKLMNOPQRSTUVWXYZkmz\x7f\x80\x81', False),
-    ('dt_font_small', 400, 11, ASCII + '\x7f\x80\x81\x82\x83', False),
+    ('dt_font_small', 400, 11, ASCII + '\x7f\x80\x81\x82\x83\x84', False),
 ]
 
 

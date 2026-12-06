@@ -244,6 +244,21 @@ static void check_mark(int x, int y, int s, int t, dt_color_t c) {
 //------------------------------------------------------------------------------
 // Main menu and other lists
 //------------------------------------------------------------------------------
+int dt_stars(float swr) {                               // by the SWR as shown, to 2 decimals
+  if (!(swr < 3.005f)) return 0;
+  return swr < 1.205f ? 5 : swr < 1.505f ? 4 : swr < 2.005f ? 3 : swr < 2.505f ? 2 : 1;
+}
+
+// Five stars (font glyph 0x84) ending at x_right, the first n filled; returns the width
+static int stars(int x_right, int y, const dt_font_t *f, int n) {
+  static const char five[] = "\x84\x84\x84\x84\x84";
+  const char *empty = five + n, *full = five + 5 - n;   // tails of the same string
+  int we = n < 5 ? dt_text_width(f, empty) : 0;
+  if (n < 5) dt_text(x_right, y, f, T->muted, DT_RIGHT, empty);
+  if (n > 0) dt_text(x_right - we, y, f, T->accent, DT_RIGHT, full);
+  return dt_text_width(f, five);
+}
+
 static void build_list(const dt_model_t *m, int row_h) {
   int y = DT_STATUS_H;
   char num[4];
@@ -265,6 +280,7 @@ static void build_list(const dt_model_t *m, int row_h) {
     if (it->value) {
       dt_color_t vc = it->value_good ? T->good : it->value_warn ? T->warn : (sel ? T->accent_text : T->muted);
       dt_text(r, y + (row_h - dt_font_small.height) / 2, &dt_font_small, vc, DT_RIGHT, it->value);
+      if (it->stars) stars(r - dt_text_width(&dt_font_small, it->value) - 10, y + (row_h - dt_font_small.height) / 2, &dt_font_small, it->stars);
     }
   }
   // The note only if all of it fits above the keys (long lists leave no room)
@@ -318,6 +334,7 @@ static void build_check(const dt_model_t *m) {
     dt_text(DT_W - 14, y + 26, &dt_font_big, tc, DT_RIGHT, tag);
     dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, m->ref_label ? m->ref_label :
             m->swr <= 1.5f ? "under 1.5 : 1" : m->swr <= 2.0f ? "under 2 : 1" : "over 2 : 1");
+    if (m->stars && !(m->flags & DTM_FLAT)) stars(DT_W - 14, y + 72, &dt_font_big, m->stars);
   }
   y += h;
   // Detail rows

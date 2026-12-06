@@ -43,6 +43,7 @@ typedef struct {
   const char *value;     // right-hand text, may be NULL
   uint8_t value_good;    // draw value in the "good" color
   uint8_t value_warn;    // draw value in the "warn" color
+  uint8_t stars;         // 1-5: star rating drawn left of the value, 0 none
 } dt_item_t;
 
 typedef struct {
@@ -63,6 +64,7 @@ typedef struct {
   uint8_t curve_n;
   uint8_t stamp;               // DUDE APPROVED easter egg visible
   uint8_t uncal;               // no calibration loaded: show a warning instead of the trim hint
+  uint8_t stars;               // star rating of the dip, 0 none
   // saved result drawn under the live curve (compare)
   const uint16_t *ref_curve;   // SWR x100 per point, NULL = none
   uint8_t ref_n;
@@ -100,6 +102,9 @@ void dt_screen_build(const dt_model_t *m);
 #define DT_MENU_ROW_H 36
 #define DT_LIST_ROW_H 38
 // Which soft key a touch at x falls on (0..3), given the model's key layout
+// Star rating for a band's best SWR: 5 at 1.2 or lower, 4 to 1.5, 3 to 2.0,
+// 2 to 2.5, 1 to 3.0, 0 above 3
+int dt_stars(float swr);
 int dt_key_at(const dt_model_t *m, int x);
 
 // Number formatting without printf (keeps float printf code out of flash)

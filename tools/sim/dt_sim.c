@@ -277,6 +277,9 @@ int main(void) {
   freq_t t0 = dt_target_freq; jog(1); expect("jog moves target up", dt_target_freq > t0);
   key(1); expect("TARGET key resets to band center", dt_target_freq == 14175000);
 
+  dt_build_model(); expect("1.20 at the dip earns 5 stars", M.stars == 5);
+  expect("star scale", dt_stars(1.0f) == 5 && dt_stars(1.21f) == 4 && dt_stars(1.5f) == 4 && dt_stars(1.9f) == 3 &&
+         dt_stars(2.4f) == 2 && dt_stars(2.9f) == 1 && dt_stars(3.1f) == 0 && dt_stars(INFINITY) == 0 && dt_stars(NAN) == 0);
   printf("4b. Save and compare\n");
   for (unsigned i = 0; i < DT_RESULTS_SIZE / 2; i++) fake_flash[i] = (uint16_t)(i * 2654435761u >> 7);   // old cal leftovers
   expect("leftover flash reads as nothing saved", dt_saved_count() == 0);
@@ -285,6 +288,7 @@ int main(void) {
   expect("saved SWR 1.20 at 14.050", DT_SAVED_AREA[0].swr100 == 120 && fabs((double)DT_SAVED_AREA[0].f_dip - 14.05e6) < 5e3);
   expect("saved on 20m with a full curve", DT_SAVED_AREA[0].band == 5 && DT_SAVED_AREA[0].curve_n == DT_CURVE_MAX);
   dt_build_model(); expect("list row reads #1 20m", !strcmp(M.items[0].label, "#1  20m") && !strcmp(M.items[0].value, "1.20 \x80 14.050"));
+  expect("saved row gets 5 stars at 1.20", M.items[0].stars == 5);
   shot("saved_list");
   push(); expect_view(V_CHECK, -1); expect("COMPARE draws #1", U.cmp_seq == 1);
   res[0] = (typeof(res[0])){14.20e6, 52, 12}; loop_once();          // trimmed: dip moves up
@@ -348,6 +352,8 @@ int main(void) {
   expect("20m best near 14.20", fabs((double)U.multi_f[5] - 14.20e6) < 30e3);
   expect("15m best at the true dip 21.252 (other elements pull it down)", fabs((double)U.multi_f[7] - 21.252e6) < 15e3);
   expect("back on 20m after the scan", dt_band == 5 && frequency0 == 13825000);
+  dt_build_model();
+  expect("40m row has stars, a band with no dip has none", M.items[3].stars >= 4 && !M.items[0].stars && !strcmp(M.items[0].value, "HIGH"));
   shot("multi_hf");
   key(0); expect("GROUP -> VHF/UHF, 2m etc scanned with slot 1", U.multi_group == 1 && U.multi_state[1] == 1);
   shot("multi_vhf");
