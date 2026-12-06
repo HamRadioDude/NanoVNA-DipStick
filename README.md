@@ -70,6 +70,31 @@ supported by these screens yet (not enough flash).
    MORE → MODE matches your oscillator chip (Si5351 or MS5351); updates can
    reset it.
 
+### Do I need to load calibrations?
+
+DipStick has no calibration built in. What you see after installing depends on
+what was already there:
+
+| Your H4 before installing | What DipStick does on first start | Shown as |
+|---|---|---|
+| Already running DipStick 0.8 or later | Keeps your calibrations | your ranges |
+| Stock firmware or DipStick 0.6, with a calibration saved (most new H4s ship with one) | Imports it once | **IMPORTED** |
+| An SD card with a `DIPSTICK` folder of `.CAL` files in it | Loads them, if nothing else was found | **FROM SD** |
+| None of these | Nothing to load | **NO CAL** on every band |
+
+**NO CAL is normal on a fresh install, not a fault.** Press **CAL** on the band
+(or Main menu → Calibrate) and follow the arrow: OPEN, SHORT, LOAD with the kit
+that came with the H4. About a minute per range, and every band in the range is
+then ready.
+
+IMPORTED and FROM SD calibrations from another unit, or the factory's
+full-range one, work but are rough. For the best readings, calibrate each range
+you use with your own kit and cables. Then **Settings → Back up to SD** keeps a
+copy on the card.
+
+Keep your calibrations when flashing: don't tick "Full chip erase" in
+STM32CubeProgrammer, and use the `dfu-util` command above as it is.
+
 To go back to stock, flash your backup or the H4 file from
 [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
 
@@ -82,7 +107,8 @@ stock NanoVNA-D.
 
 ## Quick start
 
-1. **Main menu → Calibrate → HF all bands.** Follow the arrow: OPEN, SHORT,
+1. **Main menu → Calibrate → HF all bands** (skip if your range already shows
+   calibrated, see above). Follow the arrow: OPEN, SHORT,
    LOAD on PORT 1 (top right with the ports facing up). About a minute, once.
 2. **Antenna Check → BAND → HF → 20m.** Read the big number. The ▲ / ▼ keys
    either side of BAND step to the next band.
