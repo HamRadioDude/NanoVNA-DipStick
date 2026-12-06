@@ -481,6 +481,7 @@ static void build_tune(const dt_model_t *m) {
       char *p = cat(b1, "best "); dt_fmt_fixed(p, m->tune_best, 2);
       dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b1));
     }
+    if (m->stars) stars(DT_W - 14, y + 68, &dt_font_star24, m->stars);
   }
   y += h;
   // Detail rows

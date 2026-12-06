@@ -359,6 +359,7 @@ int main(void) {
   loop_once(); dt_build_model();
   expect("live SWR, R and X", U.tune_have && fabsf(U.tune_swr - 1.20f) < 0.03f && fabsf(U.tune_r - 60.0f) < 1.5f && fabsf(U.tune_x) < 3.0f);
   expect("best seen starts at the reading", fabsf(U.tune_best - U.tune_swr) < 1e-4f);
+  expect("1.20 in Tune Mode earns 5 stars", M.stars == 5);
   shot("tune");
   jog(1); expect("jog moves 10 kHz and restarts best", U.tune_f == 14060000 && frequency0 == 14060000 && fabsf(U.tune_best - U.tune_swr) < 1e-4f);
   loop_once(); dt_build_model(); expect("above resonance reads inductive", U.tune_x > 0 && !strcmp(M.keys[1], "\x81"));

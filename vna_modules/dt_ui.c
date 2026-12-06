@@ -451,6 +451,7 @@ static void dt_build_model(void) {
       M.flags = DTM_VALID | (U.tune_swr > 50.0f || U.tune_swr != U.tune_swr ? DTM_OPEN : 0);
       M.swr = U.tune_swr; M.r = U.tune_r; M.x = U.tune_x;
       M.tune_best = U.tune_best;
+      if (!(M.flags & DTM_OPEN)) M.stars = dt_stars(U.tune_swr);
     }
     dt_set_keys("STEP", "\x81", "+", "FREQ");
     M.keys[4] = "MENU";

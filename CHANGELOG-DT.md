@@ -4,6 +4,7 @@
 - Type a frequency in Tune Mode: FREQ (or tap the frequency) opens a number
   pad. Type e.g. 14.074 and press MHz, or 7150 and press kHz. Jog push is
   MHz, BACK leaves it unchanged. 10 kHz up to the H4's top end.
+- Star rating (0-5) in Tune Mode too, under GOOD / OK / HIGH
 - H4 build leaves out Classic Mode's SD file browser, TIFF screenshots and
   firmware dump to make room. DipStick's SD backup and restore are unchanged.
 
