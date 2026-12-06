@@ -545,6 +545,8 @@ static void build_about(const dt_model_t *m) {
             "Built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555. Licensed under the GPL.", 18) + 12;
   y += wrap(18, y, DT_W - 36, &dt_font_body, T->para,
             "Text: Atkinson Hyperlegible by the Braille Institute (SIL Open Font License), converted to bitmaps.", 18) + 12;
+  y += wrap(18, y, DT_W - 36, &dt_font_body, T->para,
+            "Power-on band and CB / 23cm presets: ideas from NanoAnalyzer by pcpackrat.", 18) + 12;
   wrap(18, y, DT_W - 36, &dt_font_body, T->muted, "73 and thanks for testing.", 18);
   soft_keys(m);
 }

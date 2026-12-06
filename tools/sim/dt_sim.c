@@ -55,11 +55,11 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define VNA_MODE(x) 0
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
-#define DT_BAND_COUNT     22
+#define DT_BAND_COUNT     24
 #define DT_BAND_HF_FIRST    0
 #define DT_BAND_VU_FIRST   10
-#define DT_BAND_LORA_FIRST 15
-#define DT_BAND_SVC_FIRST  18
+#define DT_BAND_LORA_FIRST 16
+#define DT_BAND_SVC_FIRST  19
 typedef struct { uint8_t flags, stamp; float swr, r, x; freq_t f_dip, bw_lo, bw_hi; } dt_result_t;
 extern const dt_band_t dt_bands[DT_BAND_COUNT];
 
@@ -296,14 +296,36 @@ int main(void) {
   printf("8. A band with no calibration goes to calibration\n");
   key(0); expect_view(V_GROUPS, 0); jog(1); jog(1); push();       // LoRa / ISM
   expect_view(V_BANDS, 0); push();                                 // LoRa 433: VHF/UHF cal covers 433
-  expect_view(V_CHECK, -1); expect("LoRa 433 uses VHF/UHF slot", dt_band == 15);
+  expect_view(V_CHECK, -1); expect("LoRa 433 uses VHF/UHF slot", dt_band == 16);
   key(0); jog(1); jog(1); jog(1); push(); expect_view(V_BANDS, 0);  // Other services
-  push(); expect_view(V_CHECK, -1); expect("Airband 118-137 inside VHF/UHF cal", dt_band == 18);
+  push(); expect_view(V_CHECK, -1); expect("Airband 118-137 inside VHF/UHF cal", dt_band == 19);
   // wipe VHF slot: Airband now has no calibration
   slot_used[1] = false;
   key(0); jog(1); jog(1); jog(1); push(); push();
   expect_view(V_CAL_SETUP, 1); shot("nocal_to_setup");
   slot_used[1] = true;
+
+  printf("8b. CB and 23cm presets\n");
+  dt_go(V_GROUPS, 3); push(); for (int i = 0; i < 4; i++) jog(1);
+  expect_view(V_BANDS, 4); push(); expect("CB opens with the HF ALL calibration", U.view == V_CHECK && dt_band == 23 && cal_frequency0 == 1500000);
+  dt_go(V_GROUPS, 1); push(); for (int i = 0; i < 5; i++) jog(1);
+  expect_view(V_BANDS, 5); push(); expect("23cm has no preset cal: goes to This band only", U.view == V_CAL_SETUP && U.sel == 3);
+  push(); expect("23cm cal sweeps 1210-1330 MHz", frequency0 == 1210000000U && frequency1 == 1330000000U);
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  expect("23cm calibrated into a band slot", U.view == V_CAL_DONE && slot_used[3 + (15 & 3)]);
+  attached = PART_ANTENNA; push(); expect("then Antenna Check on 23cm", U.view == V_CHECK && dt_band == 15);
+  shot("check_23cm");
+
+  printf("8c. Power-on returns to the last band\n");
+  dt_go(V_GROUPS, 0); push(); for (int i = 0; i < 3; i++) jog(1); push();     // 40m
+  expect("40m chosen and remembered", dt_band == 3 && DT_CFG_BAND == 4);
+  memset(&U, 0, sizeof U); dt_band = -1; frequency0 = 50000; frequency1 = 900000000;  // power cycle
+  dt_ui_start(); loop_once();
+  expect("powers up in Antenna Check on 40m", U.view == V_CHECK && dt_band == 3 && frequency0 == 6850000);
+  shot("poweron_40m");
+  slot_used[0] = false; memset(&U, 0, sizeof U); dt_band = -1;
+  dt_ui_start(); expect("if that calibration is gone, powers up on the menu", U.view == V_MENU);
+  slot_used[0] = true;
 
   printf("9. Not calibrated warning on Antenna Check\n");
   cal_status = 0; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
@@ -347,6 +369,7 @@ int main(void) {
   tap(160, 30 + DT_STATUS_H + 7 * DT_MENU_ROW_H + 60); expect("tap below the list does nothing", U.view == V_MENU);
 
   printf("13. Long-press back from every screen\n");
+  dt_band = 5;                                     // a band is in use
   int views[] = {V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT};
   int expect_after[] = {V_MENU, V_MENU, V_CHECK, V_GROUPS, V_MENU, V_CAL_SETUP, V_MENU, V_MENU, V_SETTINGS};
   for (unsigned i = 0; i < sizeof views / sizeof views[0]; i++) {

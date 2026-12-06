@@ -34,6 +34,7 @@ const dt_band_t dt_bands[DT_BAND_COUNT] = {
   {222000000, 225000000, "1.25m"},
   {420000000, 450000000, "70cm"},
   {902000000, 928000000, "33cm"},
+  {1240000000U, 1300000000U, "23cm"},
   // LoRa / ISM (Meshtastic, sensors, gateways)
   {433050000, 434790000, "LoRa 433"},
   {863000000, 870000000, "LoRa 868"},
@@ -43,6 +44,7 @@ const dt_band_t dt_bands[DT_BAND_COUNT] = {
   {151820000, 154600000, "MURS"},
   {156000000, 162025000, "Marine"},
   {462550000, 467725000, "GMRS/FRS"},
+  { 26965000,  27405000, "CB"},
 };
 
 freq_t dt_target_freq = 0;   // 0 = use sweep center

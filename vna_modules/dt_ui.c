@@ -19,6 +19,7 @@ void lcd_set_flip(bool flip);
 // Settings kept in the config's spare bytes, so the config layout does not change
 #define DT_CFG_THEME     config._reserved[0]
 #define DT_CFG_FLAGS     config._reserved[1]
+#define DT_CFG_BAND      config._reserved[2]   // last band used + 1 (0 = none)
 #define DT_FLAG_ROT_ALT  0x01
 #define DT_FLAG_JOG_REV  0x02
 #define DT_FLAG_CLASSIC  0x04      // start in Classic Mode
@@ -40,9 +41,9 @@ static const dt_calrange_t dt_cal_ranges[] = {
 
 static const struct { const char *name, *span; uint8_t first, count; } dt_groups[] = {
   {"HF",             "160m\x83" "10m",   DT_BAND_HF_FIRST,   DT_BAND_VU_FIRST - DT_BAND_HF_FIRST},
-  {"VHF / UHF",      "6m\x83" "33cm",    DT_BAND_VU_FIRST,   DT_BAND_LORA_FIRST - DT_BAND_VU_FIRST},
+  {"VHF / UHF",      "6m\x83" "23cm",    DT_BAND_VU_FIRST,   DT_BAND_LORA_FIRST - DT_BAND_VU_FIRST},
   {"LoRa / ISM",     "433 \x80 868 \x80 915", DT_BAND_LORA_FIRST, DT_BAND_SVC_FIRST - DT_BAND_LORA_FIRST},
-  {"Other services", "Air \x80 Marine \x80 GMRS", DT_BAND_SVC_FIRST, DT_BAND_COUNT - DT_BAND_SVC_FIRST},
+  {"Other services", "Air \x80 Marine \x80 GMRS \x80 CB", DT_BAND_SVC_FIRST, DT_BAND_COUNT - DT_BAND_SVC_FIRST},
 };
 #define DT_GROUPS 4
 
@@ -290,7 +291,7 @@ static void dt_build_model(void) {
   }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-0.5 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-0.6 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   }
@@ -354,7 +355,14 @@ void dt_ui_start(void) {
   // Jog held up or down at power-on: stay in Classic Mode. (Holding the push
   // button at power-on enters the update bootloader on the H4, so it is not used.)
   if (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) return;
-  if (!(DT_CFG_FLAGS & DT_FLAG_CLASSIC)) dt_ui_enter();
+  if (DT_CFG_FLAGS & DT_FLAG_CLASSIC) return;
+  dt_ui_enter();
+  // Power up on the last band used, if its calibration is still there
+  int b = (int)DT_CFG_BAND - 1;
+  if (b >= 0 && b < DT_BAND_COUNT && dt_band_cal_slot(b) >= 0) {
+    dt_select_band(b);
+    dt_go(V_CHECK, 0);
+  }
 }
 
 //------------------------------------------------------------------------------
@@ -517,6 +525,7 @@ static void dt_open_band(int b) {
     dt_select_band(b);
     dt_go(V_CHECK, 0);
   }
+  if (DT_CFG_BAND != b + 1) { DT_CFG_BAND = b + 1; dt_save_config(); }   // power up on this band next time
 }
 
 static void dt_touch_calibrate(void) {
