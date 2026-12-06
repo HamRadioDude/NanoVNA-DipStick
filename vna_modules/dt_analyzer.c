@@ -301,6 +301,8 @@ int dt_import_old_cal(void) {
       }
     current_props._cal_sweep_points = n_new;
     if (current_props._sweep_points > SWEEP_POINTS_MAX) current_props._sweep_points = SWEEP_POINTS_MAX;
+    for (int m = 0; m < MARKERS_MAX; m++)                     // marker positions from the longer sweep
+      if (current_props._markers[m].index >= n_new) current_props._markers[m].index = n_new - 1;
     current_props._reserved = DT_CAL_IMPORTED;
     caldata_save(dst);
     done++;

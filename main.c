@@ -1528,6 +1528,8 @@ update_marker_index(freq_t fstart, freq_t fstop, uint16_t points)
       idx = r * (points-1);
 #endif
     }
+    if (idx < 0) idx = 0;                        // a stored index can come from a longer sweep
+    if (idx >= points) idx = points - 1;         // (calibrations saved with more points)
     set_marker_index(m, idx);
   }
 }
@@ -1537,6 +1539,9 @@ update_frequencies(void)
 {
   freq_t start = get_sweep_frequency(ST_START);
   freq_t stop  = get_sweep_frequency(ST_STOP);
+  // Settings restored from backup registers or flash may come from a build with more points
+  if (sweep_points > SWEEP_POINTS_MAX) sweep_points = SWEEP_POINTS_MAX;
+  if (sweep_points < SWEEP_POINTS_MIN) sweep_points = SWEEP_POINTS_MIN;
 
   set_frequencies(start, stop, sweep_points);
 

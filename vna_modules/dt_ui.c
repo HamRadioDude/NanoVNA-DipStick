@@ -529,9 +529,9 @@ void dt_ui_start(void) {
   if (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) return;
   // Once: bring over calibrations from the stock layout (factory or DipStick 0.6)
   if (!(DT_CFG_FLAGS & DT_FLAG_IMPORTED)) {
-    dt_import_old_cal();
-    DT_CFG_FLAGS |= DT_FLAG_IMPORTED;
+    DT_CFG_FLAGS |= DT_FLAG_IMPORTED;              // marked first: never retried, even if it fails
     dt_save_config();
+    dt_import_old_cal();
   }
   // Always start in DipStick, even if Classic Mode was in use at power-off
   dt_ui_enter();

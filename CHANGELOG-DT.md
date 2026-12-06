@@ -1,6 +1,10 @@
 # Dude Tested firmware changelog
 
 ## DT-0.8
+- Fixed: a freeze at power-on after moving from a 401-point build. Marker
+  positions and the point count restored from flash or the backup
+  registers could point past the end of the 201-point arrays; both are
+  now clamped. The calibration import is marked done before it runs.
 - Imports calibrations kept in the stock layout once, on the first start:
   a seller's factory calibration, or one made in DipStick 0.6. They are
   resampled to 201 points, saved to free slots and shown as IMPORTED.
