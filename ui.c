@@ -1283,6 +1283,55 @@ static UI_FUNCTION_ADV_CALLBACK(menu_measure_acb) {
   menu_set_submenu(menu_measure_list[current_props._measure]);
 }
 
+#ifdef __DT_ANALYZER__
+//------------------------------------------------------------------------------
+// Dude Tested analyzer menus
+//------------------------------------------------------------------------------
+static UI_FUNCTION_ADV_CALLBACK(menu_dt_mode_acb) {
+  (void)data;
+  bool on = current_props._measure == MEASURE_DT_ANALYZER;
+  if (b) {
+    b->p1.text = on ? "ON" : "OFF";
+    b->icon = on ? BUTTON_ICON_CHECK : BUTTON_ICON_NOCHECK;
+    return;
+  }
+  if (on) plot_set_measure_mode(MEASURE_NONE);
+  else    dt_enter();
+}
+
+static UI_FUNCTION_ADV_CALLBACK(menu_dt_band_acb) {
+  if (b) {
+    int slot = dt_band_cal_slot(data);
+    if (slot >= 0) plot_printf(b->label, sizeof(b->label), "%s\n CAL %d", dt_bands[data].name, slot);
+    else           plot_printf(b->label, sizeof(b->label), "%s\n NO CAL", dt_bands[data].name);
+    b->icon = (dt_band == (int8_t)data && current_props._measure == MEASURE_DT_ANALYZER) ? BUTTON_ICON_GROUP_CHECKED : BUTTON_ICON_GROUP;
+    return;
+  }
+  dt_select_band(data);
+  menu_move_back(true);
+}
+
+static UI_FUNCTION_CALLBACK(menu_dt_target_cb) {
+  (void)data;
+  dt_set_target_from_marker();
+  menu_move_back(true);
+}
+
+static const uint16_t dt_palette_dt[MAX_PALETTE]    = LCD_DT_PALETTE;
+static const uint16_t dt_palette_stock[MAX_PALETTE] = LCD_DEFAULT_PALETTE;
+static UI_FUNCTION_ADV_CALLBACK(menu_dt_theme_acb) {
+  (void)data;
+  bool dt_on = config._lcd_palette[LCD_MENU_COLOR] == dt_palette_dt[LCD_MENU_COLOR];
+  if (b) {
+    b->p1.text = dt_on ? "DT" : "STOCK";
+    return;
+  }
+  memcpy(config._lcd_palette, dt_on ? dt_palette_stock : dt_palette_dt, sizeof(config._lcd_palette));
+  config_save();
+  request_to_redraw(REDRAW_ALL);
+}
+#endif
+
 static UI_FUNCTION_CALLBACK(menu_measure_cb) {
   (void)data;
   menu_push_submenu(menu_measure_list[current_props._measure]);
@@ -2378,6 +2427,39 @@ const menuitem_t menu_measure_filter[] = {
 };
 #endif
 
+#ifdef __DT_ANALYZER__
+const menuitem_t menu_dt_hf[] = {
+  { MT_ADV_CALLBACK, 0, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 1, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 2, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 3, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 4, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 5, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 6, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 7, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 8, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 9, NULL, menu_dt_band_acb },
+  { MT_NEXT, 0, NULL, menu_back } // next-> menu_back
+};
+
+const menuitem_t menu_dt_vhf[] = {
+  { MT_ADV_CALLBACK, 10, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 11, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 12, NULL, menu_dt_band_acb },
+  { MT_ADV_CALLBACK, 13, NULL, menu_dt_band_acb },
+  { MT_NEXT, 0, NULL, menu_back } // next-> menu_back
+};
+
+const menuitem_t menu_dt[] = {
+  { MT_ADV_CALLBACK, 0, "ANALYZER\n " R_LINK_COLOR "%s", menu_dt_mode_acb },
+  { MT_SUBMENU,      0, "HF BANDS",           menu_dt_hf },
+  { MT_SUBMENU,      0, "VHF/UHF\nBANDS",     menu_dt_vhf },
+  { MT_CALLBACK,     0, "TARGET =\nMARKER",   menu_dt_target_cb },
+  { MT_ADV_CALLBACK, 0, "THEME\n " R_LINK_COLOR "%s", menu_dt_theme_acb },
+  { MT_NEXT, 0, NULL, menu_back } // next-> menu_back
+};
+#endif
+
 const menuitem_t menu_measure[] = {
   { MT_ADV_CALLBACK, MEASURE_NONE,        "OFF",                menu_measure_acb },
 #ifdef __USE_LC_MATCHING__
@@ -2415,6 +2497,9 @@ const menuitem_t *menu_measure_list[] = {
 #endif
 #ifdef __S11_RESONANCE_MEASURE__
   [MEASURE_S11_RESONANCE] = menu_measure_resonance,
+#endif
+#ifdef __DT_ANALYZER__
+  [MEASURE_DT_ANALYZER] = menu_dt,
 #endif
 };
 #endif
@@ -2561,6 +2646,9 @@ const menuitem_t menu_config[] = {
 };
 
 const menuitem_t menu_top[] = {
+#ifdef __DT_ANALYZER__
+  { MT_SUBMENU, 0, "DT CHECK",  menu_dt },
+#endif
   { MT_SUBMENU, 0, "DISPLAY",   menu_display },
   { MT_SUBMENU, 0, "MARKER",    menu_marker },
   { MT_SUBMENU, 0, "STIMULUS",  menu_stimulus },

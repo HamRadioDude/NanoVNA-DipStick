@@ -788,5 +788,6 @@ static void prepare_s11_resonance(uint8_t type, uint8_t update_mask) {
                   STR_MEASURE_X + 3 * STR_MEASURE_WIDTH, STR_MEASURE_Y + (MEASURE_RESONANCE_COUNT + 1) * STR_MEASURE_HEIGHT);
 }
 #endif //__S11_RESONANCE_MEASURE__
+#include "vna_modules/dt_analyzer.c"
 #pragma GCC pop_options
 #endif // __VNA_MEASURE_MODULE__

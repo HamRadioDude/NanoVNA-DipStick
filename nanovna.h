@@ -112,6 +112,11 @@
 #define __S11_CABLE_MEASURE__
 // Enable S11 resonance search option
 #define __S11_RESONANCE_MEASURE__
+// Dude Tested antenna analyzer screen + ham band presets
+// (H4 only for now; the 2.8" H needs the lite feature profile to fit)
+#if defined(NANOVNA_F303)
+#define __DT_ANALYZER__
+#endif
 #endif
 
 /*
@@ -967,8 +972,27 @@ enum {
 #ifdef __S11_RESONANCE_MEASURE__
   MEASURE_S11_RESONANCE,
 #endif
+#ifdef __DT_ANALYZER__
+  MEASURE_DT_ANALYZER,
+#endif
   MEASURE_END
 };
+#ifdef __DT_ANALYZER__
+typedef struct {
+  freq_t lo, hi;
+  const char *name;
+} dt_band_t;
+#define DT_BAND_COUNT     14
+#define DT_BAND_HF_COUNT  10
+extern const dt_band_t dt_bands[DT_BAND_COUNT];
+extern freq_t dt_target_freq;
+extern int8_t dt_band;
+void dt_enter(void);
+int  dt_select_band(int b);
+int  dt_band_cal_slot(int b);
+void dt_set_target_from_marker(void);
+#endif
+
 #endif
 
 #define STORED_TRACES  1
@@ -1238,6 +1262,37 @@ enum {
 [LCD_INTERP_CAL_COLOR ] = RGB565( 31,227,  0), \
 [LCD_DISABLE_CAL_COLOR] = RGB565(255,  0,  0), \
 [LCD_LINK_COLOR       ] = RGB565(  0,  0,192), \
+[LCD_TXT_SHADOW_COLOR ] = RGB565(  0,  0,  0), \
+}
+
+// Dude Tested theme: black background, brand yellow menus and main trace
+#define LCD_DT_PALETTE {\
+[LCD_BG_COLOR         ] = RGB565(  0,  0,  0), \
+[LCD_FG_COLOR         ] = RGB565(255,255,255), \
+[LCD_GRID_COLOR       ] = RGB565( 96, 96, 96), \
+[LCD_MENU_COLOR       ] = RGB565(255,208,  0), \
+[LCD_MENU_TEXT_COLOR  ] = RGB565(  0,  0,  0), \
+[LCD_MENU_ACTIVE_COLOR] = RGB565(200,160,  0), \
+[LCD_TRACE_1_COLOR    ] = RGB565(255,208,  0), \
+[LCD_TRACE_2_COLOR    ] = RGB565(  0,216,255), \
+[LCD_TRACE_3_COLOR    ] = RGB565(  0,230,118), \
+[LCD_TRACE_4_COLOR    ] = RGB565(255,  0,255), \
+[LCD_TRACE_5_COLOR    ] = RGB565(255,  0,  0), \
+[LCD_TRACE_6_COLOR    ] = RGB565(  0,  0,255), \
+[LCD_NORMAL_BAT_COLOR ] = RGB565(  0,230,118), \
+[LCD_LOW_BAT_COLOR    ] = RGB565(255, 59, 48), \
+[LCD_SPEC_INPUT_COLOR ] = RGB565(128,255,128), \
+[LCD_RISE_EDGE_COLOR  ] = RGB565(255,255,255), \
+[LCD_FALLEN_EDGE_COLOR] = RGB565(128,128,128), \
+[LCD_SWEEP_LINE_COLOR ] = RGB565(  0,  0,255), \
+[LCD_BW_TEXT_COLOR    ] = RGB565(196,196,196), \
+[LCD_INPUT_TEXT_COLOR ] = RGB565(  0,  0,  0), \
+[LCD_INPUT_BG_COLOR   ] = RGB565(255,255,255), \
+[LCD_MEASURE_COLOR    ] = RGB565(255,255,255), \
+[LCD_GRID_VALUE_COLOR ] = RGB565( 96, 96, 96), \
+[LCD_INTERP_CAL_COLOR ] = RGB565(  0,230,118), \
+[LCD_DISABLE_CAL_COLOR] = RGB565(255, 59, 48), \
+[LCD_LINK_COLOR       ] = RGB565(  0,  0,160), \
 [LCD_TXT_SHADOW_COLOR ] = RGB565(  0,  0,  0), \
 }
 

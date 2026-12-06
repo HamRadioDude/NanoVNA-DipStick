@@ -133,6 +133,9 @@ const char *info_about[]={
   "2019-2024 Copyright @DiSlord (based on @edy555 source)",
   "Licensed under GPL.",
   "  https://github.com/DiSlord/NanoVNA-D",
+#ifdef __DT_ANALYZER__
+  "Dude Tested edition DT-0.1 (antenna check mode)",
+#endif
   "Donate support:",
 //  "  https://paypal.me/DiSlord",
   "  WebMoney: Z313822869119",
@@ -873,7 +876,11 @@ config_t config = {
   ._dac_value   = 1922,
   ._vbat_offset = 420,
   ._bandwidth = BANDWIDTH_1000,
+#ifdef __DT_ANALYZER__
+  ._lcd_palette = LCD_DT_PALETTE,
+#else
   ._lcd_palette = LCD_DEFAULT_PALETTE,
+#endif
   ._serial_speed = SERIAL_DEFAULT_BITRATE,
   ._xtal_freq = XTALFREQ,
   ._measure_r = MEASURE_DEFAULT_R,
