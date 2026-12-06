@@ -156,6 +156,8 @@ static freq_t dt_cross(int i, int j, float level) {
   return getFrequency(i) + (int32_t)(t * df);
 }
 
+static void dt_stamp_update(void);
+
 static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
   (void)type;
   if (update_mask & MEASURE_UPD_SWEEP) {
@@ -202,7 +204,74 @@ static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
     }
   }
 done:
+  if (update_mask & MEASURE_UPD_SWEEP) dt_stamp_update();
   invalidate_rect(DT_PANEL_X, DT_PANEL_Y, DT_PANEL_X + DT_PANEL_W, DT_PANEL_Y + DT_PANEL_H);
+}
+
+//------------------------------------------------------------------------------
+// Easter egg: a perfect 1.00:1 dip earns a "DUDE APPROVED" stamp for 4 seconds.
+// Real dips only (not a dummy load, open, or a dip off the edge of the sweep).
+// Re-arms once SWR climbs back to 1.02 or higher.
+//------------------------------------------------------------------------------
+#define DT_STAMP_SWR      1.005f    // shows as 1.00
+#define DT_STAMP_REARM    1.02f
+#define DT_STAMP_MS       4000
+static systime_t dt_stamp_until = 0;
+static bool      dt_stamp_armed = true;
+
+static void dt_stamp_update(void) {
+  bool real_dip = (dt.flags & DT_VALID) && !(dt.flags & (DT_OPEN | DT_FLAT | DT_DIP_BELOW | DT_DIP_ABOVE));
+  if (real_dip && dt.swr < DT_STAMP_SWR) {
+    if (dt_stamp_armed) {
+      dt_stamp_until = chVTGetSystemTimeX() + MS2ST(DT_STAMP_MS);
+      if (dt_stamp_until == 0) dt_stamp_until = 1;
+      dt_stamp_armed = false;
+    }
+  } else if (!real_dip || dt.swr >= DT_STAMP_REARM)
+    dt_stamp_armed = true;
+}
+
+static bool dt_stamp_visible(void) {
+  return dt_stamp_until != 0 && (int32_t)(dt_stamp_until - chVTGetSystemTimeX()) > 0;
+}
+
+// Font glyph drawn at an integer scale (for the stamp lettering)
+static int dt_draw_char_scaled(int x, int y, uint8_t ch, int s) {
+  const uint8_t *b = FONT_GET_DATA(ch);
+  int w = FONT_GET_WIDTH(ch);
+  for (int r = 0; r < FONT_GET_HEIGHT; r++)
+    for (int c = 0; c < w; c++)
+      if (b[r] & (0x80 >> c)) dt_fill(x + c * s, y + r * s, s, s);
+  return (w + 1) * s;
+}
+
+static int dt_text_scaled_width(const char *t, int s) {
+  int w = 0;
+  for (; *t; t++) w += (FONT_GET_WIDTH(*t) + 1) * s;
+  return w - s;
+}
+
+static void dt_draw_text_scaled(int x, int y, const char *t, int s) {
+  for (; *t; t++) x += dt_draw_char_scaled(x, y, *t, s);
+}
+
+static void dt_draw_stamp(int px, int py) {
+  // One line over the detail rows, so the big 1.00 stays visible above it
+  const char *t = "DUDE APPROVED";
+  const int sc = 2, pad = 8;
+  int tw = dt_text_scaled_width(t, sc);
+  int bw = tw + 2 * pad + 8, bh = FONT_GET_HEIGHT * sc + 2 * pad + 6;
+  if (bw > DT_PANEL_W - 4) bw = DT_PANEL_W - 4;
+  int bx = px + (DT_PANEL_W - bw) / 2;
+  int by = py + DT_PAD + DT_LINE + 4 + DT_DIG_H + 6 + DT_LINE / 2 - 2;   // stops just above the TARGET row
+  lcd_set_foreground(LCD_BG_COLOR);
+  dt_fill(bx, by, bw, bh);
+  lcd_set_foreground(LCD_MENU_COLOR);
+  dt_fill(bx, by, bw, 3); dt_fill(bx, by + bh - 3, bw, 3);              // outer frame
+  dt_fill(bx, by, 3, bh); dt_fill(bx + bw - 3, by, 3, bh);
+  dt_fill(bx + 6, by + 6, bw - 12, 1); dt_fill(bx + 6, by + bh - 7, bw - 12, 1);  // inner rule
+  dt_fill(bx + 6, by + 6, 1, bh - 12); dt_fill(bx + bw - 7, by + 6, 1, bh - 12);
+  dt_draw_text_scaled(bx + (bw - tw) / 2, by + (bh - FONT_GET_HEIGHT * sc) / 2, t, sc);
 }
 
 static freq_t dt_get_target(void) {
@@ -305,6 +374,7 @@ static void draw_dt_analyzer(int xp, int yp) {
   y += DT_LINE;
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
   cell_printf(x, y, "TARGET %q" S_Hz, ft);
+  if (dt_stamp_visible()) dt_draw_stamp(px, py);
 }
 
 //------------------------------------------------------------------------------
