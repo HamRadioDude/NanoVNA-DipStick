@@ -995,6 +995,22 @@ void dt_enter(void);
 int  dt_select_band(int b);
 int  dt_band_cal_slot(int b);
 void dt_set_target_from_marker(void);
+typedef struct {
+  uint8_t flags;
+  uint8_t stamp;
+  float swr, r, x;
+  freq_t f_dip, bw_lo, bw_hi;
+} dt_result_t;
+void  dt_analyze(dt_result_t *out);
+float dt_swr_point(int i);
+float dt_swr_at_freq(freq_t f);
+// Full-screen DT interface (portrait)
+#define __DT_UI__
+bool dt_ui_active(void);
+bool dt_ui_draw(uint16_t redraw);   // called from draw_all(), true if it drew the screen
+void dt_ui_start(void);             // called once at boot
+void dt_ui_enter(void);             // switch from the classic screens to the DT screens
+void *plot_scratch_memory(uint32_t *size);
 #endif
 
 #endif

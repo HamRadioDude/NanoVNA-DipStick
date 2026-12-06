@@ -1311,6 +1311,11 @@ static UI_FUNCTION_ADV_CALLBACK(menu_dt_band_acb) {
   menu_move_back(true);
 }
 
+static UI_FUNCTION_CALLBACK(menu_dt_screens_cb) {
+  (void)data;
+  dt_ui_enter();
+}
+
 static UI_FUNCTION_CALLBACK(menu_dt_target_cb) {
   (void)data;
   dt_set_target_from_marker();
@@ -2467,6 +2472,7 @@ const menuitem_t menu_dt_svc[] = {
 };
 
 const menuitem_t menu_dt[] = {
+  { MT_CALLBACK,     0, "DT SCREENS\n(PORTRAIT)", menu_dt_screens_cb },
   { MT_ADV_CALLBACK, 0, "ANALYZER\n " R_LINK_COLOR "%s", menu_dt_mode_acb },
   { MT_SUBMENU,      0, "HF BANDS",           menu_dt_hf },
   { MT_SUBMENU,      0, "VHF/UHF\nBANDS",     menu_dt_vhf },
@@ -3834,8 +3840,19 @@ static void ui_process_touch(void) {
   }
 }
 
+#ifdef __DT_UI__
+static void dt_ui_input(void);
+#endif
 void ui_process(void) {
 //if (ui_mode >= UI_END) return; // for safe
+#ifdef __DT_UI__
+  if (dt_ui_active()) {
+    dt_ui_input();
+    touch_start_watchdog();
+    operation_requested = OP_NONE;
+    return;
+  }
+#endif
   if (operation_requested&OP_LEVER)
     ui_process_lever();
   if (operation_requested&OP_TOUCH)
@@ -3918,3 +3935,7 @@ void ui_init() {
   lcd_setBrightness(config._brightness);
 #endif
 }
+
+#ifdef __DT_UI__
+#include "vna_modules/dt_ui.c"
+#endif

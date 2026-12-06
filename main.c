@@ -134,7 +134,7 @@ const char *info_about[]={
   "Licensed under GPL.",
   "  https://github.com/DiSlord/NanoVNA-D",
 #ifdef __DT_ANALYZER__
-  "Dude Tested edition DT-0.3 (antenna check mode)",
+  "Dude Tested edition DT-0.4 (portrait screens)",
 #endif
   "Donate support:",
 //  "  https://paypal.me/DiSlord",
@@ -240,6 +240,9 @@ static THD_FUNCTION(Thread1, arg)
   ui_init();
   //Initialize graph plotting
   plot_init();
+#ifdef __DT_UI__
+  dt_ui_start();
+#endif
   while (1) {
     bool completed = false;
     uint16_t mask = get_sweep_mask();

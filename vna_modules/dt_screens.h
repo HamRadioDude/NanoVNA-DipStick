@@ -1,0 +1,98 @@
+/*
+ * Dude Tested UI screens. Builds each screen's display list from a plain data
+ * model (dt_model_t), so the same code draws on the NanoVNA-H4 and on a PC.
+ * GPL v3 or later, same as NanoVNA-D.
+ */
+#pragma once
+#include "dt_gfx.h"
+
+typedef struct {
+  const char *name;
+  dt_color_t bg, panel, text, strong, muted, para, border, rule, accent, accent_text,
+             on_accent, good, warn, trace_color, band_fill, two_line;
+} dt_theme_t;
+
+#define DT_THEME_COUNT 5
+extern const dt_theme_t dt_themes[DT_THEME_COUNT];
+
+enum {
+  DT_SCR_MENU = 0,     // main menu
+  DT_SCR_CHECK,        // antenna check
+  DT_SCR_LIST,         // generic list (band groups, bands, calibration setup, settings)
+  DT_SCR_CAL_STEP,     // calibration: attach OPEN / SHORT / LOAD
+  DT_SCR_CAL_DONE,     // calibration saved
+  DT_SCR_ABOUT,        // version and credits
+};
+
+// Analyzer result flags (same meaning as in dt_analyzer.c)
+#define DTM_DIP_BELOW  0x01
+#define DTM_DIP_ABOVE  0x02
+#define DTM_BW_VALID   0x04
+#define DTM_BW_EDGE_LO 0x08
+#define DTM_BW_EDGE_HI 0x10
+#define DTM_FLAT       0x20
+#define DTM_OPEN       0x40
+#define DTM_VALID      0x80
+
+#define DT_LIST_MAX   12
+#define DT_CURVE_MAX  64
+
+typedef struct {
+  const char *label;
+  const char *value;     // right-hand text, may be NULL
+  uint8_t value_good;    // draw value in the "good" color
+  uint8_t value_warn;    // draw value in the "warn" color
+} dt_item_t;
+
+typedef struct {
+  uint8_t screen, theme;
+  // status bar
+  const char *title;           // e.g. "ANTENNA CHECK"
+  const char *band;            // e.g. "20m" or NULL
+  int8_t cal;                  // 1 ok, 0 none, -1 not shown
+  int8_t battery;              // percent, -1 unknown
+  // keys along the bottom (up to 4, last one is the main action); NULL = unused
+  const char *keys[4];
+  uint8_t key_wide_last;       // 1: last key takes double width (3 keys)
+  // antenna check
+  uint8_t flags;
+  float swr, r, x, swr_edge_lo, swr_edge_hi;
+  uint32_t f_dip, bw, target, f0, f1, band_lo, band_hi;
+  float curve[DT_CURVE_MAX];   // SWR across the sweep
+  uint8_t curve_n;
+  uint8_t stamp;               // DUDE APPROVED easter egg visible
+  // list screens (menu, bands, setup, settings)
+  dt_item_t items[DT_LIST_MAX];
+  uint8_t n_items, sel, numbered;
+  const char *note;            // description under the list
+  // calibration
+  uint8_t cal_step;            // 0 open, 1 short, 2 load
+  uint8_t cal_done_mask;       // bit per finished step
+  uint8_t cal_warn;            // 0 none, else what the part reads like: 1 open, 2 short, 3 load
+  uint8_t cal_busy;            // measuring now
+  const char *cal_name;        // e.g. "HF ALL"
+  uint32_t cal_lo, cal_hi;
+  uint16_t cal_points;
+  const char *cal_bands;       // e.g. "160m - 10m"
+  const char *cal_band_list[12];
+  uint8_t cal_band_n;
+  // about
+  const char *version;
+} dt_model_t;
+
+// Build the display list for the model's screen (call dt_gfx_render after)
+void dt_screen_build(const dt_model_t *m);
+
+// Layout constants shared with touch handling
+#define DT_STATUS_H   22
+#define DT_KEYS_Y     444
+#define DT_KEYS_H     (DT_H - DT_KEYS_Y)
+#define DT_MENU_ROW_H 36
+#define DT_LIST_ROW_H 38
+// Which soft key a touch at x falls on (0..3), given the model's key layout
+int dt_key_at(const dt_model_t *m, int x);
+
+// Number formatting without printf (keeps float printf code out of flash)
+char *dt_fmt_uint(char *p, uint32_t v);
+char *dt_fmt_fixed(char *p, float v, int decimals);
+char *dt_fmt_freq(char *p, uint32_t hz);     // "14.050 MHz", "595 kHz"

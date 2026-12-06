@@ -1,0 +1,534 @@
+/*
+ * Dude Tested UI screens, see dt_screens.h
+ * Portrait 320 x 480. GPL v3 or later, same as NanoVNA-D.
+ */
+#include <string.h>
+#include "dt_screens.h"
+
+#define OHM    "\x7f"
+#define MDOT   "\x80"
+#define MINUS  "\x81"
+#define NDASH  "\x83"
+
+//------------------------------------------------------------------------------
+// Themes (one font, one accent; green/orange only for good/act)
+//------------------------------------------------------------------------------
+const dt_theme_t dt_themes[DT_THEME_COUNT] = {
+  { "DT",
+    DT_RGB(0,0,0),       DT_RGB(26,26,26),   DT_RGB(232,232,232), DT_RGB(255,255,255), DT_RGB(140,140,140),
+    DT_RGB(207,207,207), DT_RGB(90,90,90),   DT_RGB(38,38,38),    DT_RGB(255,208,0),   DT_RGB(255,208,0),
+    DT_RGB(0,0,0),       DT_RGB(46,224,127), DT_RGB(255,158,27),  DT_RGB(255,208,0),   DT_RGB(23,21,10),
+    DT_RGB(47,122,85) },
+  { "NIGHT",
+    DT_RGB(0,0,0),       DT_RGB(22,4,4),     DT_RGB(200,70,58),   DT_RGB(255,90,74),   DT_RGB(122,42,34),
+    DT_RGB(166,58,48),   DT_RGB(74,20,16),   DT_RGB(34,8,6),      DT_RGB(200,40,28),   DT_RGB(255,106,85),
+    DT_RGB(0,0,0),       DT_RGB(255,138,112),DT_RGB(255,106,85),  DT_RGB(255,90,74),   DT_RGB(20,3,2),
+    DT_RGB(90,26,20) },
+  { "DAY",
+    DT_RGB(255,255,255), DT_RGB(241,238,228),DT_RGB(26,26,26),    DT_RGB(0,0,0),       DT_RGB(94,94,94),
+    DT_RGB(42,42,42),    DT_RGB(138,138,138),DT_RGB(214,210,198), DT_RGB(20,70,184),   DT_RGB(20,70,184),
+    DT_RGB(255,255,255), DT_RGB(11,122,59),  DT_RGB(184,80,0),    DT_RGB(20,70,184),   DT_RGB(227,234,248),
+    DT_RGB(74,154,108) },
+  { "PHOSPHOR",
+    DT_RGB(2,10,4),      DT_RGB(10,31,15),   DT_RGB(108,240,140), DT_RGB(184,255,200), DT_RGB(47,122,69),
+    DT_RGB(88,200,116),  DT_RGB(31,90,48),   DT_RGB(14,42,22),    DT_RGB(51,255,102),  DT_RGB(51,255,102),
+    DT_RGB(2,16,6),      DT_RGB(184,255,200),DT_RGB(51,255,102),  DT_RGB(51,255,102),  DT_RGB(6,24,11),
+    DT_RGB(31,90,48) },
+  { "CB SAFE",
+    DT_RGB(0,0,0),       DT_RGB(20,26,36),   DT_RGB(232,232,232), DT_RGB(255,255,255), DT_RGB(140,148,158),
+    DT_RGB(207,211,216), DT_RGB(86,96,108),  DT_RGB(35,42,51),    DT_RGB(255,158,27),  DT_RGB(255,179,71),
+    DT_RGB(0,0,0),       DT_RGB(77,163,255), DT_RGB(255,158,27),  DT_RGB(255,158,27),  DT_RGB(26,20,10),
+    DT_RGB(44,92,140) },
+};
+
+//------------------------------------------------------------------------------
+// Number formatting (no printf)
+//------------------------------------------------------------------------------
+char *dt_fmt_uint(char *p, uint32_t v) {
+  char tmp[12];
+  int n = 0;
+  do { tmp[n++] = '0' + v % 10; v /= 10; } while (v);
+  while (n) *p++ = tmp[--n];
+  *p = 0;
+  return p;
+}
+
+char *dt_fmt_fixed(char *p, float v, int decimals) {
+  if (v < 0) { *p++ = '-'; v = -v; }
+  uint32_t scale = 1;
+  for (int i = 0; i < decimals; i++) scale *= 10;
+  uint32_t n = (uint32_t)(v * scale + 0.5f);
+  p = dt_fmt_uint(p, n / scale);
+  if (decimals) {
+    *p++ = '.';
+    uint32_t f = n % scale;
+    for (uint32_t d = scale / 10; d; d /= 10) { *p++ = '0' + (f / d) % 10; }
+    *p = 0;
+  }
+  return p;
+}
+
+static char *cat(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
+
+char *dt_fmt_freq(char *p, uint32_t hz) {
+  if (hz >= 1000000) { p = dt_fmt_fixed(p, hz / 1e6f, hz >= 100000000 ? 2 : 3); return cat(p, " MHz"); }
+  if (hz >= 1000)    { p = dt_fmt_fixed(p, hz / 1e3f, hz >= 100000 ? 0 : 1);    return cat(p, " kHz"); }
+  p = dt_fmt_uint(p, hz);
+  return cat(p, " Hz");
+}
+
+//------------------------------------------------------------------------------
+// Shared pieces
+//------------------------------------------------------------------------------
+static const dt_theme_t *T;
+
+static void status_bar(const dt_model_t *m) {
+  char buf[8];
+  int x = 0, h = DT_STATUS_H;
+  dt_rect(0, 0, 26, h - 1, T->accent);
+  dt_text(13, 4, &dt_font_bodyb, T->on_accent, DT_CENTER, "DT");
+  x = 26;
+  int w = dt_text_width(&dt_font_small, m->title) + 14;
+  dt_text(x + 7, 5, &dt_font_small, T->accent_text, DT_LEFT, m->title);
+  dt_vline(x + w, 0, h, 1, T->border);
+  // right side cells, laid out from the right edge
+  int r = DT_W;
+  if (m->battery >= 0) {
+    char *e = dt_fmt_uint(buf, m->battery); e[0] = '%'; e[1] = 0;
+    w = dt_text_width(&dt_font_small, buf) + 12;
+    r -= w;
+    dt_text(r + 6, 5, &dt_font_small, T->text, DT_LEFT, dt_strdup(buf));
+    dt_vline(r, 0, h, 1, T->border);
+  }
+  if (m->cal >= 0) {
+    const char *s = m->cal ? "CAL OK" : "NO CAL";
+    w = dt_text_width(&dt_font_small, s) + 12;
+    r -= w;
+    dt_text(r + 6, 5, &dt_font_small, m->cal ? T->text : T->warn, DT_LEFT, s);
+    dt_vline(r, 0, h, 1, T->border);
+  }
+  if (m->band) {
+    w = dt_text_width(&dt_font_small, m->band) + 12;
+    r -= w;
+    dt_text(r + 6, 5, &dt_font_small, T->text, DT_LEFT, m->band);
+    dt_vline(r, 0, h, 1, T->border);
+  }
+  dt_hline(0, h - 1, DT_W, 1, T->border);
+}
+
+static int key_count(const dt_model_t *m) {
+  int n = 0;
+  while (n < 4 && m->keys[n]) n++;
+  return n;
+}
+
+static void key_geometry(const dt_model_t *m, int k, int *x, int *w) {
+  int n = key_count(m);
+  int units = n + (m->key_wide_last ? 1 : 0);
+  int u = DT_W / (units ? units : 1);
+  *x = k * u;
+  *w = (k == n - 1) ? DT_W - k * u : u;
+}
+
+int dt_key_at(const dt_model_t *m, int x) {
+  int n = key_count(m);
+  for (int k = 0; k < n; k++) {
+    int kx, kw;
+    key_geometry(m, k, &kx, &kw);
+    if (x >= kx && x < kx + kw) return k;
+  }
+  return -1;
+}
+
+static void soft_keys(const dt_model_t *m) {
+  int n = key_count(m);
+  if (!n) return;
+  dt_hline(0, DT_KEYS_Y, DT_W, 1, T->accent);
+  for (int k = 0; k < n; k++) {
+    int x, w;
+    key_geometry(m, k, &x, &w);
+    bool main = (k == n - 1);
+    if (main) dt_rect(x, DT_KEYS_Y + 1, w, DT_KEYS_H - 1, T->accent);
+    else if (k) dt_vline(x, DT_KEYS_Y + 1, DT_KEYS_H - 1, 1, T->rule);
+    dt_text(x + w / 2, DT_KEYS_Y + 11, &dt_font_bodyb, main ? T->on_accent : T->accent_text, DT_CENTER, m->keys[k]);
+  }
+}
+
+// Row with a label on the left and a value on the right
+static void row(int y, int h, const char *label, const char *value, dt_color_t vc) {
+  dt_text(18, y + (h - dt_font_body.height) / 2, &dt_font_body, T->muted, DT_LEFT, label);
+  if (value) dt_text(DT_W - 14, y + (h - dt_font_body.height) / 2, &dt_font_body, vc, DT_RIGHT, value);
+  dt_hline(0, y + h - 1, DT_W, 1, T->rule);
+}
+
+// Highlighted row background with the accent bar on the left
+static void highlight(int y, int h, dt_color_t bar) {
+  dt_rect(0, y, DT_W, h - 1, T->panel);
+  dt_rect(0, y, 6, h - 1, bar);
+}
+
+// Word-wrapped text, returns the height used
+static int wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, const char *s, int line_h) {
+  char line[64];
+  int lines = 0;
+  while (*s) {
+    int len = 0, fit = 0;
+    while (s[len] && len < 63) {
+      if (s[len] == ' ') {
+        memcpy(line, s, len); line[len] = 0;
+        if (dt_text_width(f, line) > w) break;
+        fit = len;
+      }
+      len++;
+    }
+    if (!s[len]) {                                   // rest of the string
+      memcpy(line, s, len); line[len] = 0;
+      if (dt_text_width(f, line) <= w || !fit) fit = len;
+    }
+    if (!fit) fit = len;
+    memcpy(line, s, fit); line[fit] = 0;
+    dt_text(x, y + lines * line_h, f, c, DT_LEFT, dt_strdup(line));
+    lines++;
+    s += fit;
+    while (*s == ' ') s++;
+  }
+  return lines * line_h;
+}
+
+static void tri_down(int cx, int cy, int s, dt_color_t c) {
+  int16_t p[6] = {cx - s, cy - s / 2, cx + s, cy - s / 2, cx, cy + s - s / 4};
+  dt_poly(p, 3, c);
+}
+static void tri_up(int cx, int cy, int s, dt_color_t c) {
+  int16_t p[6] = {cx - s, cy + s / 2, cx + s, cy + s / 2, cx, cy - s + s / 4};
+  dt_poly(p, 3, c);
+}
+static void tri_right(int cx, int cy, int s, dt_color_t c) {
+  int16_t p[6] = {cx - s / 2, cy - s, cx - s / 2, cy + s, cx + s - s / 4, cy};
+  dt_poly(p, 3, c);
+}
+static void check_mark(int x, int y, int s, int t, dt_color_t c) {
+  int16_t p[6] = {x, y + s / 2, x + s / 3, y + s - s / 6, x + s, y};
+  dt_polyline(p, 3, t, c);
+}
+
+//------------------------------------------------------------------------------
+// Main menu and other lists
+//------------------------------------------------------------------------------
+static void build_list(const dt_model_t *m, int row_h) {
+  int y = DT_STATUS_H;
+  char num[4];
+  for (int i = 0; i < m->n_items; i++, y += row_h) {
+    const dt_item_t *it = &m->items[i];
+    bool sel = (i == m->sel);
+    if (sel) highlight(y, row_h, T->accent);
+    else dt_hline(0, y + row_h - 1, DT_W, 1, T->rule);
+    int x = 18;
+    if (m->numbered) {
+      char *e = dt_fmt_uint(num, i + 1);
+      if (i + 1 < 10) { num[1] = num[0]; num[0] = '0'; num[2] = 0; (void)e; }
+      dt_text(x, y + (row_h - dt_font_small.height) / 2, &dt_font_small, T->muted, DT_LEFT, dt_strdup(num));
+      x += 22;
+    }
+    dt_text(x, y + (row_h - dt_font_big.height) / 2, &dt_font_big, sel ? T->accent_text : T->text, DT_LEFT, it->label);
+    int r = DT_W - 14;
+    if (sel) { tri_right(r - 4, y + row_h / 2, 6, T->accent_text); r -= 16; }
+    if (it->value) {
+      dt_color_t vc = it->value_good ? T->good : it->value_warn ? T->warn : (sel ? T->accent_text : T->muted);
+      dt_text(r, y + (row_h - dt_font_small.height) / 2, &dt_font_small, vc, DT_RIGHT, it->value);
+    }
+  }
+  if (m->note) {
+    int ny = y + 10;
+    dt_hline(14, ny, DT_W - 28, 1, T->rule);
+    wrap(18, ny + 8, DT_W - 36, &dt_font_body, T->para, m->note, 18);
+  }
+}
+
+//------------------------------------------------------------------------------
+// Antenna check
+//------------------------------------------------------------------------------
+#define G_X 12
+#define G_Y 322
+#define G_W 296
+#define G_H 100
+
+static int graph_x(const dt_model_t *m, uint32_t f) {
+  if (m->f1 <= m->f0) return G_X;
+  if (f < m->f0) f = m->f0;
+  if (f > m->f1) f = m->f1;
+  return G_X + (int)((float)(f - m->f0) * G_W / (float)(m->f1 - m->f0));
+}
+
+static int graph_y(float swr) {
+  if (!(swr < 4.0f)) swr = 4.0f;                    // scale 1..4
+  if (swr < 1.0f) swr = 1.0f;
+  return G_Y + G_H - (int)((swr - 1.0f) * G_H / 3.0f);
+}
+
+static void build_check(const dt_model_t *m) {
+  char b1[24], b2[24];
+  // Hero row: big SWR
+  int y = DT_STATUS_H, h = 100;
+  highlight(y, h, T->accent);
+  dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "SWR");
+  if (!(m->flags & DTM_VALID)) {
+    dt_text(18, y + 40, &dt_font_big, T->muted, DT_LEFT, "Sweeping...");
+  } else if (m->flags & DTM_OPEN) {
+    dt_text(18, y + 26, &dt_font_title, T->warn, DT_LEFT, "No load");
+    dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT, "Check coax and connector");
+  } else {
+    if (m->swr < 9.995f) dt_fmt_fixed(b1, m->swr, 2); else strcpy(b1, "HI");
+    dt_text(14, y + 4, &dt_font_huge, T->strong, DT_LEFT, dt_strdup(b1));
+    const char *tag; dt_color_t tc;
+    if (m->flags & DTM_FLAT)   { tag = "FLAT"; tc = T->warn; }
+    else if (m->swr <= 1.5f)   { tag = "GOOD"; tc = T->good; }
+    else if (m->swr <= 2.0f)   { tag = "OK";   tc = T->text; }
+    else                       { tag = "HIGH"; tc = T->warn; }
+    dt_text(DT_W - 14, y + 26, &dt_font_big, tc, DT_RIGHT, tag);
+    dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT,
+            m->swr <= 1.5f ? "under 1.5 : 1" : m->swr <= 2.0f ? "under 2 : 1" : "over 2 : 1");
+  }
+  y += h;
+  // Detail rows
+  int rh = 29;
+  bool ok = (m->flags & DTM_VALID) && !(m->flags & DTM_OPEN);
+  dt_fmt_freq(b1, m->f_dip);
+  row(y, rh, "DIP FREQUENCY", ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  if (ok) {
+    char *p = dt_fmt_fixed(b1, m->r, 1);
+    p = cat(p, m->x < 0 ? " " MINUS " j" : " + j");
+    p = dt_fmt_fixed(p, m->x < 0 ? -m->x : m->x, 1);
+    cat(p, " " OHM);
+  }
+  row(y, rh, "IMPEDANCE", ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  if (m->flags & DTM_BW_VALID) {
+    char *p = b1;
+    if (m->flags & (DTM_BW_EDGE_LO | DTM_BW_EDGE_HI)) *p++ = '>';
+    dt_fmt_freq(p, m->bw);
+  } else strcpy(b1, "none");
+  row(y, rh, "2:1 WIDTH", ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  if (ok && m->band_hi > m->band_lo) {
+    char *p = dt_fmt_fixed(b1, m->swr_edge_lo, 2);
+    p = cat(p, "  " MDOT "  ");
+    dt_fmt_fixed(p, m->swr_edge_hi, 2);
+    row(y, rh, "BAND EDGES", dt_strdup(b1), T->text);
+  } else row(y, rh, "BAND EDGES", "-", T->text);
+  y += rh;
+  dt_fmt_freq(b2, m->target);
+  row(y, rh, "TARGET", dt_strdup(b2), T->accent_text); y += rh;
+  // Action row: trim hint
+  int ah = 41;
+  if (ok && !(m->flags & DTM_FLAT)) {
+    float ratio = (float)m->f_dip / (float)m->target;
+    float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
+    const char *what; int dir = 0;
+    if (m->flags & DTM_DIP_BELOW)      { what = "SHORTEN"; dir = -1; b1[0] = 0; }
+    else if (m->flags & DTM_DIP_ABOVE) { what = "LENGTHEN"; dir = 1; b1[0] = 0; }
+    else if (pct < 0.3f)               { what = "ON TARGET"; }
+    else { what = ratio < 1.0f ? "SHORTEN " : "LENGTHEN "; dir = ratio < 1.0f ? -1 : 1;
+           char *p = dt_fmt_fixed(b1, pct, 1); cat(p, "%"); }
+    char line[24]; strcpy(line, what); strcat(line, b1);
+    int tx = 18;
+    if (dir < 0) { tri_down(26, y + ah / 2, 8, T->accent_text); tx = 40; }
+    if (dir > 0) { tri_up(26, y + ah / 2, 8, T->accent_text); tx = 40; }
+    if (!dir)    { check_mark(16, y + ah / 2 - 7, 14, 3, T->good); tx = 40; }
+    dt_text(tx, y + (ah - dt_font_big.height) / 2, &dt_font_big, dir ? T->accent_text : T->good, DT_LEFT, dt_strdup(line));
+    if (m->flags & (DTM_DIP_BELOW | DTM_DIP_ABOVE)) {
+      dt_text(DT_W - 14, y + 7, &dt_font_small, T->muted, DT_RIGHT, "dip is outside");
+      dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, "the sweep");
+    } else if (dir) {
+      uint32_t diff = m->f_dip > m->target ? m->f_dip - m->target : m->target - m->f_dip;
+      char *p = cat(b2, "dip is "); dt_fmt_freq(p, diff);
+      dt_text(DT_W - 14, y + 7, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b2));
+      dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, dir < 0 ? "below target" : "above target");
+    }
+  } else if (ok) {
+    dt_text(18, y + (ah - dt_font_body.height) / 2, &dt_font_body, T->para, DT_LEFT, "No dip: dummy load or lossy feedline?");
+  }
+  dt_hline(0, y + ah - 1, DT_W, 2, T->border);
+  // Graph
+  if (m->band_hi > m->band_lo) {
+    int bx0 = graph_x(m, m->band_lo), bx1 = graph_x(m, m->band_hi);
+    dt_rect(bx0, G_Y, bx1 - bx0, G_H, T->band_fill);
+  }
+  dt_hdash(G_X, graph_y(2.0f), G_W, 1, 4, 3, T->two_line);
+  dt_frame(G_X, G_Y, G_W, G_H, 1, T->border);
+  if (m->band_hi > m->band_lo) {
+    dt_vline(graph_x(m, m->band_lo), G_Y, G_H, 1, T->accent);
+    dt_vline(graph_x(m, m->band_hi), G_Y, G_H, 1, T->accent);
+    if (m->band) dt_text(graph_x(m, m->band_lo) + 4, G_Y + 3, &dt_font_small, T->accent_text, DT_LEFT, m->band);
+  }
+  dt_vdash(graph_x(m, m->target), G_Y, G_H, 1, 2, 3, T->accent);
+  dt_text(G_X + 4, graph_y(2.0f) - 13, &dt_font_small, T->two_line, DT_LEFT, "2:1");
+  if (m->curve_n >= 2) {
+    int16_t pts[2 * DT_CURVE_MAX];
+    for (int i = 0; i < m->curve_n; i++) {
+      pts[2 * i] = G_X + i * (G_W - 1) / (m->curve_n - 1);
+      pts[2 * i + 1] = graph_y(m->curve[i]);
+    }
+    dt_polyline(pts, m->curve_n, 2, T->trace_color);
+  }
+  if (ok) dt_vline(graph_x(m, m->f_dip) - 1, G_Y, G_H, 2, T->strong);
+  dt_fmt_fixed(b1, m->f0 / 1e6f, 3);
+  dt_fmt_fixed(b2, m->f1 / 1e6f, 3);
+  dt_text(G_X, G_Y + G_H + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b1));
+  dt_text(DT_W / 2, G_Y + G_H + 4, &dt_font_small, T->muted, DT_CENTER, "MHz");
+  dt_text(G_X + G_W, G_Y + G_H + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b2));
+  // Easter egg
+  if (m->stamp && ok) {
+    int sw = DT_W - 16, sh = 58, sx = 8, sy = DT_STATUS_H + 100;   // covers the DIP and IMPEDANCE rows
+    dt_rect(sx, sy, sw, sh, T->bg);
+    dt_frame(sx, sy, sw, sh, 3, T->accent);
+    dt_frame(sx + 6, sy + 6, sw - 12, sh - 12, 1, T->accent);
+    dt_text(DT_W / 2, sy + (sh - dt_font_big.height) / 2, &dt_font_big, T->accent_text, DT_CENTER, "DUDE APPROVED");
+  }
+}
+
+//------------------------------------------------------------------------------
+// Calibration wizard
+//------------------------------------------------------------------------------
+static const char *const cal_part[3] = {"OPEN", "SHORT", "LOAD"};
+
+static void port_arrow(void) {
+  // H4 held with the ports on top: PORT 1 (S11) top right, PORT 2 top left
+  static const int16_t arrow[] = {281, 2, 305, 32, 291, 32, 291, 84, 271, 84, 271, 32, 257, 32};
+  dt_poly(arrow, 7, T->accent);
+  dt_text(250, 34, &dt_font_big, T->accent_text, DT_RIGHT, "PORT 1");
+  dt_text(250, 60, &dt_font_small, T->muted, DT_RIGHT, "S11 " MDOT " top right");
+  dt_rect(53, 0, 16, 9, T->border);
+  dt_rect(57, 9, 8, 5, T->border);
+  dt_text(61, 20, &dt_font_small, T->muted, DT_CENTER, "PORT 2");
+  dt_text(61, 34, &dt_font_small, T->muted, DT_CENTER, "not used");
+}
+
+static void cal_header(const dt_model_t *m, int y, const char *right) {
+  char b[48], *p;
+  dt_hline(0, y, DT_W, 1, T->border);
+  p = cat(b, "CALIBRATE " MDOT " ");
+  p = cat(p, m->cal_name ? m->cal_name : "");
+  dt_text(14, y + 6, &dt_font_small, T->accent_text, DT_LEFT, dt_strdup(b));
+  dt_text(DT_W - 14, y + 6, &dt_font_small, T->muted, DT_RIGHT, right);
+  dt_hline(0, y + 23, DT_W, 1, T->border);
+}
+
+static void build_cal_step(const dt_model_t *m) {
+  char b[64], step[16];
+  port_arrow();
+  char *p = cat(step, "STEP "); p = dt_fmt_uint(p, m->cal_step + 1); cat(p, " OF 3");
+  cal_header(m, 92, dt_strdup(step));
+  p = cat(b, "Attach the "); cat(p, cal_part[m->cal_step]);
+  dt_text(18, 126, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b));
+  if (m->cal_step == 0)
+    wrap(18, 168, DT_W - 36, &dt_font_body, T->para,
+         "Screw the OPEN onto PORT 1, the connector the arrow points at. Finger-tight is enough.", 18);
+  else {
+    p = cat(b, "Swap in the "); p = cat(p, cal_part[m->cal_step]); cat(p, " on PORT 1, then press MEASURE.");
+    wrap(18, 168, DT_W - 36, &dt_font_body, T->para, dt_strdup(b), 18);
+  }
+  int y = 224, rh = 38;
+  for (int i = 0; i < 3; i++, y += rh) {
+    char n[2] = {(char)('1' + i), 0};
+    bool cur = (i == m->cal_step), done = (m->cal_done_mask >> i) & 1;
+    if (cur) highlight(y, rh, m->cal_warn ? T->warn : T->accent);
+    else dt_hline(0, y + rh - 1, DT_W, 1, T->rule);
+    dt_text(18, y + (rh - dt_font_body.height) / 2, &dt_font_body, T->muted, DT_LEFT, dt_strdup(n));
+    dt_text(40, y + (rh - dt_font_big.height) / 2, &dt_font_big, cur ? T->accent_text : done ? T->muted : T->text, DT_LEFT, cal_part[i]);
+    if (cur && m->cal_busy)
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->accent_text, DT_RIGHT, "measuring...");
+    else if (cur && m->cal_warn)
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->warn, DT_RIGHT, "check part");
+    else if (cur) {
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->accent_text, DT_RIGHT, "now");
+      tri_right(DT_W - 48, y + rh / 2, 5, T->accent_text);
+    } else if (done) {
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->good, DT_RIGHT, "done");
+      check_mark(DT_W - 60, y + rh / 2 - 5, 10, 2, T->good);
+    } else if (i == 2)
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->muted, DT_RIGHT, "50 " OHM);
+  }
+  y += 18;
+  if (m->cal_warn) {
+    int bh = 86;
+    dt_frame(14, y, DT_W - 28, bh, 2, T->warn);
+    int16_t t[6] = {36, (int16_t)(y + 14), 48, (int16_t)(y + 36), 24, (int16_t)(y + 36)};
+    dt_poly(t, 3, T->warn);
+    dt_rect(35, y + 21, 2, 8, T->bg);
+    dt_rect(35, y + 31, 2, 2, T->bg);
+    p = cat(b, "That reads like ");
+    p = cat(p, m->cal_warn == 1 ? "an OPEN" : m->cal_warn == 2 ? "a SHORT" : "a LOAD");
+    dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, dt_strdup(b));
+    p = cat(b, "Step "); p = dt_fmt_uint(p, m->cal_step + 1); p = cat(p, " needs the ");
+    p = cat(p, cal_part[m->cal_step]); cat(p, ". Check the part on PORT 1 and measure again.");
+    wrap(60, y + 40, DT_W - 88, &dt_font_body, T->para, dt_strdup(b), 17);
+  } else {
+    dt_frame(18, y + 2, 20, 20, 2, T->muted);
+    dt_rect(27, y + 6, 2, 2, T->muted);
+    dt_rect(27, y + 10, 2, 8, T->muted);
+    wrap(50, y, DT_W - 68, &dt_font_body, T->muted,
+         "The parts are usually stamped O, S and L. Grab the wrong one and the check will catch it.", 18);
+  }
+  soft_keys(m);
+}
+
+static void build_cal_done(const dt_model_t *m) {
+  char b[48], *p;
+  status_bar(m);
+  dt_frame(18, 40, 48, 48, 3, T->good);
+  check_mark(28, 52, 28, 5, T->good);
+  dt_text(80, 40, &dt_font_title, T->strong, DT_LEFT, "Calibrated");
+  dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, "PORT 1 " MDOT " open, short, load");
+  int y = 112, rh = 32;
+  dt_hline(0, y - 1, DT_W, 1, T->border);
+  p = dt_fmt_freq(b, m->cal_lo); p = cat(p, " " NDASH " "); dt_fmt_freq(p, m->cal_hi);
+  row(y, rh, "RANGE", dt_strdup(b), T->text); y += rh;
+  dt_fmt_uint(b, m->cal_points);
+  row(y, rh, "POINTS", dt_strdup(b), T->text); y += rh;
+  highlight(y, rh, T->accent);
+  dt_text(18, y + (rh - dt_font_body.height) / 2, &dt_font_body, T->muted, DT_LEFT, "SAVED AS");
+  dt_text(DT_W - 14, y + (rh - dt_font_body.height) / 2, &dt_font_body, T->accent_text, DT_RIGHT, m->cal_name);
+  y += rh;
+  row(y, rh, "READY BANDS", m->cal_bands, T->text); y += rh;
+  y += 14;
+  int cw = 56, ch = 26, gap = 4;
+  for (int i = 0; i < m->cal_band_n; i++) {
+    int cx = 18 + (i % 5) * (cw + gap), cy = y + (i / 5) * (ch + gap);
+    dt_frame(cx, cy, cw, ch, 1, T->good);
+    dt_text(cx + cw / 2, cy + (ch - dt_font_body.height) / 2, &dt_font_body, T->good, DT_CENTER, m->cal_band_list[i]);
+  }
+  y += ((m->cal_band_n + 4) / 5) * (ch + gap) + 12;
+  wrap(18, y, DT_W - 36, &dt_font_body, T->para,
+       "Every band preset in this range now uses this calibration. Redo it only if you change cables or adapters.", 18);
+  soft_keys(m);
+}
+
+static void build_about(const dt_model_t *m) {
+  status_bar(m);
+  dt_rect(18, 44, 60, 60, T->accent);
+  dt_text(48, 60, &dt_font_big, T->on_accent, DT_CENTER, "DT");
+  dt_text(92, 46, &dt_font_title, T->strong, DT_LEFT, "Dude Tested");
+  dt_text(92, 82, &dt_font_body, T->muted, DT_LEFT, m->version ? m->version : "");
+  int y = 130;
+  dt_hline(0, y, DT_W, 1, T->border);
+  y += 14;
+  y += wrap(18, y, DT_W - 36, &dt_font_body, T->para,
+            "Built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555. Licensed under the GPL.", 18) + 12;
+  y += wrap(18, y, DT_W - 36, &dt_font_body, T->para,
+            "Text: Atkinson Hyperlegible by the Braille Institute (SIL Open Font License), converted to bitmaps.", 18) + 12;
+  wrap(18, y, DT_W - 36, &dt_font_body, T->muted, "73 and thanks for testing.", 18);
+  soft_keys(m);
+}
+
+//------------------------------------------------------------------------------
+void dt_screen_build(const dt_model_t *m) {
+  T = &dt_themes[m->theme < DT_THEME_COUNT ? m->theme : 0];
+  dt_gfx_begin(T->bg);
+  switch (m->screen) {
+    case DT_SCR_MENU:     status_bar(m); build_list(m, DT_MENU_ROW_H); soft_keys(m); break;
+    case DT_SCR_LIST:     status_bar(m); build_list(m, DT_LIST_ROW_H); soft_keys(m); break;
+    case DT_SCR_CHECK:    status_bar(m); build_check(m); soft_keys(m); break;
+    case DT_SCR_CAL_STEP: build_cal_step(m); break;
+    case DT_SCR_CAL_DONE: build_cal_done(m); break;
+    case DT_SCR_ABOUT:    build_about(m); break;
+  }
+}

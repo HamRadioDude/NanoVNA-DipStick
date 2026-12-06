@@ -56,6 +56,16 @@ typedef struct {
 } index_t;
 static index_t trace_index[TRACE_INDEX_COUNT][SWEEP_POINTS_MAX];
 
+#ifdef __DT_UI__
+// The classic graph's point cache is not used while the full-screen DT interface
+// is active, so the DT display list borrows it. Leaving the DT interface requests
+// REDRAW_PLOT, which rebuilds the cache.
+void *plot_scratch_memory(uint32_t *size) {
+  *size = sizeof(trace_index);
+  return trace_index;
+}
+#endif
+
 #if 1
 // All used in plot v > 0
 #define float2int(v) ((int)((v)+0.5f))
@@ -1728,6 +1738,9 @@ void draw_all(void) {
 #ifdef __USE_BACKUP__
   if (redraw_request & REDRAW_BACKUP)
     update_backup_data();
+#endif
+#ifdef __DT_UI__
+  if (dt_ui_draw(redraw_request)) { redraw_request = 0; return; }   // full-screen DT interface
 #endif
   if (redraw_request & REDRAW_PLOT) plot_into_index();
   if (area_width == 0) {redraw_request = 0; return;}

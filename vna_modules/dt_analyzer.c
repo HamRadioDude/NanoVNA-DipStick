@@ -378,6 +378,30 @@ static void draw_dt_analyzer(int xp, int yp) {
 }
 
 //------------------------------------------------------------------------------
+// Results for the full-screen DT interface (ui.c, vna_modules/dt_ui.c)
+//------------------------------------------------------------------------------
+void dt_analyze(dt_result_t *out) {
+  prepare_dt_analyzer(0, MEASURE_UPD_SWEEP);
+  out->flags = dt.flags;
+  out->swr = dt.swr; out->r = dt.r; out->x = dt.x;
+  out->f_dip = dt.f_dip; out->bw_lo = dt.bw_lo; out->bw_hi = dt.bw_hi;
+  out->stamp = dt_stamp_visible();
+}
+
+float dt_swr_point(int i) {
+  if (i < 0) i = 0;
+  if (i >= sweep_points) i = sweep_points - 1;
+  return dt_swr_at(i);
+}
+
+float dt_swr_at_freq(freq_t f) {
+  if (frequency1 <= frequency0 || sweep_points < 2) return dt_swr_point(0);
+  if (f <= frequency0) return dt_swr_point(0);
+  if (f >= frequency1) return dt_swr_point(sweep_points - 1);
+  return dt_swr_point((int)((uint64_t)(f - frequency0) * (sweep_points - 1) / (frequency1 - frequency0)));
+}
+
+//------------------------------------------------------------------------------
 // Actions called from the menu (ui.c)
 //------------------------------------------------------------------------------
 void dt_enter(void) {
