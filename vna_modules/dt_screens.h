@@ -22,6 +22,7 @@ enum {
   DT_SCR_CAL_STEP,     // calibration: attach OPEN / SHORT / LOAD
   DT_SCR_CAL_DONE,     // calibration saved
   DT_SCR_ABOUT,        // version and credits
+  DT_SCR_TUNE,         // one frequency, live
 };
 
 // Analyzer result flags (same meaning as in dt_analyzer.c)
@@ -67,6 +68,9 @@ typedef struct {
   uint8_t ref_n;
   uint32_t ref_f0, ref_f1;
   const char *ref_label;       // e.g. "#3  1.20 @ 14.050"
+  // tune mode (uses swr, r, x, uncal; flags DTM_VALID / DTM_OPEN)
+  uint32_t tune_f, tune_step;
+  float tune_best;             // lowest SWR seen at this frequency, 0 = none
   // list screens (menu, bands, setup, settings)
   dt_item_t items[DT_LIST_MAX];
   uint8_t n_items, sel, numbered;

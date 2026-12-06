@@ -218,6 +218,33 @@ int dt_any_cal_slot(void) {
   return -1;
 }
 
+//------------------------------------------------------------------------------
+// Tune mode: one frequency, measured over and over
+//------------------------------------------------------------------------------
+static int8_t dt_tune_slot = -2;
+
+void dt_tune_reset(void) { dt_tune_slot = -2; }
+
+// Sweep only f (a short CW sweep, averaged); loads the calibration that covers it.
+// Returns the slot in use, or -1 if no calibration covers f.
+int dt_tune_set(freq_t f) {
+  int slot = dt_find_cal_slot(f, f);
+  if (slot >= 0 && slot != dt_tune_slot) load_properties(slot);
+  dt_tune_slot = slot;
+  set_sweep_points(SWEEP_POINTS_MIN);
+  set_sweep_frequency(ST_CW, f);
+  return slot;
+}
+
+// Average of the last sweep at the tune frequency
+void dt_tune_read(float *s, float *r, float *x) {
+  float g[2] = {0.0f, 0.0f};
+  int n = sweep_points;
+  for (int i = 0; i < n; i++) { g[0] += measured[0][i][0]; g[1] += measured[0][i][1]; }
+  g[0] /= n; g[1] /= n;
+  *s = swr(0, g); *r = resistance(0, g); *x = reactance(0, g);
+}
+
 // Returns saved slot that was loaded, or -1 if none matched
 int dt_select_band(int b) {
   if (b < 0 || b >= DT_BAND_COUNT) return -1;

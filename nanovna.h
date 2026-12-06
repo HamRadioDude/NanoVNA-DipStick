@@ -145,7 +145,9 @@
 #define USE_VARIABLE_OFFSET
 
 // Maximum sweep point count (limit by flash and RAM size)
-#define SWEEP_POINTS_MAX         401
+// DipStick: 201 is plenty for antenna work (a RigExpert draws 100) and halves
+// the RAM and flash each calibration needs. Stock NanoVNA-D has 401.
+#define SWEEP_POINTS_MAX         201
 
 #define AUDIO_ADC_FREQ_K1        384
 #else
@@ -997,6 +999,9 @@ extern freq_t dt_target_freq;
 extern int8_t dt_band;
 void dt_enter(void);
 int  dt_select_band(int b);
+void dt_tune_reset(void);
+int  dt_tune_set(freq_t f);
+void dt_tune_read(float *s, float *r, float *x);
 int  dt_band_cal_slot(int b);
 int  dt_any_cal_slot(void);
 typedef struct {

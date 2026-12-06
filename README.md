@@ -26,6 +26,9 @@ Every stock NanoVNA-D screen is still there in **Classic Mode**.
   GMRS/FRS and CB. Each shows which saved calibration covers it.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
   multiband antennas.
+- **Tune Mode**: one frequency, live. Big SWR, impedance, series L or C, return
+  loss and an SWR meter with a best-seen mark, for adjusting a tuner, a whip or
+  a matching network. Jog or the - / + keys move the frequency.
 - **Saved Results**: SAVE a reading in Antenna Check (the newest 10 are kept),
   then COMPARE draws it under a live sweep of the same band: before and after
   a trim, a storm or a new feedline.
@@ -61,10 +64,12 @@ supported by these screens yet (not enough flash).
 To go back to stock, flash your backup or the H4 file from
 [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
 
-**What's left out of the H4 build:** to fit DipStick in the H4's memory, two
+**What's different from stock in the H4 build:** sweeps go up to 201 points
+instead of 401 (plenty for antennas, and it leaves room for features), and two
 rarely used extras are off: the serial console on the internal header pins, and
 Classic Mode's series-measure option. USB is unchanged, so PC programs like
-NanoVNA-Saver and NanoVNA-App connect as usual.
+NanoVNA-Saver and NanoVNA-App connect as usual. For 401-point lab work, use
+stock NanoVNA-D.
 
 ## Quick start
 

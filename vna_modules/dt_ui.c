@@ -24,10 +24,10 @@ void lcd_set_flip(bool flip);
 #define DT_FLAG_JOG_REV  0x02
 #define DT_FLAG_CLASSIC  0x04      // start in Classic Mode
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE };
 
 // Main menu entries
-enum { M_CHECK, M_MULTI, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_CLASSIC, M_COUNT };
+enum { M_CHECK, M_MULTI, M_TUNE, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_CLASSIC, M_COUNT };
 // Settings entries
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_ABOUT, S_CLASSIC, S_COUNT };
 
@@ -62,7 +62,15 @@ static struct {
   // saved results
   uint16_t cmp_seq;                    // saved result drawn in Antenna Check, 0 = none
   uint8_t del_armed;                   // DELETE pressed once, press again to delete
+  // tune mode
+  freq_t tune_f;
+  uint8_t tune_step, tune_have;
+  int8_t tune_cal;                     // calibration slot covering tune_f, -1 none
+  float tune_swr, tune_r, tune_x, tune_best;
 } U;
+
+static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
+#define DT_TUNE_STEPS (int)(sizeof dt_tune_steps / sizeof dt_tune_steps[0])
 
 static dt_model_t M;
 static char dt_cal_name[12];
@@ -103,7 +111,9 @@ static void dt_view_range(int b, freq_t *lo, freq_t *hi) {
   *hi = dt_bands[b].hi + m;
 }
 
+static void dt_tune_leave(void);
 static void dt_go(uint8_t view, uint8_t sel) {
+  if (U.view == V_TUNE && view != V_TUNE) dt_tune_leave();
   U.view = view;
   U.sel = sel;
   U.dirty = true;
@@ -229,6 +239,7 @@ static void dt_saved_text(char *t, const dt_saved_t *r) {
 static const char *const dt_menu_notes[M_COUNT] = {
   "Big SWR at the dip, 2:1 width and a trim hint for the chosen band.",
   "Best SWR in every band of a group, one sweep each. Good for multiband antennas.",
+  "One frequency, live: SWR, impedance and L or C. For adjusting a tuner, a whip or a match.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "Classic SWR graph, landscape. Long-press the jog to come back here.",
   "Classic Smith chart, landscape. Long-press the jog to come back here.",
@@ -246,7 +257,7 @@ static void dt_build_model(void) {
   M.sel = U.sel;
   switch (U.view) {
   case V_MENU: {
-    static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Saved Results", "SWR Chart", "Smith Chart",
+    static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode", "Saved Results", "SWR Chart", "Smith Chart",
                                                 "R + jX Chart", "Calibrate", "Settings", "Classic Mode"};
     bool any_cal = dt_any_cal_slot() >= 0;
     M.screen = DT_SCR_MENU; M.title = "MAIN MENU"; M.numbered = 1;
@@ -254,6 +265,7 @@ static void dt_build_model(void) {
     for (int i = 0; i < M_COUNT; i++) M.items[i].label = labels[i];
     M.items[M_CHECK].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_MULTI].value = dt_groups[U.multi_group].name;
+    M.items[M_TUNE].value = "one freq";
     { static char cnt[10]; int n = dt_saved_count();
       if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
       else M.items[M_SAVED].value = "none"; }
@@ -403,8 +415,22 @@ static void dt_build_model(void) {
   }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-0.7 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-0.8 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
+    break;
+  case V_TUNE:
+    M.screen = DT_SCR_TUNE; M.title = "TUNE";
+    M.cal = U.tune_cal >= 0;
+    M.uncal = U.tune_cal < 0;
+    for (int b = 0; b < DT_BAND_COUNT; b++)
+      if (U.tune_f >= dt_bands[b].lo && U.tune_f <= dt_bands[b].hi) { M.band = dt_bands[b].name; break; }
+    M.tune_f = U.tune_f; M.tune_step = dt_tune_steps[U.tune_step];
+    if (U.tune_have) {
+      M.flags = DTM_VALID | (U.tune_swr > 50.0f || U.tune_swr != U.tune_swr ? DTM_OPEN : 0);
+      M.swr = U.tune_swr; M.r = U.tune_r; M.x = U.tune_x;
+      M.tune_best = U.tune_best;
+    }
+    dt_set_keys("STEP", "\x81", "+", "MENU");
     break;
   case V_SAVED: {
     static char lbl[DT_SAVED_MAX][12];
@@ -455,6 +481,12 @@ bool dt_ui_draw(uint16_t redraw) {
     dt_analyze(&U.res);
     U.have = true;
     if (U.view == V_CHECK) U.dirty = true;
+    if (U.view == V_TUNE) {
+      dt_tune_read(&U.tune_swr, &U.tune_r, &U.tune_x);
+      if (U.tune_swr < 50.0f && (!U.tune_best || U.tune_swr < U.tune_best)) U.tune_best = U.tune_swr;
+      U.tune_have = 1;
+      U.dirty = true;
+    }
   }
   if (U.dirty) dt_render();
   return true;
@@ -558,7 +590,7 @@ static void dt_cal_advance(void) {
   if (U.cal_step < 2) { U.cal_step++; U.dirty = true; return; }
   // All three done: compute and save
   cal_done();
-  int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 1);
+  int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 3);
   caldata_save(slot);
   dt_go(V_CAL_DONE, 0);
 }
@@ -641,6 +673,7 @@ static void dt_back(void) {
     case V_SETTINGS:  dt_go(V_MENU, M_SETTINGS); break;
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
+    case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
   }
 }
 
@@ -673,6 +706,45 @@ static void dt_saved_compare(int i) {
   if (U.view == V_CHECK) U.cmp_seq = r->seq;      // not when the band still needs calibrating
 }
 
+//------------------------------------------------------------------------------
+// Tune mode
+//------------------------------------------------------------------------------
+static void dt_tune_apply(void) {
+  U.tune_cal = dt_tune_set(U.tune_f);
+  U.tune_have = 0; U.tune_best = 0;               // a new frequency starts a new best
+  U.dirty = true;
+}
+
+static void dt_tune_open(void) {
+  freq_t f = 14200000;
+  if (dt_band >= 0) {
+    f = dt_target_freq ? dt_target_freq : dt_bands[dt_band].lo + (dt_bands[dt_band].hi - dt_bands[dt_band].lo) / 2;
+    if (U.have && (U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN) &&
+        U.res.f_dip >= frequency0 && U.res.f_dip <= frequency1) f = U.res.f_dip;   // start at the dip
+  }
+  U.tune_step = f >= 100000000 ? 3 : 2;            // 100 kHz on VHF and up, else 10 kHz
+  freq_t st = dt_tune_steps[U.tune_step];
+  U.tune_f = (f + st / 2) / st * st;
+  dt_enter();
+  dt_tune_reset();
+  dt_tune_apply();
+  dt_go(V_TUNE, 0);
+}
+
+static void dt_tune_move(int dir) {
+  freq_t st = dt_tune_steps[U.tune_step], f = U.tune_f;
+  if (dir > 0 && f + st <= FREQUENCY_MAX) f += st;
+  if (dir < 0 && f >= FREQUENCY_MIN + st) f -= st;
+  if (f != U.tune_f) { U.tune_f = f; dt_tune_apply(); }
+}
+
+// Back to a full sweep: the band in use, or the first calibration
+static void dt_tune_leave(void) {
+  set_sweep_points(SWEEP_POINTS_MAX);
+  if (dt_band >= 0) dt_select_band(dt_band);
+  else { int s = dt_any_cal_slot(); if (s >= 0) load_properties(s); }
+}
+
 static void dt_touch_calibrate(void) {
   dt_restore_landscape();
   ui_touch_cal_exec();
@@ -686,6 +758,7 @@ static void dt_select(void) {
     switch (U.sel) {
       case M_CHECK:    if (dt_band >= 0) dt_open_check(); else dt_go(V_GROUPS, 0); break;
       case M_MULTI:    dt_multi_reset(); dt_go(V_MULTI, 0); dt_multi_scan(); break;
+      case M_TUNE:     dt_tune_open(); break;
       case M_SAVED:    U.del_armed = 0; { int n = dt_saved_count(); dt_go(V_SAVED, n ? n - 1 : 0); } break;
       case M_SWR: case M_SMITH: case M_RX: dt_ui_leave(U.sel); break;
       case M_CAL:      dt_go(V_CAL_SETUP, 0); break;
@@ -727,11 +800,13 @@ static void dt_select(void) {
     break;
   case V_ABOUT: dt_back(); break;
   case V_SAVED: dt_saved_compare(U.sel); break;
+  case V_TUNE:  U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; break;   // jog push: next step
   }
 }
 
 static void dt_move(int dir) {
   if (DT_CFG_FLAGS & DT_FLAG_JOG_REV) dir = -dir;
+  if (U.view == V_TUNE) { dt_tune_move(dir); return; }
   if (U.view == V_CHECK) {                         // jog nudges the target frequency
     freq_t span = dt_band >= 0 ? dt_bands[dt_band].hi - dt_bands[dt_band].lo : frequency1 - frequency0;
     freq_t step = span / 50 ? span / 50 : 1;
@@ -808,6 +883,12 @@ static void dt_key(int k) {
     if (k == 1) dt_back();
     if (k == 2) dt_saved_compare(U.sel);
     break;
+  case V_TUNE:
+    if (k == 0) { U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; }
+    if (k == 1) dt_tune_move(-1);
+    if (k == 2) dt_tune_move(1);
+    if (k == 3) dt_go(V_MENU, M_TUNE);
+    break;
   default:                                         // lists: UP DOWN BACK SELECT
     if (k == 0) dt_move(DT_CFG_FLAGS & DT_FLAG_JOG_REV ? 1 : -1);
     if (k == 1) dt_move(DT_CFG_FLAGS & DT_FLAG_JOG_REV ? -1 : 1);
@@ -842,6 +923,7 @@ static void dt_touch(int lx, int ly) {
     return;
   }
   if (U.view == V_CHECK && y < DT_STATUS_H + 100) dt_go(V_MENU, M_CHECK);   // tap the SWR to open the menu
+  if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);
 }
 
 static void dt_ui_input(void) {

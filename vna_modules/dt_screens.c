@@ -3,6 +3,7 @@
  * Portrait 320 x 480. GPL v3 or later, same as NanoVNA-D.
  */
 #include <string.h>
+#include <math.h>
 #include "dt_screens.h"
 
 #define OHM    "\x7f"
@@ -426,6 +427,91 @@ static void build_check(const dt_model_t *m) {
 //------------------------------------------------------------------------------
 // Calibration wizard
 //------------------------------------------------------------------------------
+// SWR meter position for swr (1 at the left, 3 and up at the right)
+static int meter_x(float swr, int x0, int w) {
+  float v = swr <= 1.0f ? 0.0f : (swr >= 3.0f ? 1.0f : (swr - 1.0f) / (swr + 1.0f) * 2.0f);   // |gamma| scaled: 3:1 -> 1
+  return x0 + (int)(v * (w - 1));
+}
+
+static void build_tune(const dt_model_t *m) {
+  char b1[24];
+  int y = DT_STATUS_H, h = 100;
+  bool ok = (m->flags & DTM_VALID) && !(m->flags & DTM_OPEN);
+  // Hero: SWR, verdict, best seen
+  highlight(y, h, T->accent);
+  dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "SWR");
+  if (!(m->flags & DTM_VALID)) dt_text(18, y + 40, &dt_font_big, T->muted, DT_LEFT, "Measuring...");
+  else if (m->flags & DTM_OPEN) {
+    dt_text(18, y + 26, &dt_font_title, T->warn, DT_LEFT, "No load");
+    dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT, "Check coax and connector");
+  } else {
+    if (m->swr < 9.995f) dt_fmt_fixed(b1, m->swr, 2); else strcpy(b1, "HI");
+    dt_text(14, y + 4, &dt_font_huge, T->strong, DT_LEFT, dt_strdup(b1));
+    const char *tag = m->swr <= 1.5f ? "GOOD" : m->swr <= 2.0f ? "OK" : "HIGH";
+    dt_text(DT_W - 14, y + 26, &dt_font_big, m->swr <= 1.5f ? T->good : m->swr <= 2.0f ? T->text : T->warn, DT_RIGHT, tag);
+    if (m->tune_best > 0.0f && m->tune_best < 9.995f) {
+      char *p = cat(b1, "best "); dt_fmt_fixed(p, m->tune_best, 2);
+      dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b1));
+    }
+  }
+  y += h;
+  // Detail rows
+  int rh = 29;
+  dt_fmt_freq(b1, m->tune_f);
+  row(y, rh, "FREQUENCY", dt_strdup(b1), T->accent_text); y += rh;
+  dt_fmt_freq(b1, m->tune_step);
+  row(y, rh, "STEP", dt_strdup(b1), T->text); y += rh;
+  if (ok) {
+    char *p = dt_fmt_fixed(b1, m->r, 1);
+    p = cat(p, m->x < 0 ? " " MINUS " j" : " + j");
+    p = dt_fmt_fixed(p, m->x < 0 ? -m->x : m->x, 1);
+    cat(p, " " OHM);
+  }
+  row(y, rh, "IMPEDANCE", ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  const char *lc_label = "SERIES L / C";
+  if (ok) {
+    float w = 6.2831853f * (float)m->tune_f, ax = m->x < 0 ? -m->x : m->x;
+    if (ax < 0.5f) strcpy(b1, "resonant");
+    else if (m->x > 0) {                               // inductive
+      float l = m->x / w * 1e9f; lc_label = "SERIES L";
+      char *p = dt_fmt_fixed(b1, l >= 1000.0f ? l / 1000.0f : l, l >= 1000.0f ? 2 : 0); cat(p, l >= 1000.0f ? " uH" : " nH");
+    } else {                                           // capacitive
+      float c = 1e12f / (w * ax); lc_label = "SERIES C";
+      char *p = dt_fmt_fixed(b1, c >= 1000.0f ? c / 1000.0f : c, c >= 1000.0f ? 2 : 0); cat(p, c >= 1000.0f ? " nF" : " pF");
+    }
+  }
+  row(y, rh, lc_label, ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  if (ok) {
+    float g = (m->swr - 1.0f) / (m->swr + 1.0f);
+    if (g > 0.0001f) { char *p = dt_fmt_fixed(b1, -20.0f * log10f(g), 1); cat(p, " dB"); } else strcpy(b1, "> 80 dB");
+  }
+  row(y, rh, "RETURN LOSS", ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  // SWR meter
+  y += 14;
+  int x0 = 18, w = DT_W - 36, bh = 22;
+  dt_text(x0, y, &dt_font_small, T->muted, DT_LEFT, "SWR METER");
+  y += 20;
+  dt_rect(x0, y, w, bh, T->panel);
+  if (ok) {
+    int xe = meter_x(m->swr, x0, w);
+    dt_rect(x0, y, xe - x0 + 1, bh, m->swr <= 1.5f ? T->good : m->swr <= 2.0f ? T->accent : T->warn);
+    if (m->tune_best > 0.0f) dt_vline(meter_x(m->tune_best, x0, w), y - 4, bh + 8, 2, T->strong);
+  }
+  static const float ticks[] = {1.0f, 1.5f, 2.0f, 3.0f};
+  static const char *const tick_txt[] = {"1", "1.5", "2", "3+"};
+  for (int i = 0; i < 4; i++) {
+    int tx = meter_x(ticks[i], x0, w);
+    dt_vline(tx, y + bh, 5, 1, T->muted);
+    dt_text(tx, y + bh + 7, &dt_font_small, T->muted, i == 0 ? DT_LEFT : i == 3 ? DT_RIGHT : DT_CENTER, tick_txt[i]);
+  }
+  y += bh + 30;
+  if (m->uncal) {
+    dt_text(18, y, &dt_font_bodyb, T->warn, DT_LEFT, "NOT CALIBRATED HERE");
+    dt_text(18, y + 18, &dt_font_small, T->muted, DT_LEFT, "No calibration covers this frequency.");
+  } else
+    wrap(18, y, DT_W - 36, &dt_font_small, T->para, "Jog or " MINUS " / + moves the frequency. STEP changes the step. The white line marks the best SWR seen.", 15);
+}
+
 static const char *const cal_part[3] = {"OPEN", "SHORT", "LOAD"};
 
 static void port_arrow(void) {
@@ -570,5 +656,6 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_CAL_STEP: build_cal_step(m); break;
     case DT_SCR_CAL_DONE: build_cal_done(m); break;
     case DT_SCR_ABOUT:    build_about(m); break;
+    case DT_SCR_TUNE:     status_bar(m); build_tune(m); soft_keys(m); break;
   }
 }

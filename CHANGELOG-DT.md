@@ -1,5 +1,13 @@
 # Dude Tested firmware changelog
 
+## DT-0.8
+- Tune Mode: one frequency, live. SWR, impedance, series L or C, return
+  loss and an SWR meter with a best-seen mark. Jog or - / + moves the
+  frequency; STEP (or a jog press) cycles 100 Hz to 1 MHz.
+- Sweeps are 201 points (was 401): faster, about 11 KB more free RAM,
+  and calibrations take half the flash, so all 7 slots are back
+  (HF, VHF/UHF, LoRa/33cm and 4 single-band). Recalibrate after updating.
+
 ## DT-0.7
 - Saved Results: SAVE in Antenna Check keeps the result (newest 10).
   COMPARE draws a saved curve under a live sweep of the same band, with
