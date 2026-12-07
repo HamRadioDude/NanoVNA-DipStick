@@ -523,7 +523,7 @@ static void dt_build_model(void) {
   }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-1.01 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-1.02 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   case V_TUNE:
