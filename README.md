@@ -13,8 +13,7 @@ screens, flash stock NanoVNA-D.
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
-with annotated pictures of every screen. It is written for DT-1.01, so the
-cable loss table and hold-to-repeat jog it describes are not in DT-1.0 yet.
+with annotated pictures of every screen.
 
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
 |---|---|---|---|
