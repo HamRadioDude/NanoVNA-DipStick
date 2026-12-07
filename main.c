@@ -236,8 +236,16 @@ static THD_FUNCTION(Thread1, arg)
   (void)arg;
   chRegSetThreadName("sweep");
 #ifdef __FLIP_DISPLAY__
+#ifdef __DT_ONLY__
+  // DipStick rotates the screen, touch and jog itself (Settings -> Screen).
+  // A FLIP DISPLAY left on by the stock firmware would mirror touch and the
+  // jog a second time, with no menu left to turn it off: clear it. Touch
+  // calibration is stored the same way either way, so it stays valid.
+  config._vna_mode &= ~(1 << VNA_MODE_FLIP_DISPLAY);
+#else
   if(VNA_MODE(VNA_MODE_FLIP_DISPLAY))
     lcd_set_flip(true);
+#endif
 #endif
 /*
  * UI (menu, touch, buttons) and plot initialize

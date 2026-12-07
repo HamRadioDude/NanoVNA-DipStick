@@ -10,6 +10,11 @@
 - Hold the jog up or down to keep moving: after 0.4 s it repeats (target
   frequency, Tune frequency, chart marker, lists), and speeds up after 2 s
   and 4 s. Let go to stop.
+- Fixed: touch and the jog worked upside down (screen fine) on H4s where
+  the stock firmware's FLIP DISPLAY had been turned on. DipStick now clears
+  that setting at power-on. If you mirrored your touch calibration to work
+  around it, run Settings → Touch calibration again normally. Thanks to
+  k2ece and ensjens for reporting it (issue #5).
 
 ## DT-1.0
 - **Classic Mode removed** from the H4 build: DipStick draws every screen.
