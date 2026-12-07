@@ -1,5 +1,9 @@
 # Dude Tested firmware changelog
 
+## DT-1.02 (in progress)
+- Settings → About: two QR codes, Buy Me a Coffee and the Dude Tested YouTube
+  channel, drawn dark on white so phones scan them on any theme.
+
 ## DT-1.01
 - Cable Check: loss on the band you're using ("LOSS ON 20m"), plus the other
   side of 28 / 146 MHz.

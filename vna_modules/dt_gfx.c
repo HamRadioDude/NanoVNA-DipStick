@@ -9,7 +9,7 @@
 #define DT_MAX_POINTS  1200                     // Smith chart: grid circles plus a 101-point trace
 #define DT_TEXT_POOL  2048
 
-enum { P_RECT, P_TEXT, P_POLY, P_LINE, P_HDASH, P_VDASH };
+enum { P_RECT, P_TEXT, P_POLY, P_LINE, P_HDASH, P_VDASH, P_BITS };
 
 typedef struct {
   uint8_t  type;
@@ -19,6 +19,7 @@ typedef struct {
   union {
     struct { const dt_font_t *f; const char *s; } t;
     struct { uint16_t first, n; } p;
+    struct { const uint8_t *b; uint8_t n, stride; } m;   // 1-bit image; a = scale
   } u;
 } dt_prim_t;
 
@@ -116,6 +117,14 @@ static dt_prim_t *add_points(uint8_t type, const int16_t *xy, int n, dt_color_t 
 }
 
 void dt_poly(const int16_t *xy, int n, dt_color_t c) { add_points(P_POLY, xy, n, c); }
+
+void dt_bits(int x, int y, const uint8_t *bits, int n, int stride, int scale, dt_color_t c) {
+  if (n <= 0 || scale <= 0) return;
+  dt_prim_t *p = add(P_BITS, c);
+  if (!p) return;
+  p->x = x; p->y = y; p->w = p->h = n * scale; p->a = scale;
+  p->u.m.b = bits; p->u.m.n = n; p->u.m.stride = stride;
+}
 
 void dt_polyline(const int16_t *xy, int n, int thick, dt_color_t c) {
   dt_prim_t *p = add_points(P_LINE, xy, n, c);
@@ -293,6 +302,23 @@ static void draw_dash(const dt_prim_t *p) {
   }
 }
 
+// 1-bit image: runs of set modules in the rows that cross this band
+static void draw_bits(const dt_prim_t *p) {
+  int s = p->a, n = p->u.m.n;
+  for (int r = 0; r < n; r++) {
+    int y = p->y + r * s;
+    if (y >= band_y + band_h || y + s <= band_y) continue;
+    const uint8_t *row = p->u.m.b + r * p->u.m.stride;
+    for (int c = 0; c < n;) {
+      if (!(row[c >> 3] & (0x80 >> (c & 7)))) { c++; continue; }
+      int e = c;
+      while (e < n && (row[e >> 3] & (0x80 >> (e & 7)))) e++;
+      fill(p->x + c * s, y, (e - c) * s, s, p->c);
+      c = e;
+    }
+  }
+}
+
 void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush) {
   int bh = buf_pixels / DT_W;
   if (bh < 1 || !prims) return;
@@ -312,6 +338,7 @@ void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flu
         case P_LINE:  draw_line(p); break;
         case P_HDASH:
         case P_VDASH: draw_dash(p); break;
+        case P_BITS:  draw_bits(p); break;
       }
     }
     flush(band_y, band_h, buf);
