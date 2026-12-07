@@ -1,3 +1,6 @@
+# Build times in the firmware (__DATE__/__TIME__) are always UTC
+export TZ := UTC
+
 ##############################################################################
 # Build global options
 # NOTE: Can be overridden externally.
