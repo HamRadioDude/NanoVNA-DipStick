@@ -244,7 +244,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -611,7 +611,7 @@ int main(void) {
   shot("cable_start");
   jog(1); expect("jog picks RG-8X (VF 0.78)", DT_COAX_IDX == 1);
   dt_build_model(); expect("theme kept", M.theme == 0);
-  attached = PART_CABLE; cab_len = 10; cab_end = 1;
+  attached = PART_CABLE; cab_len = 10; cab_end = 1; dt_select_band(5); dt_band = 5;   // 20m in use
   push(); dt_build_model();
   expect("measured: valid, open end", (M.cab_flags & DT_CABLE_VALID) && !(M.cab_flags & DT_CABLE_SHORT) && !(M.cab_flags & DT_CABLE_LOADED));
   printf("     length %.3f m (true 10.000)\n", M.cab_len);
@@ -621,6 +621,14 @@ int main(void) {
   expect("loss within 0.05 dB", fabs(M.cab_loss_hf - 0.05 * sqrt(28.0)) < 0.05 && fabs(M.cab_loss_vhf - 0.05 * sqrt(146.0)) < 0.05);
   expect("back on the band's calibration afterwards", cal_frequency0 == slots[dt_band_cal_slot(dt_band)]._cal_frequency0);
   dt_render(); expect("cable screen fits", !dt_gfx_overflow()); shot("cable_10m");
+  dt_build_model(); expect("20m in use: LOSS ON 20m shown", M.cab_band && !strcmp(M.cab_band, "20m") && fabs(M.cab_loss_band - 0.05 * sqrt(14.175)) < 0.05);
+  key(2); expect_view(V_CABLE_TBL, -1); dt_build_model();
+  expect("loss table: 10 bands, all measured", M.n_items == 10 && strcmp(M.items[0].value, "-") && strcmp(M.items[9].value, "-"));
+  printf("     table: 160m %s | 20m %s | 70cm %s\n", M.items[0].value, M.items[3].value, M.items[9].value);
+  expect("per 100 ft from the length", strstr(M.items[3].value, "/100ft") != NULL);
+  dt_render(); expect("table fits", !dt_gfx_overflow()); shot("cable_table");
+  push(); expect_view(V_CABLE, -1);
+  key(2); key(0); expect_view(V_CABLE, -1);
   key(1); dt_build_model(); expect("units: metres", !M.cab_feet && (DT_CFG_FLAGS & DT_FLAG_METRES)); key(1);
   cab_len = 0.8; push(); dt_build_model(); printf("     short jumper %.3f m (true 0.800)\n", M.cab_len);
   expect("0.8 m jumper within 3 cm", fabs(M.cab_len - 0.8) < 0.03);
@@ -635,7 +643,7 @@ int main(void) {
     slot_used[0] = slot_used[1] = slot_used[2] = false;
     push(); dt_build_model(); expect("no calibration: asks for one", M.cab_nocal && !M.cab_flags);
     slots[0] = s0; slots[1] = s1; slots[2] = s2; slot_used[0] = u0; slot_used[1] = u1; slot_used[2] = u2; }
-  key(2); expect_view(V_MENU, M_CABLE);
+  key(3); expect_view(V_MENU, M_CABLE);
   DT_CFG_THEME &= 0x0F; attached = PART_ANTENNA;
 
   printf("11b. Help pages, 75 ohm reference, Tune data\n");
@@ -690,7 +698,7 @@ int main(void) {
   }
 
   printf("14. Every screen fits its display list\n");
-  for (int v = V_MENU; v <= V_HELP; v++) {
+  for (int v = V_MENU; v <= V_CABLE_TBL; v++) {
     dt_go(v, 0); dt_render();
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());

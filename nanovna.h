@@ -1060,6 +1060,7 @@ typedef struct {
 #define DT_CABLE_LOADED  0x04  // far end terminated: an antenna or load is still on it
 #define DT_CABLE_ALIAS   0x08  // too long for this sweep to measure
 void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi);
+float dt_cable_loss_at(freq_t f);   // one-way loss (dB) at f in the last sweep
 int  dt_cal_slot_for(freq_t lo, freq_t hi);
 // One sweep point: reflection (gamma) and impedance R + jX in ohms
 void  dt_point(int i, float *gr, float *gi, float *r, float *x);

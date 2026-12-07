@@ -29,7 +29,7 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL };
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -38,6 +38,14 @@ static const struct { const char *name; float vf; } dt_coax[] = {
   {"LMR-400", 0.85f}, {"RG-174", 0.66f}, {"RG-316", 0.69f}, {"RG-6", 0.85f}, {"RG-59", 0.66f},
 };
 #define DT_COAX_COUNT ((int)(sizeof dt_coax / sizeof dt_coax[0]))
+static char *dt_cat(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
+
+// Cable Check loss table: one frequency per band
+static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
+  {"160m", 1850000}, {"80m", 3650000}, {"40m", 7150000}, {"20m", 14175000}, {"15m", 21225000},
+  {"10m", 28500000}, {"6m", 50300000}, {"2m", 146000000}, {"1.25m", 223500000}, {"70cm", 440000000},
+};
+#define DT_LOSS_TBL ((int)(sizeof dt_loss_tbl / sizeof dt_loss_tbl[0]))
 #define DT_C_MPS      299792458.0f
 
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
@@ -84,7 +92,9 @@ static struct {
   // cable check
   uint8_t cab_busy, cab_nocal;
   dt_cable_t cab;
-  float cab_loss_hf, cab_loss_vhf;
+  float cab_loss_hf, cab_loss_vhf, cab_loss_band;
+  float cab_tbl[10];                   // loss per dt_loss_tbl entry, < 0 = not measured
+  int8_t cab_band;                     // band whose loss is in cab_loss_band, -1 none
   systime_t band_time;                 // when it changed
   // tune mode
   freq_t tune_f;
@@ -305,7 +315,7 @@ static const char *dt_help_text(uint8_t view) {
   case V_TUNE:     return "#TUNE MODE\nOne frequency, measured live: for adjusting a tuner, a matching network or a whip while you watch.\n"
                           "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
   case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it), pick the coax type and press MEASURE.\n"
-                          "Length comes from the coax's velocity factor, so the right type matters. Loss is one way through the whole run.\n"
+                          "Length comes from the coax's velocity factor, so the right type matters. Loss is one way through the whole run: on the band you last used, and for every band under TABLE.\n"
                           "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
   case V_CHART:    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
                           "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
@@ -512,7 +522,7 @@ static void dt_build_model(void) {
   }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-1.0 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-1.01 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   case V_TUNE:
@@ -575,8 +585,36 @@ static void dt_build_model(void) {
     M.cab_vf = dt_coax[DT_COAX_IDX].vf; M.cab_coax = dt_coax[DT_COAX_IDX].name;
     M.cab_feet = !(DT_CFG_FLAGS & DT_FLAG_METRES);
     M.cab_loss_hf = U.cab_loss_hf; M.cab_loss_vhf = U.cab_loss_vhf;
-    dt_set_keys("COAX", M.cab_feet ? "METRES" : "FEET", "MENU", "MEASURE");
+    if (U.cab_band >= 0 && U.cab_loss_band >= 0) {
+      M.cab_band = dt_bands[U.cab_band].name; M.cab_loss_band = U.cab_loss_band;
+      M.cab_band_hf = dt_bands[U.cab_band].hi < 45000000;
+    }
+    dt_set_keys("COAX", M.cab_feet ? "M" : "FT", "TABLE", "MENU");
+    M.keys[4] = "MEASURE";
+    M.key_wide_last = 1;
     break;
+  case V_CABLE_TBL: {
+    static char txt[DT_LOSS_TBL][32];
+    float len = DT_C_MPS * dt_coax[DT_COAX_IDX].vf * U.cab.delay / 2;
+    bool feet = !(DT_CFG_FLAGS & DT_FLAG_METRES);
+    bool ok = (U.cab.flags & DT_CABLE_VALID) && !(U.cab.flags & DT_CABLE_LOADED) && !(U.cab.flags & DT_CABLE_ALIAS) && len > 0.5f;
+    M.screen = DT_SCR_LIST; M.title = "CABLE LOSS";
+    for (int i = 0; i < DT_LOSS_TBL; i++) {
+      M.items[i].label = dt_loss_tbl[i].name;
+      if (U.cab_tbl[i] < 0 || !U.cab.flags || (U.cab.flags & DT_CABLE_LOADED)) { M.items[i].value = "-"; continue; }
+      char *p = dt_fmt_fixed(txt[i], U.cab_tbl[i], 2); p = dt_cat(p, " dB");
+      if (ok) {                                    // per 100 ft / 100 m, from the measured length
+        float per = U.cab_tbl[i] * 100.0f / (feet ? len * 3.28084f : len);
+        p = dt_cat(p, "  " MDOT "  "); p = dt_fmt_fixed(p, per, per < 10 ? 2 : 1); dt_cat(p, feet ? "/100ft" : "/100m");
+      }
+      M.items[i].value = txt[i];
+      M.items[i].value_warn = U.cab_tbl[i] > 3.0f;   // half the power gone
+    }
+    M.n_items = DT_LOSS_TBL;
+    M.sel = 0xFF;                                  // nothing to select
+    dt_set_keys("BACK", NULL, NULL, NULL);
+    break;
+  }
   case V_KEYPAD:
     M.screen = DT_SCR_KEYPAD; M.title = "ENTER FREQUENCY";
     M.kp_text = U.kp;
@@ -845,9 +883,20 @@ static void dt_multi_reset(void) {
 // Cable Check: sweep with the HF calibration (long cables, loss at 28 MHz), and
 // with the VHF/UHF one for short cables (finer) and loss at 146 MHz
 //------------------------------------------------------------------------------
+// Loss at every table band, and the band in use, that this sweep covers
+static void dt_cable_losses(void) {
+  for (int i = 0; i < DT_LOSS_TBL; i++)
+    if (dt_loss_tbl[i].f >= frequency0 && dt_loss_tbl[i].f <= frequency1) U.cab_tbl[i] = dt_cable_loss_at(dt_loss_tbl[i].f);
+  if (dt_band >= 0) {
+    freq_t f = dt_bands[dt_band].lo + (dt_bands[dt_band].hi - dt_bands[dt_band].lo) / 2;
+    if (f >= frequency0 && f <= frequency1) { U.cab_loss_band = dt_cable_loss_at(f); U.cab_band = dt_band; }
+  }
+}
+
 static void dt_cable_measure(void) {
   int sa = dt_cal_slot_for(3000000, 28000000), sb = dt_cal_slot_for(50000000, 200000000);
-  U.cab.flags = 0; U.cab_loss_hf = U.cab_loss_vhf = -1;
+  U.cab.flags = 0; U.cab_loss_hf = U.cab_loss_vhf = U.cab_loss_band = -1; U.cab_band = -1;
+  for (int i = 0; i < DT_LOSS_TBL; i++) U.cab_tbl[i] = -1;
   U.cab_nocal = sa < 0 && sb < 0;
   if (U.cab_nocal) { U.dirty = true; return; }
   U.cab_busy = 1;
@@ -857,14 +906,14 @@ static void dt_cable_measure(void) {
     load_properties(sa);
     dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
     dt_cable_analyze(&a, 3600000, 28000000);
-    if (!(a.flags & DT_CABLE_LOADED)) U.cab_loss_hf = a.loss_hi;
+    if (!(a.flags & DT_CABLE_LOADED)) { U.cab_loss_hf = a.loss_hi; dt_cable_losses(); }
   }
   float len_a = DT_C_MPS * 0.66f * a.delay / 2;
   if (sb >= 0) {
     load_properties(sb);
     dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
     dt_cable_analyze(&b, 50000000, 146000000);
-    if (!(b.flags & DT_CABLE_LOADED)) U.cab_loss_vhf = b.loss_hi;
+    if (!(b.flags & DT_CABLE_LOADED)) { U.cab_loss_vhf = b.loss_hi; dt_cable_losses(); }
   }
   // Short cables: the VHF sweep turns the phase further, so it is finer.
   // Long ones: only the HF sweep can follow the phase without skipping turns.
@@ -941,6 +990,7 @@ static void dt_back(void) {
     case V_KEYPAD:    dt_go(V_TUNE, 0); break;
     case V_CHART:     dt_go(V_MENU, M_SWR + U.chart); break;
     case V_CABLE:     dt_go(V_MENU, M_CABLE); break;
+    case V_CABLE_TBL: dt_go(V_CABLE, 0); break;
     case V_HELP:      dt_go(U.help_from, U.help_sel); break;
   }
 }
@@ -1174,6 +1224,7 @@ static void dt_touch_calibrate(void) {
 static void dt_select(void) {
   switch (U.view) {
   case V_HELP: dt_back(); break;
+  case V_CABLE_TBL: dt_back(); break;
   case V_MENU:
     switch (U.sel) {
       case M_CHECK:    if (dt_band >= 0) dt_open_check(); else dt_go(V_GROUPS, 0); break;
@@ -1347,8 +1398,12 @@ static void dt_key(int k) {
     if (U.cab_busy) break;
     if (k == 0) dt_move(1);
     if (k == 1) { DT_CFG_FLAGS ^= DT_FLAG_METRES; dt_save_config(); U.dirty = true; }
-    if (k == 2) dt_go(V_MENU, M_CABLE);
-    if (k == 3) dt_cable_measure();
+    if (k == 2) dt_go(V_CABLE_TBL, 0);
+    if (k == 3) dt_go(V_MENU, M_CABLE);
+    if (k == 4) dt_cable_measure();
+    break;
+  case V_CABLE_TBL:
+    if (k == 0) dt_back();
     break;
   case V_KEYPAD:
     if (k == 0) dt_go(V_TUNE, 0);

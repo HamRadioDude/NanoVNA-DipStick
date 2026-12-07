@@ -268,6 +268,8 @@ static float dt_loss_at(freq_t f) {
   return -vna_log10f_x_10(m);                        // one way: half of -20 log10 |G|
 }
 
+float dt_cable_loss_at(freq_t f) { return dt_loss_at(f); }
+
 void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
   int n = sweep_points;
   c->flags = 0;

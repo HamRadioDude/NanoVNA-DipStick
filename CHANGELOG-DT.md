@@ -1,5 +1,13 @@
 # Dude Tested firmware changelog
 
+## DT-1.01
+- Cable Check: loss on the band you're using ("LOSS ON 20m"), plus the other
+  side of 28 / 146 MHz.
+- Cable Check: new TABLE key with the loss on every band, 160m to 70cm, one
+  way through the cable and per 100 ft (or 100 m) from the measured length.
+  Bands losing more than 3 dB (half the power) show in orange.
+- Cable Check keys: COAX, FT / M, TABLE, MENU, MEASURE.
+
 ## DT-1.0
 - **Classic Mode removed** from the H4 build: DipStick draws every screen.
   That freed about 30 KB of flash for everything below. For the stock

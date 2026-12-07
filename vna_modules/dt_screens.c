@@ -952,10 +952,24 @@ static void build_cable(const dt_model_t *m) {
   char *p = cat(b1, m->cab_coax); p = cat(p, "  VF "); dt_fmt_fixed(p, m->cab_vf, 2);
   row(y, rh, "COAX", dt_strdup(b1), T->accent_text); y += rh;
   row(y, rh, "FAR END", !ok ? "-" : shorted ? "short: a fault?" : "open", shorted ? T->warn : T->text); y += rh;
-  if (m->cab_loss_hf >= 0) { p = dt_fmt_fixed(b1, m->cab_loss_hf, 2); cat(p, " dB"); }
-  row(y, rh, "LOSS AT 28 MHz", m->cab_loss_hf >= 0 && m->cab_flags && !(m->cab_flags & 0x04) ? dt_strdup(b1) : "-", T->text); y += rh;
-  if (m->cab_loss_vhf >= 0) { p = dt_fmt_fixed(b1, m->cab_loss_vhf, 2); cat(p, " dB"); }
-  row(y, rh, "LOSS AT 146 MHz", m->cab_loss_vhf >= 0 && m->cab_flags && !(m->cab_flags & 0x04) ? dt_strdup(b1) : "-", T->text); y += rh;
+  // Loss on the band in use, then the other side (146 MHz for an HF band, 28 MHz
+  // for a VHF/UHF one); TABLE lists every band
+  bool loss_ok = m->cab_flags && !(m->cab_flags & 0x04);
+  bool want_hf = true, want_vhf = true;
+  if (m->cab_band) {
+    p = cat(b2, "LOSS ON "); cat(p, m->cab_band);
+    p = dt_fmt_fixed(b1, m->cab_loss_band, 2); cat(p, " dB");
+    row(y, rh, dt_strdup(b2), loss_ok ? dt_strdup(b1) : "-", T->accent_text); y += rh;
+    if (m->cab_band_hf) want_hf = false; else want_vhf = false;
+  }
+  if (want_hf) {
+    if (m->cab_loss_hf >= 0) { p = dt_fmt_fixed(b1, m->cab_loss_hf, 2); cat(p, " dB"); }
+    row(y, rh, "LOSS AT 28 MHz", m->cab_loss_hf >= 0 && loss_ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  }
+  if (want_vhf) {
+    if (m->cab_loss_vhf >= 0) { p = dt_fmt_fixed(b1, m->cab_loss_vhf, 2); cat(p, " dB"); }
+    row(y, rh, "LOSS AT 146 MHz", m->cab_loss_vhf >= 0 && loss_ok ? dt_strdup(b1) : "-", T->text); y += rh;
+  }
   y += 12;
   const char *msg =
       m->cab_nocal ? "Needs a calibration first: Calibrate > HF all bands (and VHF/UHF for short cables and 146 MHz loss)." :
@@ -963,7 +977,7 @@ static void build_cable(const dt_model_t *m) {
       alias ? "Longer than this sweep can follow. Try again: very long runs may need to be checked in sections." :
       !m->cab_flags ? "Connect the cable to PORT 1 and leave the far end open (nothing on it). Pick the coax type, then press MEASURE." :
       shorted ? "The far end reads as a short. If it should be open, there is a short (or crushed spot) at this distance." :
-      "Length uses the coax type's velocity factor. Loss is one way, through the whole cable.";
+      "Length uses the coax type's velocity factor. Loss is one way, through the whole cable. TABLE: loss on every band.";
   wrap(18, y, DT_W - 36, &dt_font_body, T->para, msg, 18);
   soft_keys(m);
 }

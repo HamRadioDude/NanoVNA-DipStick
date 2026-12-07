@@ -101,7 +101,10 @@ typedef struct {
   float cab_len;               // metres
   float cab_vf;
   const char *cab_coax;
-  float cab_loss_hf, cab_loss_vhf;   // dB one way, < 0 = not measured
+  float cab_loss_hf, cab_loss_vhf;   // dB one way at 28 and 146 MHz, < 0 = not measured
+  const char *cab_band;        // band in use, for the "LOSS ON" row (NULL: none or not measured)
+  float cab_loss_band;
+  uint8_t cab_band_hf;         // the band in use is below 45 MHz
   // keypad
   const char *kp_text;         // digits typed so far
   const char *kp_err;          // why the last entry was refused, or NULL
