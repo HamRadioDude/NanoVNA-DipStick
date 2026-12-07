@@ -187,6 +187,20 @@ It walks every screen and path (calibration with wrong parts, bands, multi-band
 scan, charts, a simulated coax for Cable Check, settings, help) and saves
 screenshots to `out/`.
 
+## Identifying your Generator Chip
+You can identify whether your NanoVNA-H4 uses an MS5351M, Si5351, or SWC5351 clock generator chip by checking the back label, firmware settings, sweep behavior, or the chip itself:
+1. Check the backshell label: Look at the hardware version printed on the back of the case. 
+   - 4.4_ZK (or ZK ending): Uses the SWC5351 (SJWCH5351) clock generator.
+   - 4.3_MS (or MS ending): Uses the MS5351M clock generator.
+   - 4.2 / 4.3 / 4.4 (no suffix): Uses the original Silicon Labs Si5351A clock
+2. Check the firmware menu: If you run DiSlord firmware, go to CONFIG → EXPERT SETTINGS → MORE (or MODE) to see which clock synthesizer setting is active.
+3. Watch for spurious signals: Sweep across 50 kHz–900 MHz. Multiple abnormal spurs or unstable traces often point to a mismatch between the selected synthesizer mode and the actual chip installed.
+4. Inspect the board directly: Take off the four screws on the back housing. The clock generator chip (U3) a tiny 10-pin surface-mount sits near the left side of the board close to the SMA connectors (Port 1 / Port 2), right next to the silver 26 MHz crystal oscillator (Y1) and the RF shield cans.
+   - With a strong magnifying glass or your phone camera zoomed in, look at the first line on top of the chip.
+     - 5351 (often 5351 B... or SI5351A) = Silicon Labs Si5351A.
+     - MS5351M = Ruimeng MS5351M.
+     - SWC5351: Marked SWC5351 (or 5351 with a SWC / Skyworks/clone lot code.
+
 ## Credits and licenses
 
 - Firmware: GPL v3 or later, same as NanoVNA-D. See the source headers.
