@@ -523,7 +523,7 @@ static void dt_build_model(void) {
   }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-1.02 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-1.03 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   case V_TUNE:
@@ -730,7 +730,10 @@ static void dt_install_starters(void) {
   bool any = false;
   for (int k = 0; k < DT_STARTER_COUNT; k++) {
     const dt_starter_t *s = &dt_starters[k];
-    if (dt_cal_slot_for(s->f0, s->f1) >= 0 || get_properties(s->slot) != NULL) continue;
+    const properties_t *p = get_properties(s->slot);
+    // A starter from DT-1.02 or earlier had OPEN and SHORT swapped: replace it
+    bool stale = p && p->_reserved == DT_CAL_STARTER && p->_cal_data[CAL_SHORT][0][0] != s->e[2][0][0];
+    if (!stale && (dt_cal_slot_for(s->f0, s->f1) >= 0 || p != NULL)) continue;
     cal_frequency0 = s->f0;
     cal_frequency1 = s->f1;
     cal_sweep_points = DT_STARTER_POINTS;

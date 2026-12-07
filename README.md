@@ -9,7 +9,7 @@ based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.02** (test release). What's new in each version is in
+**Current version: DT-1.03** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
@@ -60,7 +60,8 @@ with annotated pictures of every screen.
   a trim, a storm or a new feedline.
 - **Starter calibrations built in** (HF, VHF/UHF, LoRa/33cm), so a freshly
   flashed H4 measures straight away. They are approximate and say STARTER;
-  calibrating a range with your own kit replaces its starter.
+  calibrating a range with your own kit replaces its starter. (Before DT-1.03
+  they had OPEN and SHORT swapped; see the changelog. Always do your own.)
 - **Help pages**: tap a screen title with a **?** for what the screen does.
 - **75 Ω reference** (Settings) for TV coax and 75 Ω antennas.
 - Powers up on the **last band you used**.

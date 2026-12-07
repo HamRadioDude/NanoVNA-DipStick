@@ -1,6 +1,18 @@
 # Dude Tested firmware changelog
 
-## DT-1.02 (in progress)
+## DT-1.03
+- Fixed: the built-in STARTER calibrations (HF, VHF/UHF and LoRa / 33cm) had
+  OPEN and SHORT swapped. I mixed up the OPEN and SHORT plugs when I made
+  them. SWR was right, but Cable Check called every open cable a SHORT, and
+  the Smith chart and R + jX showed impedances mirrored. The starters are
+  corrected, and an old swapped starter already on your H4 is replaced at
+  power-on. Calibrations you made yourself are never touched.
+- The starters are better now, but they come from another H4: always
+  calibrate each range with your own kit. If every cable reads SHORT in
+  Cable Check, check your own calibration plugs the same way: an empty
+  PORT 1 is always a true OPEN.
+
+## DT-1.02
 - Settings → About: two QR codes, Buy Me a Coffee and the Dude Tested YouTube
   channel, drawn dark on white so phones scan them on any theme.
 - Cable Check: loss at LoRa 868 and 915 MHz too, measured with your LoRa / 33cm

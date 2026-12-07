@@ -76,6 +76,7 @@ typedef struct {
   freq_t _cal_frequency0, _cal_frequency1, _frequency0, _frequency1;
   uint16_t _cal_status, _sweep_points, _cal_sweep_points;
   uint8_t _reserved;
+  float _cal_data[5][SWEEP_POINTS_MAX][2];
 } properties_t;
 #define DT_CAL_IMPORTED 0xD1
 #define DT_LOG(...) do {} while (0)
@@ -109,6 +110,7 @@ static freq_t get_sweep_frequency(int t) { return t == ST_CENTER ? frequency0 / 
 static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
 #define VNA_PI 3.14159265358979323846f
 #define vna_atan2f atan2f
+static inline void vna_sincosf(float a, float *sn, float *cs) { a *= 2 * VNA_PI; *sn = sinf(a); *cs = cosf(a); }
 #define vna_log10f_x_10(x) (10.0f * log10f(x))
 typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;   // as in nanovna.h
 #define DT_CABLE_VALID   0x01
@@ -142,6 +144,7 @@ static int load_properties(int id) {
 }
 static int caldata_save(int id) {
   slots[id] = (properties_t){cal_frequency0, cal_frequency1, frequency0, frequency1, cal_status, sweep_points, cal_sweep_points, current_props._reserved};
+  memcpy(slots[id]._cal_data, cal_data, sizeof cal_data);
   slot_used[id] = true;
   return 0;
 }
@@ -166,7 +169,7 @@ static void lcd_bulk(int x, int y, int w, int h) {
 //------------------------------------------------------------------------------
 enum { PART_ANTENNA, PART_OPEN, PART_SHORT, PART_LOAD, PART_NOTHING, PART_CABLE };
 // Cable on PORT 1: length, velocity factor, far end (+1 open, -1 short, 0.1 an antenna), loss k*sqrt(MHz) dB per 10 m
-static double cab_len = 10, cab_vf = 0.78, cab_end = 1, cab_k = 0.05;
+static double cab_len = 10, cab_vf = 0.78, cab_end = 1, cab_k = 0.05; static int cab_disp;
 static int attached = PART_ANTENNA;
 static struct { double fr, rr, q; } res[4] = {{14.05e6, 60, 12}}; static int n_res = 1;
 
@@ -184,7 +187,9 @@ static double complex part_gamma(int part, double f) {
     case PART_LOAD: return 0;
     case PART_CABLE: {
       double loss_db = cab_k * sqrt(f / 1e6) * cab_len / 10;          // one way
-      return cab_end * pow(10, -2 * loss_db / 20) * cexp(-I * 4 * M_PI * f * cab_len / (cab_vf * 299792458.0));
+      // Real coax: skin-effect loss comes with an equal extra phase lag (alpha = beta_extra, in nepers)
+      double extra = cab_disp * 2 * loss_db / 8.686;
+      return cab_end * pow(10, -2 * loss_db / 20) * cexp(-I * (4 * M_PI * f * cab_len / (cab_vf * 299792458.0) + extra));
     }
   }
   return antenna_gamma(f);
@@ -197,10 +202,12 @@ static double complex raw_reading(int part, double f) {
   return gain * part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9) + 0.02;
 }
 
+static int glitch;
 static void sim_sweep(void) {
   for (int i = 0; i < sweep_points; i++) {
     double f = getFrequency(i);
     double complex g = (cal_status & CALSTAT_APPLY) ? part_gamma(attached, f) : raw_reading(attached, f);
+    if (glitch && sweep_points > 50 && (i == 23 || i == 117)) g = -g;   // one-point spikes, as at a generator mode change
     measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
   }
 }
@@ -287,6 +294,15 @@ int main(void) {
   expect("starter calibrations installed in the 3 preset slots", slot_used[0] && slot_used[1] && slot_used[2] &&
          slots[0]._reserved == DT_CAL_STARTER && slots[1]._cal_frequency0 == 45000000 && slots[2]._cal_sweep_points == 51);
   expect("named STARTER", !strcmp(dt_slot_name(0), "STARTER"));
+  expect("HF starter: OPEN and SHORT the right way round (ER > 0, ES < 0 at the H4's HF)",
+         slots[0]._cal_data[CAL_SHORT][0][0] > 0.5f && slots[0]._cal_data[CAL_OPEN][0][0] < -0.1f);
+  { properties_t keep = slots[0];                       // a DT-1.02 starter: OPEN and SHORT swapped
+    for (int t = 1; t <= 2; t++) for (int i = 0; i < 51; i++) { slots[0]._cal_data[t][i][0] *= -1; slots[0]._cal_data[t][i][1] *= -1; }
+    dt_install_starters();
+    expect("an old swapped starter is replaced on start", slots[0]._cal_data[CAL_SHORT][0][0] == keep._cal_data[CAL_SHORT][0][0]);
+    slots[0]._reserved = 0; slots[0]._cal_data[CAL_SHORT][0][0] = -0.75f; dt_install_starters();
+    expect("a calibration of your own is never touched", slots[0]._reserved == 0 && slots[0]._cal_data[CAL_SHORT][0][0] == -0.75f);
+    slots[0] = keep; }
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
   expect("20m measures straight away on the starter: STARTER CAL in the bar", M.cal == 2 && !M.uncal);
   dt_render(); shot("check_starter");
@@ -644,6 +660,14 @@ int main(void) {
   expect("shorted far end: flagged, distance to it", (M.cab_flags & DT_CABLE_SHORT) && fabs(M.cab_len - 25) < 0.25);
   dt_render(); shot("cable_short");
   cab_end = 0.1; push(); dt_build_model(); expect("antenna still on the end: says so", (M.cab_flags & DT_CABLE_LOADED));
+  { int ci = DT_COAX_IDX; while (DT_COAX_IDX != 0) jog(1);
+    double L[] = {0.3, 5, 10, 14.2, 15.4, 50}; for (int d = 0; d < 3; d++) for (int i = 0; i < 6; i++) {
+    cab_disp = d; glitch = d >= 5; cab_vf = 0.66; cab_k = 0.173; cab_end = 1; cab_len = L[i]; push(); dt_build_model();
+    printf("     RG-58 %5.1f m open, disp %d glitch %d: %.2f m %s\n", L[i], d % 5, glitch, M.cab_len, (M.cab_flags & DT_CABLE_SHORT) ? "SHORT" : "open");
+    expect("open far end reads open", !(M.cab_flags & DT_CABLE_SHORT));
+    cab_end = -1; push(); dt_build_model(); expect("shorted far end reads short", (M.cab_flags & DT_CABLE_SHORT) != 0); }
+    glitch = 0;
+    cab_disp = 0; cab_vf = 0.78; cab_k = 0.05; (void)ci; }
   cab_end = 1; cab_len = 10;
   { properties_t s0 = slots[0], s1 = slots[1], s2 = slots[2]; bool u0 = slot_used[0], u1 = slot_used[1], u2 = slot_used[2];
     slot_used[0] = slot_used[1] = false;
