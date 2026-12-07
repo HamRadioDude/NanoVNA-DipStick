@@ -3,6 +3,9 @@
 ## DT-1.02 (in progress)
 - Settings → About: two QR codes, Buy Me a Coffee and the Dude Tested YouTube
   channel, drawn dark on white so phones scan them on any theme.
+- Cable Check: loss at LoRa 868 and 915 MHz too, measured with your LoRa / 33cm
+  calibration when you have one. The loss table now has 12 bands, and long
+  lists tighten their rows to fit the screen.
 
 ## DT-1.01
 - Cable Check: loss on the band you're using ("LOSS ON 20m"), plus the other

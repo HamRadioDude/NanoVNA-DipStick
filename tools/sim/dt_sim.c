@@ -627,8 +627,10 @@ int main(void) {
   dt_render(); expect("cable screen fits", !dt_gfx_overflow()); shot("cable_10m");
   dt_build_model(); expect("20m in use: LOSS ON 20m shown", M.cab_band && !strcmp(M.cab_band, "20m") && fabs(M.cab_loss_band - 0.05 * sqrt(14.175)) < 0.05);
   key(2); expect_view(V_CABLE_TBL, -1); dt_build_model();
-  expect("loss table: 10 bands, all measured", M.n_items == 10 && strcmp(M.items[0].value, "-") && strcmp(M.items[9].value, "-"));
-  printf("     table: 160m %s | 20m %s | 70cm %s\n", M.items[0].value, M.items[3].value, M.items[9].value);
+  expect("loss table: 12 bands, all measured, LoRa too", M.n_items == 12 && strcmp(M.items[0].value, "-") && strcmp(M.items[9].value, "-")
+         && strcmp(M.items[10].value, "-") && strcmp(M.items[11].value, "-"));
+  printf("     table: 160m %s | 20m %s | 70cm %s | LoRa 915 %s\n", M.items[0].value, M.items[3].value, M.items[9].value, M.items[11].value);
+  expect("LoRa 915 loss within 0.1 dB", fabs(atof(M.items[11].value) - 0.05 * sqrt(915.0)) < 0.1);
   expect("per 100 ft from the length", strstr(M.items[3].value, "/100ft") != NULL);
   dt_render(); expect("table fits", !dt_gfx_overflow()); shot("cable_table");
   push(); expect_view(V_CABLE, -1);
@@ -644,7 +646,9 @@ int main(void) {
   cab_end = 0.1; push(); dt_build_model(); expect("antenna still on the end: says so", (M.cab_flags & DT_CABLE_LOADED));
   cab_end = 1; cab_len = 10;
   { properties_t s0 = slots[0], s1 = slots[1], s2 = slots[2]; bool u0 = slot_used[0], u1 = slot_used[1], u2 = slot_used[2];
-    slot_used[0] = slot_used[1] = slot_used[2] = false;
+    slot_used[0] = slot_used[1] = false;
+    push(); dt_build_model(); expect("only a LoRa calibration: still measures", !M.cab_nocal);
+    slot_used[2] = false;
     push(); dt_build_model(); expect("no calibration: asks for one", M.cab_nocal && !M.cab_flags);
     slots[0] = s0; slots[1] = s1; slots[2] = s2; slot_used[0] = u0; slot_used[1] = u1; slot_used[2] = u2; }
   key(3); expect_view(V_MENU, M_CABLE);

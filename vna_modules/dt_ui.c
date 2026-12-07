@@ -44,6 +44,7 @@ static char *dt_cat(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; re
 static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
   {"160m", 1850000}, {"80m", 3650000}, {"40m", 7150000}, {"20m", 14175000}, {"15m", 21225000},
   {"10m", 28500000}, {"6m", 50300000}, {"2m", 146000000}, {"1.25m", 223500000}, {"70cm", 440000000},
+  {"LoRa 868", 868000000}, {"LoRa 915", 915000000},
 };
 #define DT_LOSS_TBL ((int)(sizeof dt_loss_tbl / sizeof dt_loss_tbl[0]))
 #define DT_C_MPS      299792458.0f
@@ -93,7 +94,7 @@ static struct {
   uint8_t cab_busy, cab_nocal;
   dt_cable_t cab;
   float cab_loss_hf, cab_loss_vhf, cab_loss_band;
-  float cab_tbl[10];                   // loss per dt_loss_tbl entry, < 0 = not measured
+  float cab_tbl[DT_LOSS_TBL];          // loss per dt_loss_tbl entry, < 0 = not measured
   int8_t cab_band;                     // band whose loss is in cab_loss_band, -1 none
   systime_t band_time;                 // when it changed
   // tune mode
@@ -315,7 +316,7 @@ static const char *dt_help_text(uint8_t view) {
   case V_TUNE:     return "#TUNE MODE\nOne frequency, measured live: for adjusting a tuner, a matching network or a whip while you watch.\n"
                           "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
   case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it), pick the coax type and press MEASURE.\n"
-                          "Length comes from the coax's velocity factor, so the right type matters. Loss is one way through the whole run: on the band you last used, and for every band under TABLE.\n"
+                          "Length comes from the coax's velocity factor, so the right type matters. Loss is one way through the whole run: on the band you last used, and for every band under TABLE. The LoRa rows need a LoRa / 33cm calibration.\n"
                           "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
   case V_CHART:    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
                           "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
@@ -880,8 +881,9 @@ static void dt_multi_reset(void) {
 }
 
 //------------------------------------------------------------------------------
-// Cable Check: sweep with the HF calibration (long cables, loss at 28 MHz), and
-// with the VHF/UHF one for short cables (finer) and loss at 146 MHz
+// Cable Check: sweep with the HF calibration (long cables, loss at 28 MHz), with
+// the VHF/UHF one for short cables (finer) and loss at 146 MHz, and with the
+// LoRa one, when there is one, for loss at 868 and 915 MHz
 //------------------------------------------------------------------------------
 // Loss at every table band, and the band in use, that this sweep covers
 static void dt_cable_losses(void) {
@@ -895,13 +897,15 @@ static void dt_cable_losses(void) {
 
 static void dt_cable_measure(void) {
   int sa = dt_cal_slot_for(3000000, 28000000), sb = dt_cal_slot_for(50000000, 200000000);
+  int sc = dt_cal_slot_for(860000000, 930000000);
+  if (sc == sa || sc == sb) sc = -1;              // already swept
   U.cab.flags = 0; U.cab_loss_hf = U.cab_loss_vhf = U.cab_loss_band = -1; U.cab_band = -1;
   for (int i = 0; i < DT_LOSS_TBL; i++) U.cab_tbl[i] = -1;
-  U.cab_nocal = sa < 0 && sb < 0;
+  U.cab_nocal = sa < 0 && sb < 0 && sc < 0;
   if (U.cab_nocal) { U.dirty = true; return; }
   U.cab_busy = 1;
   dt_render();
-  dt_cable_t a = {0}, b = {0};
+  dt_cable_t a = {0}, b = {0}, c = {0};
   if (sa >= 0) {
     load_properties(sa);
     dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
@@ -915,11 +919,17 @@ static void dt_cable_measure(void) {
     dt_cable_analyze(&b, 50000000, 146000000);
     if (!(b.flags & DT_CABLE_LOADED)) { U.cab_loss_vhf = b.loss_hi; dt_cable_losses(); }
   }
+  if (sc >= 0) {                                  // LoRa: loss only (too fine to follow long cables)
+    load_properties(sc);
+    dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+    dt_cable_analyze(&c, 868000000, 915000000);
+    if (!(c.flags & DT_CABLE_LOADED)) dt_cable_losses();
+  }
   // Short cables: the VHF sweep turns the phase further, so it is finer.
   // Long ones: only the HF sweep can follow the phase without skipping turns.
   bool a_ok = (a.flags & DT_CABLE_VALID) && !(a.flags & DT_CABLE_ALIAS);
   bool b_ok = (b.flags & DT_CABLE_VALID) && !(b.flags & DT_CABLE_ALIAS);
-  U.cab = b_ok && (!a_ok || len_a < 15.0f) ? b : a_ok ? a : (a.flags ? a : b);
+  U.cab = b_ok && (!a_ok || len_a < 15.0f) ? b : a_ok ? a : (a.flags ? a : b.flags ? b : c);
   U.cab_busy = 0;
   last_button = 0;
   if (dt_band >= 0) dt_select_band(dt_band);
