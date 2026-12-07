@@ -221,7 +221,10 @@ static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
 
 // Scripted input
 static uint16_t q_btn, q_release; static int q_touch_x = -1, q_touch_y = -1, q_touch_phase;
-static int get_buttons(void) { return 0; }
+// Jog held: get_buttons reports the direction until sim_now passes hold_until
+static systime_t hold_until; static int hold_mask;
+static int get_buttons(void) { return sim_now < hold_until ? hold_mask : 0; }
+static systime_t last_button_down_ticks;
 static uint16_t btn_check(void) { uint16_t v = q_btn; q_btn = 0; return v; }
 static uint16_t btn_wait_release(void) { return q_release; }
 static int touch_check(void) { if (q_touch_phase == 1) { q_touch_phase = 2; return EVT_TOUCH_PRESSED; } return EVT_TOUCH_RELEASED; }
@@ -264,7 +267,8 @@ static void expect_view(int v, int sel) {
 static void act(void) { operation_requested |= OP_LEVER; dt_ui_input(); loop_once(); }
 static void push(void)      { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_SINGLE_CLICK; act(); }
 static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_DOWN_LONG; act(); }
-static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }   // d > 0: down the screen (wheel signal is swapped in portrait)
+static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
+static void jog_hold(int d, int ms) { hold_mask = d > 0 ? BUTTON_UP : BUTTON_DOWN; hold_until = sim_now + ms; jog(d); hold_until = 0; }   // d > 0: down the screen (wheel signal is swapped in portrait)
 static void tap(int x, int y) {   // portrait coordinates -> landscape touch (default orientation)
   q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; q_touch_phase = 1;
   operation_requested |= OP_TOUCH; dt_ui_input(); loop_once();
@@ -678,6 +682,22 @@ int main(void) {
   { int b = dt_band; dt_band = 18; U.chart = DT_CHART_RX; dt_go(V_CHART, 0); DT_CFG_FLAGS |= DT_FLAG_Z75;
     current_props._reserved = DT_CAL_STARTER; dt_render(); shot("status_busiest");
     DT_CFG_FLAGS &= ~DT_FLAG_Z75; current_props._reserved = 0; dt_band = b; }
+
+  printf("11d. Holding the jog keeps moving\n");
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
+  { freq_t t0 = dt_target_freq; jog(1); freq_t step = dt_target_freq - t0;
+    t0 = dt_target_freq; jog_hold(1, 300);
+    expect("a short press (under 0.4 s) moves once", dt_target_freq - t0 == step);
+    t0 = dt_target_freq; jog_hold(-1, 1400);
+    printf("     held 1.4 s: %d steps\n", (int)((t0 - dt_target_freq) / step));
+    expect("held 1.4 s: keeps moving (about 8 steps)", t0 - dt_target_freq >= 6 * step && t0 - dt_target_freq <= 12 * step); }
+  dt_tune_open(); loop_once();
+  { freq_t f0 = U.tune_f; jog_hold(1, 5000); int n = (int)((U.tune_f - f0) / dt_tune_steps[U.tune_step]);
+    printf("     Tune held 5 s: %d steps\n", n);
+    expect("held 5 s in Tune: speeds up (more than 50 steps)", n > 50); }
+  key(4);
+  dt_go(V_CABLE, 0); { int c = DT_COAX_IDX; jog_hold(1, 2000); expect("Cable Check coax: no repeat (each step is saved)", DT_COAX_IDX == (c + 1) % DT_COAX_COUNT); }
+  DT_CFG_THEME &= 0x0F;
 
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();

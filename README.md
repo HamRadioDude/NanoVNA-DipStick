@@ -152,7 +152,8 @@ adapter). Redo it when you change cables or adapters.
 | Cable Check | coax type | measure | main menu |
 | Help pages | | back | back |
 
-The soft keys along the bottom and the list rows also work by touch. In
+Hold the jog up or down to keep moving; the longer you hold, the faster it
+goes. The soft keys along the bottom and the list rows also work by touch. In
 Antenna Check, tap the TARGET row to put the target back at the band center;
 on a chart, tap to put the marker there. Tap a title with a **?** for help.
 (Holding the jog *in* at power-on enters DFU update mode on the H4.)

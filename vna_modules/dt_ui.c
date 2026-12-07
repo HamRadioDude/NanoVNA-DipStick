@@ -306,7 +306,7 @@ static const char *const dt_menu_notes[M_COUNT] = {
 // Help pages: '#' starts a heading line, '\n' a new paragraph
 static const char *dt_help_text(uint8_t view) {
   switch (view) {
-  case V_MENU:     return "#GETTING AROUND\nRoll the jog to move, push it to open. Hold the push to go back. You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
+  case V_MENU:     return "#GETTING AROUND\nRoll the jog to move (hold it to keep going), push it to open. Hold the push to go back. You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
                           "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then the built-in STARTER calibrations give rough readings.";
   case V_CHECK:    return "#ANTENNA CHECK\nThe big number is the SWR at your TARGET frequency, rated GOOD / OK / HIGH and in stars. BEST SWR shows the lowest point of the sweep and where it is.\n"
                           "#TRIMMING\nSHORTEN means the dip is below your target: the antenna is too long. LENGTHEN means it is too short. Roll the jog to move the target, tap TARGET to reset it.\n"
@@ -1468,6 +1468,30 @@ static void dt_touch(int lx, int ly) {
   }
 }
 
+// Jog held up or down: keep moving until it is let go. Starts after 0.4 s,
+// then about 8 steps a second, speeding up the longer it is held. The screen
+// updates every step; sweeps wait until the jog is released.
+#define DT_HOLD_DELAY   MS2ST(400)
+static void dt_jog_hold(int d) {
+  if (U.view == V_CABLE) return;                   // each coax step is saved: no repeat
+  systime_t t0 = chVTGetSystemTimeX(), last = t0;
+  int n = 0;
+  if (U.dirty) dt_render();
+  while (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) {
+    chThdSleepMilliseconds(10);
+    systime_t now = chVTGetSystemTimeX();
+    if (now - t0 < DT_HOLD_DELAY) continue;
+    if (now - last < (n < 8 ? MS2ST(120) : MS2ST(60))) continue;
+    last = now;
+    int steps = n < 24 ? 1 : n < 48 ? 3 : 8;      // faster after 2 s, faster still after 4 s
+    for (int i = 0; i < steps; i++) dt_move(d);
+    n++;
+    if (U.dirty) dt_render();
+  }
+  last_button = get_buttons();                     // the release is not a new press
+  last_button_down_ticks = chVTGetSystemTimeX();
+}
+
 static void dt_ui_input(void) {
   if (operation_requested & OP_LEVER) {
     uint16_t status = btn_check();
@@ -1484,7 +1508,7 @@ static void dt_ui_input(void) {
     int d = (status & EVT_UP) ? 1 : (status & EVT_DOWN) ? -1 : 0;
     if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) d = -d;
     if (DT_CFG_FLAGS & DT_FLAG_JOG_REV) d = -d;
-    if (d) dt_move(d);
+    if (d) { dt_move(d); dt_jog_hold(d); }
   }
   if (operation_requested & OP_TOUCH) {
     int status = touch_check();

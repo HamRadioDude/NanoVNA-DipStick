@@ -7,6 +7,9 @@
   way through the cable and per 100 ft (or 100 m) from the measured length.
   Bands losing more than 3 dB (half the power) show in orange.
 - Cable Check keys: COAX, FT / M, TABLE, MENU, MEASURE.
+- Hold the jog up or down to keep moving: after 0.4 s it repeats (target
+  frequency, Tune frequency, chart marker, lists), and speeds up after 2 s
+  and 4 s. Let go to stop.
 
 ## DT-1.0
 - **Classic Mode removed** from the H4 build: DipStick draws every screen.
