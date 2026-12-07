@@ -12,6 +12,10 @@ screens, flash stock NanoVNA-D.
 **Current version: DT-1.0** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
+**User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
+with annotated pictures of every screen. It is written for DT-1.01, so the
+cable loss table and hold-to-repeat jog it describes are not in DT-1.0 yet.
+
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
 |---|---|---|---|
 | ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |
