@@ -79,7 +79,10 @@ supported by these screens yet (not enough flash).
 
 Flashing can't damage an H4: the update (DFU) mode is built into the chip and
 can't be erased, so a flash that goes wrong is always recoverable (see
-*If it won't start* below).
+*If it won't start* below). DipStick is a test release and, like any
+third-party firmware, you install it **at your own risk**.
+
+**Before you start**
 
 1. Download `NanoVNA-H4_DT-x.y.bin` from [Releases](../../releases). Check its
    SHA-256 against the one on the release page, and make sure it is the **H4**
@@ -87,38 +90,56 @@ can't be erased, so a flash that goes wrong is always recoverable (see
 2. Charge the H4 and use a good USB data cable. Don't unplug it while flashing.
 3. Put the H4 in update (DFU) mode: Settings → Firmware update (press twice),
    or hold the jog button in while switching on. The screen stays dark.
-4. Install **dfu-util** (works on Windows, Mac and Linux):
-   - **Windows**: download the
-     [dfu-util binaries](https://dfu-util.sourceforge.net/releases/dfu-util-0.11-binaries.tar.xz)
-     and unpack them. If `dfu-util -l` doesn't list the H4, install the WinUSB
-     driver for "STM32 BOOTLOADER" with [Zadig](https://zadig.akeo.ie/).
-   - **Mac**: `brew install dfu-util`. **Linux**: your package manager.
-5. **Back up what's on it now** (firmware, settings and calibrations):
+
+**Windows, the easy way: STM32CubeProgrammer** (free from ST)
+
+1. Choose **USB**, then **Connect**.
+2. Look at **Target information → NVM size**:
+   - **256 KB**: carry on below.
+   - **128 KB**: stop here and use dfu-util instead. CubeProgrammer won't write
+     DipStick on these (*"Operation exceeds memory limits"*), and may not back
+     up your calibrations either. See *128 KB units* below.
+3. **Back up**: on the Device memory tab, address `0x08000000`, size `0x40000`
+   (256 KB), **Read**, then **Save as** `h4-backup.bin`.
+4. **Erasing & Programming**: the `.bin`, start address `0x08000000`,
+   **Start Programming**. Leave "Full chip erase" unticked (it wipes your
+   calibrations), and never change the **Option bytes** (that can lock the chip).
+
+**Mac, Linux, or any H4 that shows 128 KB: dfu-util**
+
+1. Install it. **Windows**:
+   [dfu-util binaries](https://dfu-util.sourceforge.net/releases/dfu-util-0.11-binaries.tar.xz);
+   if `dfu-util -l` doesn't list the H4, install the WinUSB driver for
+   "STM32 BOOTLOADER" with [Zadig](https://zadig.akeo.ie/).
+   **Mac**: `brew install dfu-util`. **Linux**: your package manager.
+2. Back up (firmware, settings and calibrations):
    ```
    dfu-util -d 0483:df11 -a 0 -s 0x08000000:262144 -U h4-backup.bin
    ```
-6. Flash it:
+3. Flash:
    ```
    dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H4_DT-x.y.bin
    ```
-7. Switch it off and on. Check Settings → Generator chip matches your H4's
-   oscillator chip; updates can reset it. Most new units are MS5351; hardware
-   version **4.4_ZK** (on the back label) is **SWC5351**.
 
-**STM32CubeProgrammer** also works on many H4s (USB → Connect → Erasing &
-Programming → the `.bin`, start address `0x08000000` → Start Programming).
-Never tick "Full chip erase" (it wipes your calibrations) and never change the
-**Option bytes** (that can lock the chip). If it stops with *"Operation exceeds
-memory limits"*, your H4's chip reports 128 KB of flash and DipStick is a little
-bigger: nothing was written, so use dfu-util above. Every H4 build, stock
-NanoVNA-D included, already uses the full 256 KB (settings and calibrations live
-at the top of it), so this is only CubeProgrammer's size check.
+**After flashing**: switch it off and on. Check Settings → Generator chip
+matches your H4's oscillator chip; updates can reset it. Most new units are
+MS5351; hardware version **4.4_ZK** (on the back label) is **SWC5351**.
+
+### 128 KB units
+
+The H4's chip comes in a 128 KB and a 256 KB version made from the same silicon;
+ST only guarantees the first 128 KB on the cheaper one. Every H4 build, stock
+NanoVNA-D included, uses the full 256 KB (settings and calibrations live at the
+top of it), so these units already rely on that memory, and they normally work.
+DipStick has been tested on 256 KB units; on a unit that reports 128 KB it is
+**untested and at your own risk**. If calibrations don't survive switching off
+and on, that is the likely cause: please open an issue.
 
 ### If it won't start
 
 Hold the jog button in while switching it on: the screen stays dark and the H4
-is in update mode. Flash your backup (`-D h4-backup.bin`, same command as step
-6), DipStick again, or the H4 file from
+is in update mode. Flash your backup (`h4-backup.bin`, the same way you flash
+DipStick), DipStick again, or the H4 file from
 [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
 
 ### Do I need to load calibrations?
