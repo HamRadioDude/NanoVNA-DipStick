@@ -1,0 +1,51 @@
+# Every push and pull request: build the H4 firmware (the linker stops the
+# build if flash or fixed RAM go over their limits) and run the PC simulator.
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the ARM toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+
+      - name: Build NanoVNA-H4 firmware
+        run: make -j"$(nproc)" TARGET=F303
+
+      - name: Size report
+        run: |
+          arm-none-eabi-size build/H4.elf
+          heap=$(grep -oP '0x[0-9a-f]+(?=\s+__heap_base__ = )' build/H4.map | head -1)
+          ram=$(( heap - 0x20000000 ))
+          bin=$(stat -c %s build/H4.bin)
+          echo "### Size" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Firmware: $bin bytes (limit 186368, before the calibration area)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Fixed RAM: $ram bytes (limit 32768, guaranteed on 128 KB-reporting H4s)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the simulator tests
+        working-directory: tools/sim
+        run: |
+          gcc -O1 -w -I../.. -I../../vna_modules -o dt_sim dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+          mkdir -p out
+          ./dt_sim | tee sim.log
+          grep -q "ALL PASSED" sim.log
+
+      - name: Keep the firmware and screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: H4-firmware-and-screens
+          path: |
+            build/H4.bin
+            tools/sim/out/
+          retention-days: 14
