@@ -23,6 +23,32 @@ with annotated pictures of every screen.
 |---|---|---|---|
 | ![SWR chart](doc/dt/chart-swr.png) | ![Smith chart](doc/dt/chart-smith.png) | ![Cable Check](doc/dt/cable-check.png) | ![Settings](doc/dt/settings.png) |
 
+## DipStick Lite for the 2.8" NanoVNA-H
+
+Got the smaller **2.8" NanoVNA-H** instead of the H4? **DipStick Lite** puts
+DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
+Check and the calibration wizard, in portrait with the ports on top. It uses
+the H's stock font (the H's chip has a third of the H4's room), so it is plainer
+to look at, but it does the same job.
+
+**Current version: Lite 0.3** (test release, pre-release on the Releases page).
+
+| Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Calibrate |
+|---|---|---|---|---|---|
+| ![Menu](doc/dt-lite/menu.png) | ![Antenna Check](doc/dt-lite/antenna-check.png) | ![Tune Mode](doc/dt-lite/tune.png) | ![SWR Chart](doc/dt-lite/swr-chart.png) | ![Cable Check](doc/dt-lite/cable-check.png) | ![Calibrate](doc/dt-lite/calibrate.png) |
+
+- **Install** the same way as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin`.
+  The H's chip (STM32F072) is always 128 KB, so the H4's 128 KB caveat doesn't
+  apply. Back up with size `0x20000` (128 KB) instead of `0x40000`. Never flash
+  the H4 file onto an H, or the Lite file onto an H4.
+- **Update mode**: Menu → Firmware update (press twice), or hold the jog
+  button in while switching on.
+- **Calibrations** already saved on your H aren't erased. DipStick Lite uses
+  calibration slots 0 (HF ALL, 1.5 to 31 MHz), 1 (VHF/UHF) and 2 (LoRa/33cm);
+  calibrate each range you use before trusting a reading.
+- **Screen** and **Jog** in the menu turn the picture the other way up or
+  reverse the jog, if your H is built differently.
+
 ## Features
 
 - **Portrait, ports on top**, like a handheld analyzer. Big, smooth text
@@ -74,8 +100,8 @@ with annotated pictures of every screen.
 
 ## Install
 
-Hardware: **NanoVNA-H4** (STM32F303, 4" screen). The 2.8" NanoVNA-H is not
-supported by these screens yet (not enough flash).
+Hardware: **NanoVNA-H4** (STM32F303, 4" screen). For the 2.8" NanoVNA-H, see
+*DipStick Lite* above.
 
 Flashing can't damage an H4: the update (DFU) mode is built into the chip and
 can't be erased, so a flash that goes wrong is always recoverable (see
@@ -214,10 +240,11 @@ on a chart, tap to put the marker there. Tap a title with a **?** for help.
 ```
 git clone --recurse-submodules https://github.com/hamradiodude/<this-repo>.git
 cd <this-repo>
-make TARGET=F303          # build/H4.bin
+make TARGET=F303          # build/H4.bin  (DipStick, NanoVNA-H4)
+make TARGET=F072          # build/H.bin   (DipStick Lite, 2.8" NanoVNA-H)
 ```
-Needs `arm-none-eabi-gcc` (tested with 13.2). The DT screens are enabled for
-the F303 (H4) target only.
+Needs `arm-none-eabi-gcc` (tested with 13.2). Run `make clean` between the two
+targets.
 
 ### Source map
 
@@ -230,6 +257,7 @@ the F303 (H4) target only.
 | `vna_modules/dt_plot.c` | What the H4 build keeps of `plot.c` (DipStick draws every screen) |
 | `vna_modules/dt_starter.c` | Built-in starter calibrations (generated data) |
 | `vna_modules/dt_fonts.c` | Generated font bitmaps (see `tools/dtfont.py`, `vna_modules/FONTS-LICENSE.md`) |
+| `vna_modules/dtl_ui.c` | DipStick Lite (NanoVNA-H): every screen, drawn with the stock LCD text and fill functions |
 | `tools/sim/dt_sim.c` | PC simulator: runs the real UI and analyzer code against a simulated antenna, cal parts, jog, touch and LCD |
 
 ### Testing on a PC
@@ -243,6 +271,14 @@ mkdir -p out && ./dt_sim
 It walks every screen and path (calibration with wrong parts, bands, multi-band
 scan, charts, a simulated coax for Cable Check, settings, help) and saves
 screenshots to `out/`.
+
+DipStick Lite has its own simulator, which also checks that a sweep redraws the
+screen in place without blanking it:
+```
+cd tools/sim
+gcc -O1 -w -o dtl_sim dtl_sim.c -lm
+mkdir -p out_lite && ./dtl_sim
+```
 
 ## Credits and licenses
 

@@ -294,7 +294,7 @@ static void ui_enter_dfu(void) { dfu_entered++; }
 static int fails, shot_n;
 static void loop_once(void) { sim_sweep(); dt_ui_draw(REDRAW_PLOT); sim_now += 300; }
 static void shot(const char *name) {
-  char path[256]; snprintf(path, sizeof path, "out_lite_p/%02d_%s.ppm", ++shot_n, name);
+  char path[256]; snprintf(path, sizeof path, "out_lite/%02d_%s.ppm", ++shot_n, name);
   FILE *f = fopen(path, "wb"); fprintf(f, "P6 240 320 255\n"); fwrite(fb, 1, sizeof fb, f); fclose(f);
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }

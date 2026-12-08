@@ -1,5 +1,6 @@
 # Every push and pull request: build the H4 firmware (the linker stops the
-# build if flash or fixed RAM go over their limits) and run the PC simulator.
+# build if flash or fixed RAM go over their limits), build DipStick Lite for
+# the 2.8" NanoVNA-H, and run both PC simulators.
 name: Build and test
 
 on:
@@ -41,11 +42,29 @@ jobs:
           ./dt_sim | tee sim.log
           grep -q "ALL PASSED" sim.log
 
+      - name: Run the DipStick Lite simulator tests
+        working-directory: tools/sim
+        run: |
+          gcc -O1 -w -o dtl_sim dtl_sim.c -lm
+          mkdir -p out_lite
+          ./dtl_sim | tee sim_lite.log
+          grep -q "ALL PASSED" sim_lite.log
+
+      - name: Build DipStick Lite (NanoVNA-H)
+        run: |
+          cp build/H4.bin H4.bin
+          make clean
+          make -j"$(nproc)" TARGET=F072
+          arm-none-eabi-size build/H.elf
+          echo "- DipStick Lite: $(stat -c %s build/H.bin) bytes (limit 98304)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Keep the firmware and screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: H4-firmware-and-screens
+          name: firmware-and-screens
           path: |
-            build/H4.bin
+            H4.bin
+            build/H.bin
             tools/sim/out/
+            tools/sim/out_lite/
           retention-days: 14

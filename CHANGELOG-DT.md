@@ -1,5 +1,14 @@
 # Dude Tested firmware changelog
 
+## DipStick Lite 0.3 (2.8" NanoVNA-H, first public test)
+- DipStick for the 2.8" NanoVNA-H: Antenna Check, Tune Mode, SWR Chart, Cable
+  Check and the calibration wizard (HF ALL, VHF/UHF, LoRa/33cm), in portrait
+  with the ports on top, using the H's stock font.
+- Sweeps redraw values in place instead of clearing the screen, so nothing
+  blinks once a second.
+- Menu: Firmware update (press twice), Screen (turn it the other way up), Jog
+  (reverse), Touch cal, Generator chip, About (tap five times).
+
 ## DT-1.05
 - The DUDE APPROVED easter egg no longer flickers on and off when the SWR
   hovers around 1.00: it has moved to the About screen (tap it five times).
