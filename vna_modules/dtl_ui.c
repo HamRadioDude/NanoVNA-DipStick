@@ -44,9 +44,9 @@ void lcd_set_rotation(uint8_t r);
 #define C_KEY    RGB565(40, 40, 40)
 
 enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT };
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_TOUCH, LM_ABOUT, LM_COUNT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Calibrate", "Generator", "Screen", "Jog", "Touch cal", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Calibrate", "Generator", "Screen", "Jog", "Touch cal", "Firmware update", "About"
 };
 
 typedef struct { const char *name; freq_t lo, hi; uint8_t slot; } l_calrange_t;
@@ -69,7 +69,8 @@ static const freq_t l_tune_steps[] = {1000, 10000, 100000, 1000000};
 #define L_TUNE_STEPS 4
 
 static struct {
-  bool active, dirty, have;
+  bool active, dirty, have, live;       // dirty: draw it all; live: only what a sweep changed
+  uint8_t mode, dfu_armed;
   uint8_t view, sel, top;
   uint8_t cal_range, cal_step, cal_warn, cal_bad;
   uint8_t tune_step, cab_done, about_taps;
@@ -97,10 +98,24 @@ static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, con
   return w;
 }
 static void l_hline(int y, pixel_t c) { l_fill(0, y, L_W, 1, c); }
+// True while redrawing after a sweep: the screen is not cleared first, values are
+// redrawn in place (text paints its own background), so nothing blinks
+static bool l_live;
+// Text in a fixed-width field: the text, then the rest of the field cleared,
+// so a shorter new value leaves nothing of the old one behind
+static void l_textf(int x, int y, int align, int size, pixel_t fg, pixel_t bg, int fw, const char *s) {
+  int w = l_text(x, y, align, size, fg, bg, s), h = FONT_GET_HEIGHT * size;
+  if (w >= fw) return;
+  int x0 = align == 1 ? x - fw / 2 : align == 2 ? x - fw : x;
+  int tx = align == 1 ? x - w / 2 : align == 2 ? x - w : x;
+  if (tx > x0) l_fill(x0, y, tx - x0, h, bg);
+  if (tx + w < x0 + fw) l_fill(tx + w, y, x0 + fw - tx - w, h, bg);
+}
 
 static void l_fmt_mhz(char *b, int n, freq_t f) { plot_printf(b, n, "%.3f MHz", (float)f / 1e6f); }
 
 static void l_title(const char *t, const char *right) {
+  if (l_live) return;
   l_fill(0, 0, L_W, L_BAR_H, C_ACCENT);
   l_text(4, 4, 0, 1, C_BG, C_ACCENT, "DT");
   l_text(24, 4, 0, 1, C_BG, C_ACCENT, t);
@@ -108,6 +123,7 @@ static void l_title(const char *t, const char *right) {
 }
 
 static void l_keys(const char *a, const char *b, const char *c, const char *d) {
+  if (l_live) return;
   const char *k[4] = {a, b, c, d};
   int w = L_W / 4;
   l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
@@ -131,7 +147,7 @@ static void l_draw_stars(int x, int y, int n) {
 // Bands and sweeps
 //------------------------------------------------------------------------------
 static void l_go(uint8_t v, uint8_t sel) {
-  L.view = v; L.sel = sel; L.top = 0; L.dirty = true; L.about_taps = 0;
+  L.view = v; L.sel = sel; L.top = 0; L.dirty = true; L.about_taps = 0; L.dfu_armed = 0;
 }
 
 static void l_open_band(int b) {
@@ -153,7 +169,7 @@ static void l_band_step(int dir) {
 static void l_tune_apply(void) {
   dt_tune_set(L.tune_f);
   L.tune_best = 0;
-  L.dirty = true;
+  L.live = true;
 }
 
 static void l_tune_open(void) {
@@ -288,6 +304,7 @@ static const char *l_menu_value(int i) {
   if (i == LM_GEN) return gen[config._band_mode % 3];
   if (i == LM_ROT) return (L_CFG_FLAGS & L_FLAG_ROT_ALT) ? "turned" : "ports up";
   if (i == LM_JOG) return (L_CFG_FLAGS & L_FLAG_JOG_REV) ? "reversed" : "normal";
+  if (i == LM_DFU) return L.dfu_armed ? "press again" : "DFU mode";
   return NULL;
 }
 static const char *l_cal_value(int i) {
@@ -303,17 +320,23 @@ static pixel_t l_swr_color(float swr) { return swr <= 1.5f ? C_GOOD : swr <= 2.0
 // A label on the left and a value on the right, small font
 static void l_row(int y, const char *label, const char *value, pixel_t vc) {
   l_text(8, y, 0, 1, C_MUTED, C_BG, label);
-  l_text(L_W - 8, y, 2, 1, vc, C_BG, value);
+  l_textf(L_W - 8, y, 2, 1, vc, C_BG, 150, value);
 }
 // SWR curve across the sweep, 1:1 at the bottom to top:1 at the top, drawn as
-// vertical spans so it never needs the stock line code (landscape only)
-static void l_curve(int gx, int gy, int gw, int gh, float top) {
+// vertical spans. Each point's strip is cleared and its grid lines and marker
+// redrawn just before its span goes in, so a new sweep replaces the old curve
+// strip by strip instead of the whole graph blinking
+static void l_curve(int gx, int gy, int gw, int gh, float top, const int16_t *grid, const pixel_t *gcol, int ng, int mark) {
   int n = sweep_points, py = -1;
   for (int i = 0; i < n; i++) {
+    int x = gx + i * (gw - 2) / (n - 1);
+    int xe = i + 1 < n ? gx + (i + 1) * (gw - 2) / (n - 1) : gx + gw;
+    l_fill(x, gy, xe - x, gh, C_BG);
+    for (int k = 0; k < ng; k++) l_fill(x, grid[k], xe - x, 1, gcol[k]);
+    if (mark >= x && mark < xe) l_fill(mark, gy, 1, gh, C_TEXT);
     float v = dt_swr_point(i);
     if (!(v < top)) v = top;
     int y = gy + gh - 2 - (int)((v - 1.0f) / (top - 1.0f) * (gh - 3));
-    int x = gx + i * (gw - 2) / (n - 1);
     int y0 = py < 0 ? y : (py < y ? py : y), y1 = py < 0 ? y : (py > y ? py : y);
     l_fill(x, y0, 2, y1 - y0 + 2, C_ACCENT);
     py = y;
@@ -322,26 +345,30 @@ static void l_curve(int gx, int gy, int gw, int gh, float top) {
 
 static void l_check_screen(void) {
   char b[32];
-  l_title("ANTENNA CHECK", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
-  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   freq_t target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
   bool ok = L.have && (L.res.flags & 0x80) && !(L.res.flags & 0x40);
+  uint8_t mode = !L.have ? 0 : !ok ? 1 : 2;          // the layout changes with these: draw it all
+  if (mode != L.mode) l_live = false;
+  L.mode = mode;
+  l_title("ANTENNA CHECK", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
+  if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   float t_swr = 99, t_r = 0, t_x = 0;
   if (ok) dt_at_freq(target, &t_swr, &t_r, &t_x);
   // Big SWR at the target, verdict and stars beside it
-  if (!L.have) l_text(8, 34, 0, 2, C_MUTED, C_BG, "Measuring...");
-  else if (!ok) {
+  if (mode == 0) l_text(8, 34, 0, 2, C_MUTED, C_BG, "Measuring...");
+  else if (mode == 1) {
     l_text(8, 26, 0, 4, C_BAD, C_BG, "No load");
     l_text(8, 70, 0, 1, C_MUTED, C_BG, "Check the coax and connector.");
   } else {
     if (t_swr < 10.0f) plot_printf(b, sizeof b, "%.2f", t_swr); else strcpy(b, "HIGH");
     pixel_t c = l_swr_color(t_swr);
-    l_text(8, 26, 0, 5, c, C_BG, b);
-    l_text(L_W - 8, 28, 2, 2, c, C_BG, t_swr <= 1.5f ? "GOOD" : t_swr <= 2.0f ? "OK" : "HIGH");
+    l_textf(8, 26, 0, 5, c, C_BG, 140, b);
+    l_textf(L_W - 8, 28, 2, 2, c, C_BG, 56, t_swr <= 1.5f ? "GOOD" : t_swr <= 2.0f ? "OK" : "HIGH");
     if (l_cal_ok() && !(L.res.flags & 0x20)) l_draw_stars(L_W - 74, 58, l_stars(t_swr));
+    else l_fill(L_W - 74, 58, 70, 10, C_BG);
   }
   int y = 88;
-  l_hline(y - 4, C_LINE);
+  if (!l_live) l_hline(y - 4, C_LINE);
   if (ok) {
     plot_printf(b, sizeof b, "%.2f at %.3f", L.res.swr, (float)L.res.f_dip / 1e6f);
     l_row(y, "BEST SWR", b, C_TEXT); y += 14;
@@ -351,7 +378,10 @@ static void l_check_screen(void) {
   l_fmt_mhz(b, sizeof b, target);
   l_row(y, "TARGET", b, C_ACCENT); y += 20;
   // Trim advice
-  if (!l_cal_ok()) l_text(8, y, 0, 2, C_WARN, C_BG, "NOT CALIBRATED");
+  const char *sub = "";
+  pixel_t ac = C_MUTED;
+  b[0] = 0;
+  if (!l_cal_ok()) { strcpy(b, "NOT CALIBRATED"); ac = C_WARN; }
   else if (ok && !(L.res.flags & 0x20)) {
     float ratio = (float)L.res.f_dip / (float)target;
     float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
@@ -359,48 +389,58 @@ static void l_check_screen(void) {
     else if (L.res.flags & 0x02) strcpy(b, "LENGTHEN");
     else if (pct < 0.3f)         strcpy(b, "ON TARGET");
     else plot_printf(b, sizeof b, "%s %.1f%%", ratio < 1.0f ? "SHORTEN" : "LENGTHEN", pct);
-    l_text(8, y, 0, 2, pct < 0.3f && !(L.res.flags & 0x03) ? C_GOOD : C_ACCENT, C_BG, b);
-    if (L.res.flags & 0x03) l_text(8, y + 24, 0, 1, C_MUTED, C_BG, "The dip is outside the sweep.");
-  } else if (ok) l_text(8, y, 0, 2, C_MUTED, C_BG, "NO DIP: dummy load?");
+    ac = pct < 0.3f && !(L.res.flags & 0x03) ? C_GOOD : C_ACCENT;
+    if (L.res.flags & 0x03) sub = "The dip is outside the sweep.";
+  } else if (ok) strcpy(b, "NO DIP: dummy load?");
+  l_textf(8, y, 0, 2, ac, C_BG, L_W - 16, b);
+  l_textf(8, y + 24, 0, 1, C_MUTED, C_BG, L_W - 16, sub);
   // SWR across the band, 1:1 to 3:1, with the target marked
-  int gx = 8, gy = 178, gw = L_W - 16, gh = 90;
-  l_fill(gx, gy + gh - 1, gw, 1, C_LINE);
-  l_fill(gx, gy + gh / 2, gw, 1, C_LINE);                     // 2:1
-  l_text(gx, gy - 2, 0, 1, C_MUTED, C_BG, "3");
-  l_text(gx, gy + gh / 2 - 11, 0, 1, C_MUTED, C_BG, "2");
-  if (L.have && sweep_points > 1) {
-    l_curve(gx, gy, gw, gh, 3.0f);
-    if (target >= frequency0 && target <= frequency1 && frequency1 > frequency0)
-      l_fill(gx + (int)((float)(target - frequency0) / (float)(frequency1 - frequency0) * (gw - 2)), gy, 1, gh, C_TEXT);
+  int gx = 20, gy = 178, gw = L_W - 28, gh = 90;
+  const int16_t grid[2] = {(int16_t)(gy + gh - 1), (int16_t)(gy + gh / 2)};   // 1:1, 2:1
+  const pixel_t gcol[2] = {C_LINE, C_LINE};
+  if (!l_live) {
+    l_text(8, gy, 0, 1, C_MUTED, C_BG, "3");
+    l_text(8, gy + gh / 2 - 5, 0, 1, C_MUTED, C_BG, "2");
   }
+  if (L.have && sweep_points > 1) {
+    int mark = -1;
+    if (target >= frequency0 && target <= frequency1 && frequency1 > frequency0)
+      mark = gx + (int)((float)(target - frequency0) / (float)(frequency1 - frequency0) * (gw - 2));
+    l_curve(gx, gy, gw, gh, 3.0f, grid, gcol, 2, mark);
+  } else for (int k = 0; k < 2; k++) l_fill(gx, grid[k], gw, 1, gcol[k]);
   l_keys("BAND-", l_cal_ok() ? "BANDS" : "CAL", "BAND+", "MENU");
 }
 
 static void l_tune_screen(void) {
   char b[32];
   l_title("TUNE MODE", NULL);
-  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   if (L.tune_swr > 0 && L.tune_swr < 10.0f) {
     plot_printf(b, sizeof b, "%.2f", L.tune_swr);
-    l_text(8, 26, 0, 5, l_swr_color(L.tune_swr), C_BG, b);
-  } else l_text(8, 26, 0, 5, C_BAD, C_BG, "HIGH");
-  if (L.tune_best > 0) { plot_printf(b, sizeof b, "best %.2f", L.tune_best); l_text(L_W - 8, 32, 2, 1, C_MUTED, C_BG, b); }
+    l_textf(8, 26, 0, 5, l_swr_color(L.tune_swr), C_BG, 140, b);
+  } else l_textf(8, 26, 0, 5, C_BAD, C_BG, 140, "HIGH");
+  b[0] = 0;
+  if (L.tune_best > 0) plot_printf(b, sizeof b, "best %.2f", L.tune_best);
+  l_textf(L_W - 8, 32, 2, 1, C_MUTED, C_BG, 70, b);
   int y = 88;
-  l_hline(y - 4, C_LINE);
+  if (!l_live) l_hline(y - 4, C_LINE);
   l_text(8, y, 0, 1, C_MUTED, C_BG, "FREQUENCY");
   l_fmt_mhz(b, sizeof b, L.tune_f);
-  l_text(8, y + 14, 0, 2, C_ACCENT, C_BG, b); y += 44;
+  l_textf(8, y + 14, 0, 2, C_ACCENT, C_BG, L_W - 16, b); y += 44;
   plot_printf(b, sizeof b, "%u kHz", (unsigned)(l_tune_steps[L.tune_step] / 1000));
   l_row(y, "STEP", b, C_TEXT); y += 14;
   plot_printf(b, sizeof b, "%.1f %c j%.1f", L.tune_r, L.tune_x < 0 ? '-' : '+', L.tune_x < 0 ? -L.tune_x : L.tune_x);
   l_row(y, "IMPEDANCE", b, C_TEXT);
   // Meter: 1 to 3, green to 1.5, yellow to 2
   int mx = 8, my = 200, mw = L_W - 16, mh = 24;
-  l_fill(mx, my, mw, mh, C_KEY);
   float v = L.tune_swr > 0 ? L.tune_swr : 3.0f;
   if (!(v < 3.0f)) v = 3.0f;
   int w = (int)((v - 1.0f) / 2.0f * mw);
-  l_fill(mx, my, w > 2 ? w : 2, mh, l_swr_color(v));
+  if (w < 2) w = 2;
+  if (w > mw) w = mw;
+  l_fill(mx, my - 3, mw, 3, C_BG); l_fill(mx, my + mh, mw, 3, C_BG);   // old best marker ends
+  l_fill(mx, my, w, mh, l_swr_color(v));                               // bar, then the rest: no clear first
+  if (w < mw) l_fill(mx + w, my, mw - w, mh, C_KEY);
   if (L.tune_best > 0 && L.tune_best < 3.0f) l_fill(mx + (int)((L.tune_best - 1.0f) / 2.0f * mw), my - 3, 2, mh + 6, C_TEXT);
   l_text(mx, my + mh + 4, 0, 1, C_MUTED, C_BG, "1"); l_text(mx + mw / 4, my + mh + 4, 1, 1, C_MUTED, C_BG, "1.5");
   l_text(mx + mw / 2, my + mh + 4, 1, 1, C_MUTED, C_BG, "2"); l_text(mx + mw, my + mh + 4, 2, 1, C_MUTED, C_BG, "3+");
@@ -413,24 +453,28 @@ static void l_chart_screen(void) {
   char b[40];
   l_title("SWR CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
   int gx = L_CHART_X, gy = 50, gw = L_CHART_W, gh = 220, n = sweep_points;
-  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  int16_t grid[4]; pixel_t gcol[4];
   for (int k = 1; k <= 4; k++) {                               // 1 to 4 : 1
-    int y = gy + gh - 1 - (k - 1) * (gh - 1) / 3;
-    l_fill(gx, y, gw, 1, k == 2 ? C_MUTED : C_LINE);
-    plot_printf(b, sizeof b, "%d", k);
-    l_text(gx - 6, y - 5, 2, 1, C_MUTED, C_BG, b);
+    grid[k - 1] = gy + gh - 1 - (k - 1) * (gh - 1) / 3;
+    gcol[k - 1] = k == 2 ? C_MUTED : C_LINE;
+  }
+  if (!l_live) {
+    l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+    for (int k = 0; k < 4; k++) {
+      plot_printf(b, sizeof b, "%d", k + 1);
+      l_text(gx - 6, grid[k] - 5, 2, 1, C_MUTED, C_BG, b);
+    }
   }
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
   if (L.have && n > 1) {
-    l_curve(gx, gy, gw, gh, 4.0f);
-    l_fill(gx + L.marker * (gw - 2) / (n - 1), gy, 1, gh, C_TEXT);
+    l_curve(gx, gy, gw, gh, 4.0f, grid, gcol, 4, gx + L.marker * (gw - 2) / (n - 1));
     float v = dt_swr_point(L.marker);
     plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);
-    l_text(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, b);
+    l_textf(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, 100, b);
     if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", v); else strcpy(b, "SWR HIGH");
-    l_text(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, b);
-  }
+    l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
+  } else for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]);
   l_keys("BAND-", "BANDS", "BAND+", "MENU");
 }
 
@@ -535,7 +579,8 @@ static void l_about_screen(void) {
 }
 
 static void l_render(void) {
-  L.dirty = false;
+  l_live = !L.dirty;                     // only a sweep or a value change: no clear, no flash
+  L.dirty = L.live = false;
   switch (L.view) {
     case LV_MENU:      l_list("DIPSTICK LITE", LM_COUNT, l_menu_label, l_menu_value); l_keys("UP", "DOWN", NULL, "OPEN"); break;
     case LV_BANDS:     l_list("BANDS", DT_BAND_COUNT, l_band_label, l_band_value); l_keys("UP", "DOWN", "BACK", "OPEN"); break;
@@ -588,6 +633,12 @@ static void l_select(void) {
         case LM_ROT:   L_CFG_FLAGS ^= L_FLAG_ROT_ALT; config_save(); l_rotate(); L.dirty = true; break;
         case LM_JOG:   L_CFG_FLAGS ^= L_FLAG_JOG_REV; config_save(); L.dirty = true; break;
         case LM_TOUCH: lcd_set_rotation(0); ui_touch_cal_exec(); l_rotate(); L.dirty = true; break;   // touch cal runs in landscape
+        case LM_DFU:                                 // first press asks, second goes dark for a flash
+          if (!L.dfu_armed) { L.dfu_armed = 1; L.dirty = true; break; }
+#ifdef __DFU_SOFTWARE_MODE__
+          lcd_set_rotation(0); ui_enter_dfu();
+#endif
+          break;
         case LM_ABOUT: l_go(LV_ABOUT, 0); break;
       }
       break;
@@ -599,17 +650,17 @@ static void l_select(void) {
       break;
     case LV_CAL_DONE: l_open_check(); break;
     case LV_CHECK: case LV_CHART: case LV_ABOUT: l_back(); break;
-    case LV_TUNE: L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.dirty = true; break;
+    case LV_TUNE: L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; break;
     case LV_CABLE: l_cable_measure(); break;
   }
 }
 
 static void l_move(int dir) {
   int n = l_list_len();
-  if (n) { L.sel = (L.sel + n + dir) % n; L.dirty = true; return; }
+  if (n) { L.sel = (L.sel + n + dir) % n; L.dfu_armed = 0; L.dirty = true; return; }
   switch (L.view) {
     case LV_CHECK: l_band_step(dir); break;
-    case LV_CHART: L.marker += dir * (sweep_points > 60 ? 2 : 1); L.dirty = true; break;
+    case LV_CHART: L.marker += dir * (sweep_points > 60 ? 2 : 1); L.live = true; break;
     case LV_TUNE: {
       freq_t st = l_tune_steps[L.tune_step], f = L.tune_f;
       if (dir > 0 && f + st <= FREQUENCY_MAX) f += st;
@@ -639,7 +690,7 @@ static void l_key(int k) {
       if (k == 3) l_back();
       break;
     case LV_TUNE:
-      if (k == 0) { L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.dirty = true; }
+      if (k == 0) { L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; }
       if (k == 1) l_move(-1);
       if (k == 2) l_move(1);
       if (k == 3) l_back();
@@ -668,12 +719,12 @@ static void l_touch(int x, int y) {
   int n = l_list_len();
   if (n && y >= L_BAR_H) {
     int i = L.top + (y - L_BAR_H) / L_ROW_H;
-    if (i < n) { L.sel = i; l_select(); }
+    if (i < n) { if (L.sel != i) L.dfu_armed = 0; L.sel = i; l_select(); }
     return;
   }
   if (L.view == LV_ABOUT) { if (L.about_taps < 5 && ++L.about_taps == 5) L.dirty = true; return; }
   if (L.view == LV_CHART && y > L_BAR_H) {          // tap the chart: move the marker there
-    if (x >= L_CHART_X && x < L_CHART_X + L_CHART_W) { L.marker = (x - L_CHART_X) * (sweep_points - 1) / (L_CHART_W - 1); L.dirty = true; }
+    if (x >= L_CHART_X && x < L_CHART_X + L_CHART_W) { L.marker = (x - L_CHART_X) * (sweep_points - 1) / (L_CHART_W - 1); L.live = true; }
   }
 }
 
@@ -700,7 +751,7 @@ static void dt_ui_input(void) {
       while (touch_check() != EVT_TOUCH_RELEASED) chThdSleepMilliseconds(10);
     }
   }
-  if (L.dirty && L.active) l_render();
+  if ((L.dirty || L.live) && L.active) l_render();
 }
 
 //------------------------------------------------------------------------------
@@ -712,14 +763,14 @@ bool dt_ui_draw(uint16_t redraw) {
     if (L.view == LV_TUNE) {
       dt_tune_read(&L.tune_swr, &L.tune_r, &L.tune_x);
       if (L.tune_swr < 50.0f && (!L.tune_best || L.tune_swr < L.tune_best)) L.tune_best = L.tune_swr;
-      L.dirty = true;
+      L.live = true;
     } else if (L.view == LV_CHECK || L.view == LV_CHART) {
       dt_analyze(&L.res);
       L.have = true;
-      L.dirty = true;
+      L.live = true;
     }
   }
-  if (L.dirty) l_render();
+  if (L.dirty || L.live) l_render();
   return true;
 }
 

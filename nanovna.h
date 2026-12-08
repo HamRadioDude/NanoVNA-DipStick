@@ -101,7 +101,7 @@
 #else
 // DipStick Lite for the 2.8" NanoVNA-H: landscape, the stock LCD code and fonts
 #define __DT_LITE__
-#define DT_LITE_VERSION "Lite 0.2"
+#define DT_LITE_VERSION "Lite 0.3"
 #define __DT_ONLY__
 #endif
 // Add Z normalization feature

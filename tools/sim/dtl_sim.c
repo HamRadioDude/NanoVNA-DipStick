@@ -261,7 +261,8 @@ static void px(int x, int y, pixel_t c) {
   uint16_t v = (uint16_t)((c >> 8) | (c << 8));
   fb[y][x][0] = ((v >> 11) & 31) * 255 / 31; fb[y][x][1] = ((v >> 5) & 63) * 255 / 63; fb[y][x][2] = (v & 31) * 255 / 31;
 }
-static void lcd_fill(int x, int y, int w, int h) { for (int r = 0; r < h; r++) for (int c = 0; c < w; c++) px(x + c, y + r, background_color); }
+static int big_fills;   // clears of a large area: what makes the H's screen blink
+static void lcd_fill(int x, int y, int w, int h) { if (w * h > 20000) big_fills++; for (int r = 0; r < h; r++) for (int c = 0; c < w; c++) px(x + c, y + r, background_color); }
 static int lcd_drawchar_size(uint8_t ch, int x, int y, int size) {
   const uint8_t *b = FONT_GET_DATA(ch); int w = FONT_GET_WIDTH(ch);
   for (int r = 0; r < FONT_GET_HEIGHT; r++) for (int c = 0; c < w; c++)
@@ -281,6 +282,9 @@ void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
 #include "../../vna_modules/dt_analyzer.c"
+#define __DFU_SOFTWARE_MODE__
+static int dfu_entered;
+static void ui_enter_dfu(void) { dfu_entered++; }
 #include "../../vna_modules/dtl_ui.c"
 #undef main
 
@@ -300,7 +304,17 @@ static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_B
 static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
 static void tap(int x, int y) { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; /* portrait -> landscape panel */ q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once(); }
 static void key(int k) { tap(k * 60 + 30, 300); }
-static void screen(const char *name) { lite_overflow = 0; l_render(); shot(name); expect(name, lite_overflow == 0); }
+static uint8_t fb_live[320][240][3];
+// A sweep redraws in place: no large clear, and the result must be exactly what
+// a full redraw draws (nothing of the old values left behind)
+static void live_check(const char *name) {
+  char m[96];
+  big_fills = 0; loop_once();
+  snprintf(m, sizeof m, "%s: sweep redraw has no full-screen clear", name); expect(m, big_fills == 0);
+  memcpy(fb_live, fb, sizeof fb); L.dirty = true; l_render();
+  snprintf(m, sizeof m, "%s: sweep redraw matches a full redraw", name); expect(m, memcmp(fb_live, fb, sizeof fb) == 0);
+}
+static void screen(const char *name) { lite_overflow = 0; L.dirty = true; l_render(); shot(name); expect(name, lite_overflow == 0); }
 
 int main(void) {
   printf("DipStick Lite simulator\n");
@@ -319,16 +333,19 @@ int main(void) {
   loop_once(); loop_once();
   expect("20m open", L.view == LV_CHECK && dt_band == 5 && L.have);
   screen("check_20m");
-  res[0].fr = 14.19e6; loop_once(); screen("check_on_target");
+  res[0].fr = 14.19e6; live_check("check"); screen("check_on_target");
+  res[0].fr = 13.70e6; live_check("check, dip below band");
+  res[0].fr = 14.25e6; res[0].rr = 90; live_check("check, higher SWR"); res[0].rr = 55;
   attached = PART_NOTHING; loop_once(); screen("check_no_load");
   attached = PART_LOAD; loop_once(); screen("check_dummy_load");
   attached = PART_ANTENNA;
   printf("3. SWR chart\n");
   long_push(); L.sel = LM_CHART; push(); loop_once();
-  expect("chart open", L.view == LV_CHART); for (int i = 0; i < 5; i++) jog(1); screen("chart");
+  expect("chart open", L.view == LV_CHART); for (int i = 0; i < 5; i++) jog(1); res[0].fr = 14.10e6; live_check("chart"); screen("chart");
   printf("4. Tune Mode\n");
   long_push(); L.sel = LM_TUNE; push(); loop_once(); loop_once();
-  expect("tune open", L.view == LV_TUNE && L.tune_f > 14000000 && L.tune_f < 14400000); screen("tune");
+  expect("tune open", L.view == LV_TUNE && L.tune_f > 14000000 && L.tune_f < 14400000); live_check("tune");
+  jog(1); live_check("tune after a step"); screen("tune");
   printf("5. Cable Check\n");
   long_push(); L.sel = LM_CABLE; push(); screen("cable_start");
   attached = PART_CABLE; cab_len = 15.39; cab_vf = 0.66; cab_k = 0.173; cab_end = 1;
@@ -339,6 +356,9 @@ int main(void) {
   long_push(); L.sel = LM_GEN; screen("menu_gen");
   expect("portrait rotation set", rotation == L_ROT_PORTRAIT);
   for (int i = 0; i < 3; i++) jog(1); screen("menu_scrolled");
+  L.sel = LM_DFU; push(); expect("firmware update asks first", L.dfu_armed && !dfu_entered); screen("menu_dfu_armed");
+  jog(1); jog(-1); push(); expect("moving away cancels the ask", L.dfu_armed && !dfu_entered);
+  push(); expect("second press enters firmware mode", dfu_entered == 1);
   L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(120, 160);
   expect("DUDE APPROVED after 5 taps", L.about_taps == 5); screen("about");
   L.view = LV_BANDS; L.sel = 20; screen("bands");
