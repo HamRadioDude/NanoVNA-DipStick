@@ -1167,6 +1167,73 @@ static void build_keypad(const dt_model_t *m) {
   }
 }
 
+// Coax Test: the real length (optional), then the far end open, then shorted;
+// the results card shows Z0 big, with VF and delay under it
+static void build_coaxt(const dt_model_t *m) {
+  char b1[32];
+  int y = DT_STATUS_H, h = 100;
+  if (m->cx_step == 0) {
+    highlight(y, h, T->accent);
+    dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "REAL LENGTH (OPTIONAL)");
+    if (m->cx_len) {
+      int w = dt_text_width(&dt_font_huge, m->cx_len);
+      dt_text(14, y + 4, &dt_font_huge, T->strong, DT_LEFT, m->cx_len);
+      dt_text(14 + w + 6, y + 62, &dt_font_big, T->text, DT_LEFT, m->cx_unit);
+    } else dt_text(18, y + 40, &dt_font_big, T->muted, DT_LEFT, "Not given");
+    y += h;
+    row(y, DT_CHECK_ROW_H, "STEP", m->cx_stepv, T->accent_text); y += DT_CHECK_ROW_H + 14;
+    wrap(18, y, DT_W - 36, &dt_font_body, T->para,
+         "Coax Test measures a cable with its far end open, then shorted, and works out its impedance (Z0): no length or velocity factor needed.", 18);
+    y += 4 * 18 + 8;
+    wrap(18, y, DT_W - 36, &dt_font_body, T->para,
+         "Know the cable's real length? Enter it with the jog or - and +, and it works out the velocity factor (VF) too. Leave it at 0 to skip. Then press NEXT.", 18);
+    soft_keys(m);
+    return;
+  }
+  if (m->cx_step == 1 || m->cx_step == 2) {
+    highlight(y, h, T->accent);
+    dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, m->cx_step == 1 ? "STEP 1 OF 2" : "STEP 2 OF 2");
+    if (m->cx_busy) dt_text(18, y + 40, &dt_font_big, T->accent_text, DT_LEFT, "Measuring...");
+    else {
+      dt_text(18, y + 30, &dt_font_body, T->text, DT_LEFT, m->cx_step == 1 ? "Far end of the cable:" : "Now put on the far end:");
+      dt_text(18, y + 52, &dt_font_title, T->accent_text, DT_LEFT, m->cx_step == 1 ? "OPEN" : "A SHORT");
+    }
+    y += h + 14;
+    wrap(18, y, DT_W - 36, &dt_font_body, T->para, m->cx_step == 1
+         ? "Connect the cable to PORT 1 (CH0) and leave the far end open, with nothing on it. Then press MEASURE."
+         : "Put a short on the far end: a shorting plug, or the centre pin tied to the shield. Then press MEASURE.", 18);
+    if (m->cx_msg && !m->cx_busy) wrap(18, y + 4 * 18 + 12, DT_W - 36, &dt_font_body, T->warn, m->cx_msg, 18);
+    soft_keys(m);
+    return;
+  }
+  // Results
+  highlight(y, h, T->accent);
+  dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "IMPEDANCE (Z0)");
+  if (m->cx_z0 > 0) {
+    dt_fmt_fixed(b1, m->cx_z0, m->cx_z0 < 100 ? 1 : 0);
+    int w = dt_text_width(&dt_font_huge, b1);
+    dt_text(14, y + 4, &dt_font_huge, T->strong, DT_LEFT, dt_strdup(b1));
+    dt_text(14 + w + 6, y + 62, &dt_font_big, T->text, DT_LEFT, OHM);
+  } else {
+    dt_text(18, y + 34, &dt_font_big, T->warn, DT_LEFT, "Couldn't tell");
+    dt_text(18, y + 66, &dt_font_body, T->para, DT_LEFT, "Try a longer cable, or check both ends.");
+  }
+  y += h;
+  int rh = DT_CHECK_ROW_H;
+  bool vf_odd = m->cx_vf > 0 && (m->cx_vf < 0.3f || m->cx_vf > 1.0f);
+  if (m->cx_vf > 0) dt_fmt_fixed(b1, m->cx_vf, 2);
+  row(y, rh, "VELOCITY FACTOR", m->cx_vf > 0 ? dt_strdup(b1) : "enter a length", m->cx_vf > 0 ? (vf_odd ? T->warn : T->accent_text) : T->muted); y += rh;
+  if (m->cx_len) { char *p = cat(b1, m->cx_len); p = cat(p, " "); cat(p, m->cx_unit); }
+  row(y, rh, "LENGTH (YOURS)", m->cx_len ? dt_strdup(b1) : "-", T->text); y += rh;
+  { char *p = dt_fmt_fixed(b1, m->cx_delay * 1e9f, 1); cat(p, " ns"); }
+  row(y, rh, "DELAY (ONE WAY)", dt_strdup(b1), T->text); y += rh + 12;
+  wrap(18, y, DT_W - 36, &dt_font_body, vf_odd ? T->warn : T->para,
+       vf_odd ? "That velocity factor is unlikely (real coax is about 0.60 to 0.95): check the length you entered."
+              : m->cx_vf > 0 ? "Z0 comes from the open and short readings, so it needs no VF. USE VF saves this velocity factor for Cable Check."
+                             : "Z0 comes from the open and short readings, so it needs no VF. Most coax is 50 or 75 " OHM "; twin-lead and ladder line are higher.", 18);
+  soft_keys(m);
+}
+
 //------------------------------------------------------------------------------
 void dt_screen_build(const dt_model_t *m) {
   T = &dt_themes[m->theme < DT_THEME_COUNT ? m->theme : 0];
@@ -1183,5 +1250,6 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_CHART:    status_bar(m); build_chart(m); break;
     case DT_SCR_CABLE:    status_bar(m); build_cable(m); break;
     case DT_SCR_HELP:     status_bar(m); build_help(m); break;
+    case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
   }
 }

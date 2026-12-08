@@ -27,6 +27,15 @@
 - Menu: Firmware update (press twice), Screen (turn it the other way up), Jog
   (reverse), Touch cal, Generator chip, About (tap five times).
 
+## DT-1.06
+- New: Coax Test (main menu). Measure a cable with the far end open, then
+  shorted: it shows the impedance Z0 (Z_open x Z_short, so no length or VF
+  needed) and the one-way delay. Enter the real length first and it also shows
+  the velocity factor, and USE VF saves it as Cable Check's custom VF. Same
+  measurement as DipStick Lite 0.6. Suggested by coreymckay4433 on YouTube.
+- Fixed RAM is 32,648 of the 32,768 bytes guaranteed on 128 KB-reporting H4s
+  (the build checks it).
+
 ## DT-1.05
 - The DUDE APPROVED easter egg no longer flickers on and off when the SWR
   hovers around 1.00: it has moved to the About screen (tap it five times).

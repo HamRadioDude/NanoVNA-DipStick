@@ -14,7 +14,7 @@ forgotten, and others can see what's already reported or planned.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.05** (test release). What's new in each version is in
+**Current version: DT-1.06** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
@@ -24,9 +24,9 @@ with annotated pictures of every screen.
 |---|---|---|---|
 | ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |
 
-| SWR chart | Smith chart | Cable Check | Settings |
+| SWR chart | Smith chart | Cable Check | Coax Test |
 |---|---|---|---|
-| ![SWR chart](doc/dt/chart-swr.png) | ![Smith chart](doc/dt/chart-smith.png) | ![Cable Check](doc/dt/cable-check.png) | ![Settings](doc/dt/settings.png) |
+| ![SWR chart](doc/dt/chart-swr.png) | ![Smith chart](doc/dt/chart-smith.png) | ![Cable Check](doc/dt/cable-check.png) | ![Coax Test](doc/dt/coax-test.png) |
 
 ## DipStick Lite for the 2.8" NanoVNA-H
 
@@ -43,7 +43,7 @@ in DipStick's smooth fonts.
 |---|---|---|---|---|---|---|
 | ![Menu](doc/dt-lite/menu.png) | ![Antenna Check](doc/dt-lite/antenna-check.png) | ![Tune Mode](doc/dt-lite/tune.png) | ![SWR Chart](doc/dt-lite/swr-chart.png) | ![Cable Check](doc/dt-lite/cable-check.png) | ![Coax Test](doc/dt-lite/coax-test.png) | ![Calibrate](doc/dt-lite/calibrate.png) |
 
-**Coax Test** (new in Lite 0.6, coming to the H4): measure a cable with its far
+**Coax Test** (Lite 0.6 and DT-1.06): measure a cable with its far
 end open, then shorted, and it works out the cable's impedance (Z0), with no
 length or VF needed. Enter the real length first and it also works out the
 velocity factor. Handy for odd or home-made transmission lines.
@@ -83,6 +83,11 @@ velocity factor. Handy for odd or home-made transmission lines.
   160m to 70cm plus LoRa 868 and 915 (with a LoRa calibration), also per
   100 ft / 100 m, and whether the far end is open or
   shorted, with the distance to a short.
+- **Coax Test**: a cable's impedance (Z0), measured with the far end open and
+  then shorted (Z0 = square root of Z open x Z short, so no length or VF
+  needed). Enter the real length and it also works out the velocity factor;
+  USE VF saves it as Cable Check's custom VF. Handy for unmarked coax and
+  home-made transmission lines.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
   multiband antennas, each with a 0-5 star rating.
 - **Tune Mode**: one frequency, live. Big SWR with a star rating, impedance, series L or C, return

@@ -287,7 +287,9 @@ void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
 // near a quarter-wave resonance, where one of the two is near 0 or infinite,
 // are left out: only those where |Zshort / Zopen| is between 0.1 and 10 count.
 //------------------------------------------------------------------------------
-static int16_t dt_open_g[SWEEP_POINTS_MAX][2];   // open-end reflection, x 32000
+#define DT_COAX_KEEP 101                        // open-end points kept (every stride-th): 404 bytes
+static int16_t dt_open_g[DT_COAX_KEEP][2];      // open-end reflection, x 32000
+static uint8_t dt_coax_stride;
 static int8_t  dt_coax_slot = -1;
 static uint16_t dt_coax_n;
 
@@ -311,10 +313,11 @@ int dt_coaxtest_open(dt_cable_t *c) {
     dt_coax_sweep(s);
     dt_cable_analyze(c, 50000000, 146000000);
   }
-  dt_coax_n = sweep_points;
+  dt_coax_stride = (uint8_t)((sweep_points + DT_COAX_KEEP - 1) / DT_COAX_KEEP);
+  dt_coax_n = (sweep_points + dt_coax_stride - 1) / dt_coax_stride;
   for (int i = 0; i < dt_coax_n; i++)
     for (int k = 0; k < 2; k++) {
-      float v = measured[0][i][k];
+      float v = measured[0][i * dt_coax_stride][k];
       if (v > 1.0f) v = 1.0f;
       if (v < -1.0f) v = -1.0f;
       dt_open_g[i][k] = (int16_t)(v * 32000.0f);
@@ -338,12 +341,13 @@ float dt_coaxtest_z0(dt_cable_t *c) {
   dt_coax_sweep(dt_coax_slot);
   dt_cable_analyze(c, frequency0, frequency1);
   if (!(c->flags & DT_CABLE_VALID) || !(c->flags & DT_CABLE_SHORT) || (c->flags & DT_CABLE_LOADED)) return -1;
-  int n = sweep_points < dt_coax_n ? sweep_points : dt_coax_n, k = 0;
+  int k = 0;
   float sum = 0;
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; i < dt_coax_n && i * dt_coax_stride < sweep_points; i++) {
     float or_, oi, sr, si;
+    int j = i * dt_coax_stride;
     dt_g2z(dt_open_g[i][0] / 32000.0f, dt_open_g[i][1] / 32000.0f, &or_, &oi);
-    dt_g2z(measured[0][i][0], measured[0][i][1], &sr, &si);
+    dt_g2z(measured[0][j][0], measured[0][j][1], &sr, &si);
     float mo = vna_sqrtf(or_ * or_ + oi * oi), ms = vna_sqrtf(sr * sr + si * si);
     if (mo < 1e-3f || ms < 0.1f * mo || ms > 10.0f * mo) continue;
     sum += vna_sqrtf(mo * ms);
