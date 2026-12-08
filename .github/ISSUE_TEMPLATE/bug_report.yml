@@ -1,0 +1,41 @@
+name: Bug report
+description: Something on DipStick doesn't work or reads wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for testing DipStick! The more of this you fill in, the faster it gets fixed.
+  - type: input
+    id: version
+    attributes:
+      label: DipStick version
+      description: Settings → About (for example DT-1.04)
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: H4 hardware version
+      description: On the back label (for example 4.3_MS or 4.4_ZK)
+  - type: input
+    id: nvm
+    attributes:
+      label: Flash size (NVM size)
+      description: If you used STM32CubeProgrammer, Target information → NVM size (256 KB or 128 KB)
+  - type: dropdown
+    id: gen
+    attributes:
+      label: Settings → Generator chip
+      options: [Si5351, MS5351, SWC5351, "Not sure"]
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw. Photos of the screen help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Flashing log (if it's a flashing problem)
+      render: text

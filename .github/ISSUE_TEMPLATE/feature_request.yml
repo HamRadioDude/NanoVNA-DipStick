@@ -1,0 +1,19 @@
+name: Idea or feature request
+description: Something DipStick could do
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        DipStick is close to full (flash and RAM), so new features need to earn
+        their place: does it help someone check or tune an antenna or a cable?
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like it to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Who does it help, and when would you use it?

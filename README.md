@@ -236,7 +236,7 @@ the F303 (H4) target only.
 
 ```
 cd tools/sim
-gcc -O0 -w -I../../vna_modules -o dt_sim dt_sim.c ../../vna_modules/dt_screens.c \
+gcc -O1 -w -I../.. -I../../vna_modules -o dt_sim dt_sim.c ../../vna_modules/dt_screens.c \
     ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
 mkdir -p out && ./dt_sim
 ```
@@ -250,9 +250,30 @@ screenshots to `out/`.
 - NanoVNA-D by DiSlord; original NanoVNA by edy555 (ttrftech).
 - Power-on band and CB / 23cm presets: ideas from
   [NanoAnalyzer](https://github.com/pcpackrat/NanoAnalyzer) by pcpackrat.
-- Testing and issue reports: **qetuo** (band arrows into uncalibrated bands,
+
+### Contributors
+
+Thank you to everyone who has tested, reported and built DipStick:
+
+- **whelgeson**: the coax list and custom velocity factor in Cable Check
+  (PR #8), and the dfu-util fix for "Operation exceeds memory limits" (issue #7).
+- **qetuo**: testing and issue reports (band arrows into uncalibrated bands,
   button outlines on the dark themes, SWR at target as the main reading,
-  23cm calibration check).
+  23cm calibration check) and generator chip research (PR #6).
+- **Mesh Dealer Dave** (MeshedUpMeshHead): reporting the 128 KB flashing
+  problem with a clear log (issue #7).
+- **k2ece** and **ensjens**: reporting the upside-down touchscreen (issue #5).
+
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Supporters
+
+DipStick is free. Thanks to everyone who supports the channel on
+[Buy Me a Coffee](https://buymeacoffee.com/hamradiodude): you keep projects
+like this going.
+
+### Licenses and sources
+
 - Text: Atkinson Hyperlegible by the Braille Institute (SIL Open Font
   License 1.1), converted to bitmaps; Ohm sign from DejaVu Sans. See
   `vna_modules/FONTS-LICENSE.md`.
