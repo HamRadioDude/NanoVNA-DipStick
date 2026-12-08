@@ -723,7 +723,9 @@ int main(void) {
   if (DT_CFG_FLAGS & DT_FLAG_METRES) { DT_CFG_FLAGS &= ~DT_FLAG_METRES; }
   U.cx_len10 = 0; U.cx_lstep = 2; for (int i = 0; i < 5; i++) jog(1); U.cx_lstep = 0; jog(1); jog(-1);
   expect("Coax Test: length 50.0 ft", U.cx_len10 == 500); shot("coaxt_length_set");
-  key(3); expect("Coax Test: on to the open step", U.cx_step == 1); shot("coaxt_open");
+  dt_build_model(); expect("Coax Test: MENU key on the length step", M.keys[0] && !strcmp(M.keys[0], "MENU"));
+  key(0); expect_view(V_MENU, M_COAXT); push(); expect("Coax Test: back in, length kept", U.view == V_COAXT && U.cx_len10 == 500);
+  key(4); expect("Coax Test: on to the open step", U.cx_step == 1); shot("coaxt_open");
   attached = PART_CABLE; cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = -1;
   key(1); expect("Coax Test: open step refuses a shorted far end", U.cx_step == 1 && U.cx_err == DT_CX_SHORTED); shot("coaxt_open_shorted");
   cab_end = 1; key(1); expect("Coax Test: open measured", U.cx_step == 2 && !U.cx_err);
@@ -736,7 +738,7 @@ int main(void) {
   shot("coaxt_result");
   key(2); expect("USE VF: Cable Check now uses custom VF 0.66", U.view == V_CABLE && dt_vf_on() && dt_vf_hh() == 66);
   dt_vf_clear();
-  dt_go(V_MENU, M_COAXT); push(); U.cx_len10 = 0; key(3);
+  dt_go(V_MENU, M_COAXT); push(); U.cx_len10 = 0; key(4);
   cab_len = 20; cab_vf = 0.85; cab_k = 0.12; cab_z0 = 75; cab_end = 1; key(1); cab_end = -1; key(1);
   dt_build_model(); printf("     75 ohm: Z0 %.2f\n", M.cx_z0);
   expect("Coax Test: Z0 75 within 3%", fabsf(M.cx_z0 - 75) < 2.25f);

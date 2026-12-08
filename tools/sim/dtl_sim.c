@@ -292,7 +292,7 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
   for (;;) { px(x0, y0, foreground_color); if (x0 == x1 && y0 == y1) break; int e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
 }
 #define plot_printf snprintf
-#define DT_LITE_VERSION "Lite 0.6"
+#define DT_LITE_VERSION "Lite 0.7"
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
@@ -375,6 +375,9 @@ int main(void) {
   expect("length entered: 50.0 ft", L.cx_len10 == 500);
   live_check("coax length");
   screen("coax_length_set");
+  key(0); expect("MENU on the length step goes back to the menu", L.view == LV_MENU && L.sel == LM_COAX);
+  push(); expect("back in Coax Test, length kept", L.view == LV_COAX && L.cx_len10 == 500);
+  { int was = L.cx_lstep; tap(120, 120); expect("tapping STEP changes the step", L.cx_lstep == (was + 1) % 3); }
   key(3); expect("on to the open step", L.cx_step == 1); screen("coax_open");
   attached = PART_CABLE; cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = -1;
   key(3); expect("open step refuses a shorted far end", L.cx_step == 1 && L.cx_err == L_CX_SHORTED); screen("coax_open_shorted");

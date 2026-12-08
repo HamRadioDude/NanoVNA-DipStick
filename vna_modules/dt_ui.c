@@ -584,7 +584,7 @@ static void dt_build_model(void) {
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
     M.stamp = U.about_taps >= 5;                     // easter egg: tap the About screen 5 times
-    M.version = "DT-1.06 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-1.07 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   case V_TUNE:
@@ -689,7 +689,7 @@ static void dt_build_model(void) {
     M.cx_z0 = U.cx_z0; M.cx_delay = U.cx.delay / 2;
     float lm = dt_cx_len_m();
     M.cx_vf = lm > 0 && U.cx.delay > 0 ? 2.0f * lm / (DT_C_MPS * U.cx.delay) : 0;
-    if (U.cx_step == 0)      dt_set_keys("STEP", "\x81", "+", "NEXT");
+    if (U.cx_step == 0)      { dt_set_keys("MENU", "STEP", "\x81", "+"); M.keys[4] = "NEXT"; }
     else if (U.cx_step < 3)  { dt_set_keys("BACK", "MEASURE", NULL, NULL); M.key_wide_last = 1; }
     else if (dt_cx_vf_ok())  dt_set_keys("AGAIN", feet ? "M" : "FT", "USE VF", "MENU");
     else                     dt_set_keys("AGAIN", feet ? "M" : "FT", "MENU", NULL);
@@ -1750,11 +1750,12 @@ static void dt_key(int k) {
     break;
   case V_COAXT:
     if (U.cx_busy) break;
-    if (U.cx_step == 0) {
-      if (k == 0) { U.cx_lstep = (U.cx_lstep + 1) % 3; U.dirty = true; }
-      if (k == 1) dt_move(-1);
-      if (k == 2) dt_move(1);
-      if (k == 3) dt_select();
+    if (U.cx_step == 0) {                          // MENU, STEP, -, +, NEXT
+      if (k == 0) dt_back();
+      if (k == 1) { U.cx_lstep = (U.cx_lstep + 1) % 3; U.dirty = true; }
+      if (k == 2) dt_move(-1);
+      if (k == 3) dt_move(1);
+      if (k == 4) dt_select();
     } else if (U.cx_step < 3) {
       if (k == 0) dt_back();
       if (k == 1) dt_select();

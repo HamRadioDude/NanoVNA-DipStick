@@ -1,5 +1,10 @@
 # Dude Tested firmware changelog
 
+## DipStick Lite 0.7 (2.8" NanoVNA-H, test release)
+- Fixed: the first Coax Test screen (the length) had no way back to the menu
+  except holding the jog in (issue #11, thanks qetuo). Keys are now MENU, -, +,
+  NEXT; tap the STEP row to change the step.
+
 ## DipStick Lite 0.6 (2.8" NanoVNA-H, test release)
 - New: Coax Test (menu). Measure a cable with the far end open, then shorted:
   it shows the impedance Z0 (from Z_open x Z_short, so no length or VF needed)
@@ -26,6 +31,11 @@
   blinks once a second.
 - Menu: Firmware update (press twice), Screen (turn it the other way up), Jog
   (reverse), Touch cal, Generator chip, About (tap five times).
+
+## DT-1.07
+- Fixed: the first Coax Test screen (the length) had no way back to the menu
+  except holding the jog in (issue #11, thanks qetuo). Keys are now MENU, STEP,
+  -, +, NEXT.
 
 ## DT-1.06
 - New: Coax Test (main menu). Measure a cable with the far end open, then

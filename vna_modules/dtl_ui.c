@@ -705,12 +705,12 @@ static void l_coax_screen(void) {
     int st = l_cx_steps[L.cx_lstep];
     if (st < 10) plot_printf(b, sizeof b, "0.1 %s", u);
     else plot_printf(b, sizeof b, "%d %s", st / 10, u);
-    l_row(116, "STEP", b, C_ACCENT);
+    l_row(116, "STEP (TAP TO CHANGE)", b, C_ACCENT);
     l_text(8, 144, 0, 1, C_TEXT, C_BG, "Enter the length you measured and");
     l_text(8, 158, 0, 1, C_TEXT, C_BG, "Coax Test works out its velocity");
     l_text(8, 172, 0, 1, C_TEXT, C_BG, "factor (VF). Leave it at 0 to skip:");
     l_text(8, 186, 0, 1, C_TEXT, C_BG, "the impedance (Z0) needs no length.");
-    l_keys("STEP", "-", "+", "NEXT");
+    l_keys("MENU", "-", "+", "NEXT");
     return;
   }
   if (L.cx_step == 1 || L.cx_step == 2) {
@@ -977,7 +977,7 @@ static void l_key(int k) {
       break;
     case LV_COAX:
       if (L.cx_step == 0) {
-        if (k == 0) { L.cx_lstep = (L.cx_lstep + 1) % 3; L.live = true; }
+        if (k == 0) { l_back(); break; }           // MENU (STEP: tap the STEP row)
         if (k == 1) l_move(-1);
         if (k == 2) l_move(1);
         if (k == 3) l_select();
