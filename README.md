@@ -31,7 +31,7 @@ Check and the calibration wizard, in portrait with the ports on top. It uses
 the H's stock font (the H's chip has a third of the H4's room), so it is plainer
 to look at, but it does the same job.
 
-**Current version: Lite 0.3** (test release, pre-release on the Releases page).
+**Current version: Lite 0.4** (test release, pre-release on the Releases page).
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
 

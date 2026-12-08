@@ -1,5 +1,12 @@
 # Dude Tested firmware changelog
 
+## DipStick Lite 0.4 (2.8" NanoVNA-H)
+- Fixed: on Hs with an ST7789 screen, the picture came up upside down while
+  touch and the jog were set for the right way up (issue #9, thanks
+  Kalib-KN4V). The ST7789's two portrait orientations were the wrong way round.
+  If you changed Screen, Jog or mirrored the touch calibration to work around
+  it, set Screen to "ports up", Jog to "normal" and run Touch cal again.
+
 ## DipStick Lite 0.3 (2.8" NanoVNA-H, first public test)
 - DipStick for the 2.8" NanoVNA-H: Antenna Check, Tune Mode, SWR Chart, Cable
   Check and the calibration wizard (HF ALL, VHF/UHF, LoRa/33cm), in portrait
