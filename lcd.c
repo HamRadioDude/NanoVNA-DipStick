@@ -498,11 +498,14 @@ void lcd_set_rotation(uint8_t r) {
     (LCD_MADCTL_MY | LCD_MADCTL_BGR),
     (LCD_MADCTL_MX | LCD_MADCTL_MY | LCD_MADCTL_MV | LCD_MADCTL_BGR),
     (LCD_MADCTL_MX | LCD_MADCTL_BGR),
-    // ST7789 LCD_MADCTL rotation settings
+    // ST7789 LCD_MADCTL rotation settings: the ILI9341's with MX toggled, so
+    // every rotation turns the picture the same way on both panels. (The two
+    // portrait entries used to be the other way round; stock only uses 0 and 2,
+    // but DipStick Lite's portrait screens came out upside down on ST7789 Hs.)
     (LCD_MADCTL_MX | LCD_MADCTL_MV | LCD_MADCTL_RGB),
-    (                                LCD_MADCTL_RGB),
+    (LCD_MADCTL_MX | LCD_MADCTL_MY | LCD_MADCTL_RGB),
     (LCD_MADCTL_MY | LCD_MADCTL_MV | LCD_MADCTL_RGB),
-    (LCD_MADCTL_MX | LCD_MADCTL_MY | LCD_MADCTL_RGB)
+    (                                LCD_MADCTL_RGB)
   };
   lcd_send_command(LCD_MADCTL, 1, &lcd_rotation_const[lcd_type * 4 + r]);
 }
