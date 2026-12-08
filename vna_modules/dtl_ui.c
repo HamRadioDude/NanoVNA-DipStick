@@ -1023,6 +1023,9 @@ static void l_touch(int x, int y) {
     if (y >= 116 && y < 130) { dt_mode_apply(); L.dirty = true; return; }
     if (y >= 130 && y < 146) { dt_mode_cycle(1); L.dirty = true; return; }
   }
+  if (L.view == LV_COAX && L.cx_step == 0 && y >= 108 && y < 136) {   // tap STEP: 0.1, 1, 10
+    L.cx_lstep = (L.cx_lstep + 1) % 3; L.live = true; return;
+  }
   if (L.view == LV_CHART && y > L_BAR_H) {          // tap the chart: move the marker there
     if (x >= L_CHART_X && x < L_CHART_X + L_CHART_W) { L.marker = (x - L_CHART_X) * (sweep_points - 1) / (L_CHART_W - 1); L.live = true; }
   }
