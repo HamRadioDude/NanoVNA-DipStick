@@ -1,5 +1,5 @@
 /*
- * PC simulator for DipStick Lite (2.8" NanoVNA-H, 320x240 landscape).
+ * PC simulator for DipStick Lite (2.8" NanoVNA-H, portrait 240x320).
  * Same simulated antenna, cal parts and coax as dt_sim.c; the stock LCD
  * text and fill functions draw into a framebuffer. Screenshots: out_lite/.
  */
@@ -100,7 +100,7 @@ static uint16_t last_button, operation_requested;
 static systime_t sim_now = 1000;
 static uint16_t spi_buffer[SPI_BUFFER_SIZE];
 static uint32_t scratch[8020 / 4];
-static uint8_t fb[240][320][3];
+static uint8_t fb[320][240][3];   // portrait, as the panel shows it after rotation
 
 static systime_t chVTGetSystemTimeX(void) { return sim_now; }
 static void chThdSleepMilliseconds(int ms) { sim_now += ms; }
@@ -257,7 +257,7 @@ static pixel_t foreground_color, background_color;
 #define FONT_GET_WIDTH(ch)  (8-(x6x10_bits[(ch-FONT_START_CHAR)*FONT_GET_HEIGHT]&0x7))
 static int lite_overflow;
 static void px(int x, int y, pixel_t c) {
-  if (x < 0 || y < 0 || x >= LCD_WIDTH || y >= LCD_HEIGHT) { lite_overflow++; return; }
+  if (x < 0 || y < 0 || x >= LCD_HEIGHT || y >= LCD_WIDTH) { lite_overflow++; return; }
   uint16_t v = (uint16_t)((c >> 8) | (c << 8));
   fb[y][x][0] = ((v >> 11) & 31) * 255 / 31; fb[y][x][1] = ((v >> 5) & 63) * 255 / 63; fb[y][x][2] = (v & 31) * 255 / 31;
 }
@@ -276,7 +276,7 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
   for (;;) { px(x0, y0, foreground_color); if (x0 == x1 && y0 == y1) break; int e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
 }
 #define plot_printf snprintf
-#define DT_LITE_VERSION "Lite 0.1"
+#define DT_LITE_VERSION "Lite 0.2"
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
@@ -290,16 +290,16 @@ void dt_at_freq(freq_t f, float *s, float *r, float *x);
 static int fails, shot_n;
 static void loop_once(void) { sim_sweep(); dt_ui_draw(REDRAW_PLOT); sim_now += 300; }
 static void shot(const char *name) {
-  char path[256]; snprintf(path, sizeof path, "out_lite/%02d_%s.ppm", ++shot_n, name);
-  FILE *f = fopen(path, "wb"); fprintf(f, "P6 320 240 255\n"); fwrite(fb, 1, sizeof fb, f); fclose(f);
+  char path[256]; snprintf(path, sizeof path, "out_lite_p/%02d_%s.ppm", ++shot_n, name);
+  FILE *f = fopen(path, "wb"); fprintf(f, "P6 240 320 255\n"); fwrite(fb, 1, sizeof fb, f); fclose(f);
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
 static void act(void) { operation_requested |= OP_LEVER; dt_ui_input(); loop_once(); }
 static void push(void)      { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_SINGLE_CLICK; act(); }
 static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_DOWN_LONG; act(); }
 static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
-static void tap(int x, int y) { q_touch_x = x; q_touch_y = y; q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once(); }
-static void key(int k) { tap(k * 80 + 40, 220); }
+static void tap(int x, int y) { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; /* portrait -> landscape panel */ q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once(); }
+static void key(int k) { tap(k * 60 + 30, 300); }
 static void screen(const char *name) { lite_overflow = 0; l_render(); shot(name); expect(name, lite_overflow == 0); }
 
 int main(void) {
@@ -337,7 +337,9 @@ int main(void) {
   cab_end = -1; key(2); expect("shorted far end", L.cab.flags & DT_CABLE_SHORT); screen("cable_short");
   printf("6. Menu, About, easter egg\n");
   long_push(); L.sel = LM_GEN; screen("menu_gen");
-  L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(160, 120);
+  expect("portrait rotation set", rotation == L_ROT_PORTRAIT);
+  for (int i = 0; i < 3; i++) jog(1); screen("menu_scrolled");
+  L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(120, 160);
   expect("DUDE APPROVED after 5 taps", L.about_taps == 5); screen("about");
   L.view = LV_BANDS; L.sel = 20; screen("bands");
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
