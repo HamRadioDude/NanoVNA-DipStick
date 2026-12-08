@@ -33,6 +33,8 @@ to look at, but it does the same job.
 
 **Current version: Lite 0.3** (test release, pre-release on the Releases page).
 
+**User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
+
 | Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Calibrate |
 |---|---|---|---|---|---|
 | ![Menu](doc/dt-lite/menu.png) | ![Antenna Check](doc/dt-lite/antenna-check.png) | ![Tune Mode](doc/dt-lite/tune.png) | ![SWR Chart](doc/dt-lite/swr-chart.png) | ![Cable Check](doc/dt-lite/cable-check.png) | ![Calibrate](doc/dt-lite/calibrate.png) |
