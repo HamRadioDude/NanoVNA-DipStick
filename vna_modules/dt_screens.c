@@ -943,9 +943,111 @@ static char *fmt_len(char *p, float m, bool feet) {
   return cat(p, feet ? " ft" : " m");
 }
 
+// Box of every coax type, sitting just above the keys. Same geometry as dt_coax_hit.
+static int coax_box(const dt_model_t *m, int *head, int *row_h, int *bx, int *bw) {
+  int n = m->coax_n < 1 ? 1 : m->coax_n;
+  int head_h = 28, gap = 6;
+  int top_min = DT_CABLE_COAX_Y + 4;             // keep the length card clear of the box
+  int room = DT_KEYS_Y - gap - top_min;
+  int rh = (room - head_h) / n;
+  if (rh > 36) rh = 36;
+  if (rh < 22) rh = 22;
+  int top = DT_KEYS_Y - gap - (head_h + rh * n);
+  if (top < top_min) top = top_min;
+  *head = head_h; *row_h = rh; *bx = 8; *bw = DT_W - 16;
+  return top;
+}
+
+static void build_coax_sheet(const dt_model_t *m) {
+  int head, rh, x, w;
+  int top = coax_box(m, &head, &rh, &x, &w);
+  int n = m->coax_n;
+  int box_h = head + rh * n;
+  dt_rect(x, top, w, box_h, T->panel);
+  dt_rect(x, top, w, 3, T->accent);              // lip: the box is pushed up off the keys
+  dt_frame(x, top, w, box_h, 1, T->border);
+  dt_text(x + 14, top + (head - dt_font_bodyb.height) / 2, &dt_font_bodyb, T->accent_text, DT_LEFT, "COAX TYPE");
+  dt_text(x + w - 14, top + (head - dt_font_small.height) / 2, &dt_font_small, T->muted, DT_RIGHT, "VF");
+  dt_hline(x + 1, top + head - 1, w - 2, 1, T->rule);
+  const dt_font_t *nf = rh >= dt_font_big.height + 2 ? &dt_font_big : &dt_font_bodyb;
+  int y = top + head;
+  for (int i = 0; i < n; i++, y += rh) {
+    bool sel = (i == m->coax_sel);
+    int rh_draw = (i + 1 == n) ? rh - 1 : rh;    // leave the box's bottom edge
+    if (sel) {
+      dt_rect(x + 1, y, w - 2, rh_draw, T->bg);
+      dt_rect(x + 1, y, 5, rh_draw, T->accent);
+    } else if (i + 1 < n)
+      dt_hline(x + 14, y + rh - 1, w - 28, 1, T->rule);
+    dt_text(x + 16, y + (rh - nf->height) / 2, nf, sel ? T->accent_text : T->text, DT_LEFT, m->coax_name[i]);
+    char b[8];
+    dt_fmt_fixed(b, m->coax_vf[i], 2);
+    dt_text(x + w - 14, y + (rh - dt_font_body.height) / 2, &dt_font_body, sel ? T->accent_text : T->muted, DT_RIGHT, dt_strdup(b));
+  }
+}
+
+int dt_coax_hit(const dt_model_t *m, int x, int y) {
+  if (!m->coax_open || m->coax_n < 1) return -2;
+  int head, rh, bx, bw;
+  int top = coax_box(m, &head, &rh, &bx, &bw);
+  int bot = top + head + rh * m->coax_n;
+  if (x < bx || x >= bx + bw || y < top || y >= bot) return -2;
+  if (y < top + head) return -1;
+  int i = (y - top - head) / rh;
+  return i < m->coax_n ? i : -1;
+}
+
+// 1 2 3 / 4 5 6 / 7 8 9 / backspace 0 OK. The "0." in the box cannot be edited.
+int dt_vf_key_at(int x, int y) {
+  if (y < DT_KP_Y || y >= DT_KP_Y + 4 * DT_KP_ROW_H || x < 0 || x >= DT_W) return -1;
+  return (y - DT_KP_Y) / DT_KP_ROW_H * 3 + x * 3 / DT_W;
+}
+
+static void build_vf(const dt_model_t *m) {
+  int y = DT_STATUS_H + 8, h = DT_KP_Y - y - 10;
+  highlight(y, h, T->accent);
+  const dt_font_t *f = &dt_font_title;
+  char pfx[] = "0.";
+  char dig[2] = {0, 0};
+  int dw = dt_text_width(f, "0");
+  int x = (DT_W - (dt_text_width(f, pfx) + dw + dw)) / 2;
+  int ty = y + 10;
+  dt_text(x, ty, f, T->muted, DT_LEFT, dt_strdup(pfx));
+  x += dt_text_width(f, pfx);
+  for (int i = 0; i < 2; i++) {                 // empty slots are lines: this font has no underscore
+    if (m->vf_n > i) {
+      dig[0] = (char)('0' + (i ? m->vf_d1 : m->vf_d0));
+      dt_text(x, ty, f, T->strong, DT_LEFT, dt_strdup(dig));
+    } else
+      dt_rect(x + 2, ty + f->ascent - 4, dw - 4, 3, T->muted);
+    x += dw;
+  }
+  dt_text(18, y + h - 22, &dt_font_small, m->vf_err ? T->warn : T->muted, DT_LEFT,
+          m->vf_err ? "Enter both digits" : "The 0. stays. Type two digits, then OK.");
+  static const char *lbl[12] = {"1","2","3","4","5","6","7","8","9","<","0","OK"};
+  for (int i = 0; i < 12; i++) {
+    int c = i % 3, r = i / 3;
+    int kx = c * DT_W / 3, kw = (c + 1) * DT_W / 3 - kx, ky = DT_KP_Y + r * DT_KP_ROW_H;
+    bool sel = (i == m->vf_key);
+    if (sel) dt_rect(kx + 3, ky + 3, kw - 6, DT_KP_ROW_H - 6, T->accent);
+    else dt_frame(kx + 3, ky + 3, kw - 6, DT_KP_ROW_H - 6, 1, T->border);
+    if (lbl[i][0] == '<') {
+      int cx = kx + kw / 2, cy = ky + DT_KP_ROW_H / 2;
+      dt_color_t ac = sel ? T->on_accent : T->accent_text;
+      int16_t p[6] = {(int16_t)(cx - 14), (int16_t)cy, (int16_t)(cx + 2), (int16_t)(cy - 12), (int16_t)(cx + 2), (int16_t)(cy + 12)};
+      dt_poly(p, 3, ac);
+      dt_rect(cx + 2, cy - 5, 14, 10, ac);
+    } else
+      dt_text(kx + kw / 2, ky + (DT_KP_ROW_H - dt_font_title.height) / 2, &dt_font_title,
+              sel ? T->on_accent : T->text, DT_CENTER, lbl[i]);
+  }
+  soft_keys(m);
+}
+
 static void build_cable(const dt_model_t *m) {
+  if (m->vf_edit) { build_vf(m); return; }
   char b1[32], b2[24];
-  int y = DT_STATUS_H, h = 100;
+  int y = DT_STATUS_H, h = DT_CABLE_LEN_H;
   bool ok = (m->cab_flags & 0x01) && !(m->cab_flags & 0x04) && !m->cab_busy;   // valid, not loaded
   bool alias = m->cab_flags & 0x08, shorted = m->cab_flags & 0x02;
   highlight(y, h, T->accent);
@@ -963,6 +1065,7 @@ static void build_cable(const dt_model_t *m) {
   } else
     dt_text(18, y + 40, &dt_font_big, T->muted, DT_LEFT, m->cab_flags ? (alias ? "Too long" : "Far end loaded") : "-");
   y += h;
+  if (m->coax_open) { build_coax_sheet(m); soft_keys(m); return; }
   int rh = DT_CHECK_ROW_H;
   char *p = cat(b1, m->cab_coax); p = cat(p, "  VF "); dt_fmt_fixed(p, m->cab_vf, 2);
   row(y, rh, "COAX", dt_strdup(b1), T->accent_text); y += rh;
@@ -990,7 +1093,7 @@ static void build_cable(const dt_model_t *m) {
       m->cab_nocal ? "Needs a calibration first: Calibrate > HF all bands (and VHF/UHF for short cables and 146 MHz loss)." :
       (m->cab_flags & 0x04) ? "Most of the signal is soaked up at the far end: an antenna or load is still connected. Disconnect it and measure again." :
       alias ? "Longer than this sweep can follow. Try again: very long runs may need to be checked in sections." :
-      !m->cab_flags ? "Connect the cable to PORT 1 and leave the far end open (nothing on it). Pick the coax type, then press MEASURE." :
+      !m->cab_flags ? "Connect the cable to PORT 1 and leave the far end open (nothing on it). Press COAX, tap a cable or press CUSTOM, then press MEASURE." :
       shorted ? "The far end reads as a short. If it should be open, there is a short (or crushed spot) at this distance." :
       "Length uses the coax type's velocity factor. Loss is one way, through the whole cable. TABLE: loss on every band.";
   wrap(18, y, DT_W - 36, &dt_font_body, T->para, msg, 18);

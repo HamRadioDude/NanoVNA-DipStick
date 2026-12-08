@@ -246,8 +246,8 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 #define DT_SAVED_WRITE(buf) sim_flash_write(buf)
 #define main dt_unused_main
 // Real firmware sources
-#include "../../NanoVNA-D/vna_modules/dt_analyzer.c"
-#include "../../NanoVNA-D/vna_modules/dt_ui.c"
+#include "../../vna_modules/dt_analyzer.c"
+#include "../../vna_modules/dt_ui.c"
 #undef main
 
 //------------------------------------------------------------------------------
@@ -675,6 +675,89 @@ int main(void) {
     slot_used[2] = false;
     push(); dt_build_model(); expect("no calibration: asks for one", M.cab_nocal && !M.cab_flags);
     slots[0] = s0; slots[1] = s1; slots[2] = s2; slot_used[0] = u0; slot_used[1] = u1; slot_used[2] = u2; }
+  DT_CFG_THEME = (DT_CFG_THEME & 0x0F) | (1 << 4);          // RG-8X, same VF as the simulated cable
+  cab_vf = 0.78; cab_k = 0.05; cab_end = 1; cab_len = 10; cab_disp = 0; glitch = 0;
+  attached = PART_CABLE; push(); dt_build_model();
+  float len78 = M.cab_len;
+  expect("measured on RG-8X before the list", (M.cab_flags & DT_CABLE_VALID) && fabs(len78 - 10) < 0.15);
+  key(0); dt_build_model();
+  expect("COAX opens the list on the current cable", U.cab_pick && M.coax_open && M.coax_n == DT_COAX_COUNT && M.coax_sel == 1
+         && !strcmp(M.coax_name[4], "LMR-400") && !strcmp(M.keys[0], "CANCEL") && !strcmp(M.keys[1], "CUSTOM") && !strcmp(M.keys[2], "SELECT"));
+  expect("opening the list does not change the cable", DT_COAX_IDX == 1);
+  dt_render(); expect("coax list fits", !dt_gfx_overflow()); shot("cable_coax");
+  jog(-1); dt_build_model();
+  expect("jog previews RG-58, not saved yet", U.cab_pick_sel == 0 && DT_COAX_IDX == 1 && fabs(M.cab_len - len78 * 0.66 / 0.78) < 0.02);
+  key(0); dt_build_model();
+  expect("CANCEL restores the cable", !U.cab_pick && DT_COAX_IDX == 1 && fabs(M.cab_len - len78) < 0.01);
+  tap(200, DT_CABLE_COAX_Y + 8); expect("tap the COAX row opens the list", U.cab_pick);
+  { int y4 = -1; dt_build_model();
+    for (int y = 0; y < DT_KEYS_Y; y++) if (dt_coax_hit(&M, 160, y) == 4) { y4 = y; break; }
+    expect("LMR-400 has a row", y4 > DT_CABLE_COAX_Y);
+    tap(160, y4); }
+  dt_build_model();
+  expect("tap selects LMR-400 and closes the list", !U.cab_pick && DT_COAX_IDX == 4 && !strcmp(M.cab_coax, "LMR-400"));
+  key(0); tap(160, 70); expect("tap above the box cancels", !U.cab_pick && DT_COAX_IDX == 4);
+  key(0); jog(1); push(); dt_build_model();
+  expect("jog push selects the highlighted cable", !U.cab_pick && DT_COAX_IDX == 5 && !strcmp(M.cab_coax, "RG-174"));
+  key(0); long_push(); expect("long press closes the list", U.view == V_CABLE && !U.cab_pick && DT_COAX_IDX == 5);
+  { int s0; key(0); s0 = U.cab_pick_sel; jog_hold(1, 800);
+    expect("holding the jog scrolls the list", U.cab_pick && U.cab_pick_sel != s0 && DT_COAX_IDX == 5);
+    key(0); }
+  expect("CUSTOM fits a Cancel-sized key", dt_text_width(&dt_font_bodyb, "CUSTOM") < 76 && dt_text_width(&dt_font_bodyb, "CANCEL") < 76);
+  { int band0 = DT_CFG_BAND & 0x1F;
+    key(0); jog(-1); key(1); dt_build_model();
+    expect("CUSTOM opens a blank 0.XX", U.vf_edit && M.vf_edit && M.vf_n == 0
+           && !strcmp(M.title, "CUSTOM VF") && !strcmp(M.keys[0], "CANCEL") && !strcmp(M.keys[1], "OK"));
+    dt_render(); expect("custom keypad fits", !dt_gfx_overflow()); shot("cable_vf");
+    jog(1); dt_build_model();
+    expect("jog moves the keypad highlight", U.vf_edit && U.vf_key == 1 && M.vf_n == 0);
+    push(); dt_build_model();
+    expect("push types the highlighted digit", U.vf_n == 1 && M.vf_d0 == 2);
+    key(0); dt_build_model();
+    expect("CANCEL returns to the list without saving", U.cab_pick && !U.vf_edit && !(DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM) && DT_COAX_IDX == 5);
+    key(1); key(1); dt_build_model();
+    expect("OK with nothing returns the last cable", !U.vf_edit && !U.cab_pick && !(DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM)
+           && DT_COAX_IDX == 5 && !strcmp(M.cab_coax, "RG-174"));
+    key(0); key(1);
+    { int xb = -1, yb = -1, x7 = -1, y7 = -1, x2 = -1, y2 = -1, xok = -1, yok = -1;
+      for (int y = DT_KP_Y; y < DT_KP_Y + 4 * DT_KP_ROW_H; y++)
+        for (int x = 4; x < DT_W; x += 20) {
+          int k = dt_vf_key_at(x, y);
+          if (k == 9 && yb < 0) { xb = x; yb = y; }
+          if (k == 6 && y7 < 0) { x7 = x; y7 = y; }
+          if (k == 1 && y2 < 0) { x2 = x; y2 = y; }
+          if (k == 11 && yok < 0) { xok = x; yok = y; }
+        }
+      expect("keypad keys can be tapped", xb > 0 && x7 > 0 && x2 > 0 && xok > 0);
+      tap(x7, y7); tap(x2, y2); dt_build_model();
+      expect("typed 0.72 and the 0. stayed", U.vf_edit && M.vf_n == 2 && M.vf_d0 == 7 && M.vf_d1 == 2 && U.vf_key == 1);
+      tap(x7, y7); dt_build_model();
+      expect("a third digit is ignored", U.vf_edit && M.vf_n == 2 && M.vf_d0 == 7 && M.vf_d1 == 2);
+      tap(xok, yok); }
+    dt_build_model();
+    expect("OK saves Custom 0.72", !U.vf_edit && !U.cab_pick && (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM)
+           && fabs(M.cab_vf - 0.72f) < 0.001f && !strcmp(M.cab_coax, "Custom")
+           && fabs(M.cab_len - len78 * 0.72f / 0.78f) < 0.02f && (DT_CFG_BAND & 0x1F) == band0);
+    dt_go(V_MENU, M_CABLE); dt_build_model();
+    expect("menu shows Custom", !strcmp(M.items[M_CABLE].value, "Custom"));
+    dt_go(V_CABLE, 0); key(0); key(1); dt_build_model();
+    expect("CUSTOM reopens blank", U.vf_edit && M.vf_n == 0 && U.cab_pick_sel == 0);
+    for (int i = 0; i < 6; i++) jog(1);
+    push(); key(1); dt_build_model();
+    expect("OK wants both digits", U.vf_edit && M.vf_err && M.vf_n == 1 && M.vf_d0 == 7);
+    long_push(); dt_build_model();
+    expect("long press leaves the editor and keeps Custom", U.cab_pick && !U.vf_edit && (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM) && dt_vf_hh() == 72);
+    key(0); dt_build_model();
+    expect("back on Custom 0.72", !U.cab_pick && fabs(M.cab_vf - 0.72f) < 0.001f);
+    jog(1); dt_build_model();
+    expect("jog steps the custom velocity factor", !U.cab_pick && fabs(M.cab_vf - 0.73f) < 0.001f && (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM));
+    key(0); key(2); dt_build_model();
+    expect("SELECT clears Custom for the named cable", !U.cab_pick && !(DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM)
+           && DT_COAX_IDX == 0 && !strcmp(M.cab_coax, "RG-58") && !(DT_CFG_BAND & 0x60) && !(DT_CFG_FLAGS & DT_FLAG_VF_B4));
+  }
+  DT_CFG_FLAGS &= (uint8_t)~(DT_FLAG_VF_CUSTOM | DT_FLAG_VF_B4);
+  DT_CFG_BAND &= (uint8_t)~0x60;
+  DT_CFG_THEME &= 0x0F;
   key(3); expect_view(V_MENU, M_CABLE);
   DT_CFG_THEME &= 0x0F; attached = PART_ANTENNA;
 

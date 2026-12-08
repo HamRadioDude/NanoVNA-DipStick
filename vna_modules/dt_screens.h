@@ -42,6 +42,7 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
 #define DTM_VALID      0x80
 
 #define DT_LIST_MAX   12
+#define DT_COAX_LIST_MAX 12          // Cable Check selector: one row per coax type
 // Glyphs outside ASCII in the DipStick fonts
 #define OHM    "\x7f"
 #define MDOT   "\x80"
@@ -105,6 +106,12 @@ typedef struct {
   const char *cab_band;        // band in use, for the "LOSS ON" row (NULL: none or not measured)
   float cab_loss_band;
   uint8_t cab_band_hf;         // the band in use is below 45 MHz
+  // coax selector pushed up over the rows (coax_open)
+  uint8_t coax_open, coax_n, coax_sel;
+  const char *coax_name[DT_COAX_LIST_MAX];
+  float coax_vf[DT_COAX_LIST_MAX];
+  // custom velocity factor keypad (0.XX, the leading 0. is fixed)
+  uint8_t vf_edit, vf_n, vf_d0, vf_d1, vf_key, vf_err;
   // keypad
   const char *kp_text;         // digits typed so far
   const char *kp_err;          // why the last entry was refused, or NULL
@@ -137,6 +144,11 @@ void dt_screen_build(const dt_model_t *m);
 #define DT_MENU_ROW_H 36
 #define DT_CHECK_ROW_H    29                              // Antenna Check detail rows
 #define DT_CHECK_TARGET_Y (DT_STATUS_H + 100 + 4 * DT_CHECK_ROW_H)   // the TARGET row
+#define DT_CABLE_LEN_H    100                             // Cable Check length card
+#define DT_CABLE_COAX_Y   (DT_STATUS_H + DT_CABLE_LEN_H)  // the COAX row under it
+// Coax row under a touch while the selector is open: 0..n-1,
+// -1 on the box but not a row (the heading), -2 outside the box
+int dt_coax_hit(const dt_model_t *m, int x, int y);
 // Charts: plot area (SWR and R/X use a frame inside it, Smith the whole height)
 #define DT_CHART_Y    116
 #define DT_CHART_H    296
@@ -154,6 +166,8 @@ int dt_chart_hit(const dt_model_t *m, int x, int y);
 #define DT_KP_ROW_H   76
 // Key under a touch: '0'-'9', '.', '<' (backspace) or 0 for none
 char dt_kp_key_at(int x, int y);
+// Custom velocity-factor keypad (same grid): 0..11, or -1
+int dt_vf_key_at(int x, int y);
 #define DT_KEY_DOWN   "\x01"
 #define DT_KEY_UP     "\x02"
 #define DT_LIST_ROW_H 38
