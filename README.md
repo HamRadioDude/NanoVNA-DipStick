@@ -59,6 +59,9 @@ velocity factor. Handy for odd or home-made transmission lines.
   calibrate each range you use before trusting a reading.
 - **Screen** and **Jog** in the menu turn the picture the other way up or
   reverse the jog, if your H is built differently.
+- **Sweep points:** 101 per sweep (Antenna Check, SWR Chart, Cable Check, Coax
+  Test, calibration), the same as stock firmware on the H; the H4 version uses
+  201. Tune Mode measures one frequency over and over.
 
 ## Features
 
@@ -215,7 +218,8 @@ To go back to stock, flash your backup or the H4 file from
 **What's different from stock in the H4 build:** from DT-1.0 there is no
 Classic Mode: the NanoVNA-D graph screens, menus and keypads are not built, and
 DipStick draws everything (that freed about 30 KB for the features above).
-Sweeps go up to 201 points instead of 401 (plenty for antennas), and the serial
+Sweeps go up to 201 points instead of 401 (plenty for antennas; Multi-band Scan
+uses 51 per band, Tune Mode one frequency), and the serial
 console on the internal header pins is off. USB is unchanged, so PC programs
 like NanoVNA-Saver and NanoVNA-App connect as usual and can still drive full
 sweeps. For the stock screens or 401-point lab work, flash stock NanoVNA-D.
