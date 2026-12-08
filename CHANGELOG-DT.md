@@ -1,5 +1,16 @@
 # Dude Tested firmware changelog
 
+## DipStick Lite 0.6 (2.8" NanoVNA-H, test release)
+- New: Coax Test (menu). Measure a cable with the far end open, then shorted:
+  it shows the impedance Z0 (from Z_open x Z_short, so no length or VF needed)
+  and the one-way delay. Enter the real length first and it also shows the
+  velocity factor. Suggested by a viewer on YouTube.
+- DipStick's smooth fonts (Atkinson Hyperlegible) instead of the stock 6x10,
+  drawn a strip at a time through the stock screen buffer: no extra RAM.
+- Faster text drawing (no divide per pixel; the H's chip has no divide).
+- Includes the 0.4 fix for ST7789 screens.
+- Flash: about 88 of 96 KB used; RAM about 14.5 of 16 KB.
+
 ## DipStick Lite 0.4 (2.8" NanoVNA-H)
 - Fixed: on Hs with an ST7789 screen, the picture came up upside down while
   touch and the jog were set for the right way up (issue #9, thanks

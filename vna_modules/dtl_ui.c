@@ -43,10 +43,10 @@ void lcd_set_rotation(uint8_t r);
 #define C_BAD    RGB565(255, 60, 60)
 #define C_KEY    RGB565(40, 40, 40)
 
-enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT };
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Calibrate", "Generator", "Screen", "Jog", "Touch cal", "Firmware update", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "Touch cal", "Firmware update", "About"
 };
 
 typedef struct { const char *name; freq_t lo, hi; uint8_t slot; } l_calrange_t;
@@ -74,6 +74,11 @@ static struct {
   uint8_t view, sel, top;
   uint8_t cal_range, cal_step, cal_warn, cal_bad;
   uint8_t tune_step, cab_done, about_taps;
+  // Coax Test: step 0 length, 1 open, 2 short, 3 results
+  uint8_t cx_step, cx_lstep, cx_err;
+  int16_t cx_len10;                      // real length in tenths of a foot or metre, 0 = not given
+  float cx_z0;
+  dt_cable_t cx;
   int16_t marker;                        // SWR chart marker point
   freq_t tune_f;
   float tune_swr, tune_r, tune_x, tune_best;
@@ -379,6 +384,52 @@ static void l_cable_measure(void) {
 }
 
 //------------------------------------------------------------------------------
+// Coax Test: velocity factor from a known length, impedance from open and short
+//------------------------------------------------------------------------------
+#define L_CX_NOCAL   1
+#define L_CX_LOADED  2
+#define L_CX_LONG    3
+#define L_CX_NOSHORT 4
+#define L_CX_SHORTED 5
+static const int16_t l_cx_steps[3] = {1, 10, 100};   // 0.1, 1, 10 ft or m
+
+static void l_busy(void) {
+  l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
+  l_text(L_W / 2, L_KEYS_Y + 12, 1, 1, C_ACCENT, C_BG, "Measuring...");
+}
+static void l_cx_restore(void) {
+  if (dt_band >= 0) dt_select_band(dt_band);
+  else { int sl = dt_any_cal_slot(); if (sl >= 0) load_properties(sl); }
+}
+static void l_cx_open(void) {
+  l_busy();
+  L.cx_err = 0;
+  if (dt_coaxtest_open(&L.cx) < 0) L.cx_err = L_CX_NOCAL;
+  else if (!(L.cx.flags & DT_CABLE_VALID)) L.cx_err = L_CX_NOCAL;
+  else if (L.cx.flags & DT_CABLE_LOADED) L.cx_err = L_CX_LOADED;
+  else if (L.cx.flags & DT_CABLE_ALIAS) L.cx_err = L_CX_LONG;
+  else if (L.cx.flags & DT_CABLE_SHORT) L.cx_err = L_CX_SHORTED;
+  else L.cx_step = 2;
+  l_cx_restore();
+  L.dirty = true;
+}
+static void l_cx_short(void) {
+  l_busy();
+  dt_cable_t c;
+  float z = dt_coaxtest_z0(&c);
+  L.cx_err = 0;
+  if (z < 0) L.cx_err = L_CX_NOSHORT;
+  else { L.cx_z0 = z; L.cx_step = 3; }
+  l_cx_restore();
+  L.dirty = true;
+}
+// Real length in metres, 0 if not given
+static float l_cx_len_m(void) {
+  float v = L.cx_len10 / 10.0f;
+  return (L_CFG_FLAGS & L_FLAG_METRES) ? v : v / 3.28084f;
+}
+
+//------------------------------------------------------------------------------
 // Screens
 //------------------------------------------------------------------------------
 static void l_list(const char *title, int n, const char *(*label)(int), const char *(*value)(int)) {
@@ -420,8 +471,8 @@ static const char *l_cal_label(int i) { return l_cal_ranges[i].name; }
 static pixel_t l_swr_color(float swr) { return swr <= 1.5f ? C_GOOD : swr <= 2.0f ? C_ACCENT : C_BAD; }
 // A label on the left and a value on the right, small font
 static void l_row(int y, const char *label, const char *value, pixel_t vc) {
-  l_text(8, y, 0, 1, C_MUTED, C_BG, label);
-  l_textf(L_W - 8, y, 2, 1, vc, C_BG, 150, value);
+  int lw = l_text(8, y, 0, 1, C_MUTED, C_BG, label);
+  l_textf(L_W - 8, y, 2, 1, vc, C_BG, L_W - 24 - lw, value);   // the value's field ends where the label does
 }
 // SWR curve across the sweep, 1:1 at the bottom to top:1 at the top, drawn as
 // vertical spans. Each point's strip is cleared and its grid lines and marker
@@ -614,6 +665,77 @@ static void l_cable_screen(void) {
   l_keys("COAX", feet ? "M" : "FT", "MEASURE", "MENU");
 }
 
+static void l_coax_screen(void) {
+  char b[40];
+  bool feet = !(L_CFG_FLAGS & L_FLAG_METRES);
+  const char *u = feet ? "ft" : "m";
+  l_title("COAX TEST", NULL);
+  if (!l_live || L.cx_step) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  else l_fill(0, 44, L_W, 62, C_BG);            // a jog step: only the length
+  if (L.cx_step == 0) {
+    l_text(8, 28, 0, 1, C_MUTED, C_BG, "Real length of the cable (optional)");
+    if (L.cx_len10) {
+      plot_printf(b, sizeof b, "%d.%d", L.cx_len10 / 10, L.cx_len10 % 10);
+      int w = l_text(8, 50, 0, 5, C_TEXT, C_BG, b);
+      l_text(14 + w, 80, 0, 2, C_TEXT, C_BG, u);
+    } else l_text(8, 66, 0, 2, C_MUTED, C_BG, "Not given");
+    int st = l_cx_steps[L.cx_lstep];
+    if (st < 10) plot_printf(b, sizeof b, "0.1 %s", u);
+    else plot_printf(b, sizeof b, "%d %s", st / 10, u);
+    l_row(116, "STEP", b, C_ACCENT);
+    l_text(8, 144, 0, 1, C_TEXT, C_BG, "Enter the length you measured and");
+    l_text(8, 158, 0, 1, C_TEXT, C_BG, "Coax Test works out its velocity");
+    l_text(8, 172, 0, 1, C_TEXT, C_BG, "factor (VF). Leave it at 0 to skip:");
+    l_text(8, 186, 0, 1, C_TEXT, C_BG, "the impedance (Z0) needs no length.");
+    l_keys("STEP", "-", "+", "NEXT");
+    return;
+  }
+  if (L.cx_step == 1 || L.cx_step == 2) {
+    plot_printf(b, sizeof b, "Step %d of 2", L.cx_step);
+    l_text(8, 28, 0, 1, C_MUTED, C_BG, b);
+    l_text(8, 48, 0, 1, C_TEXT, C_BG, L.cx_step == 1 ? "Cable on PORT 1 (CH0), far end" : "Now put a SHORT on the far end");
+    l_text(8, 70, 0, 4, C_ACCENT, C_BG, L.cx_step == 1 ? "OPEN" : "SHORTED");
+    l_text(8, 104, 0, 1, C_MUTED, C_BG, L.cx_step == 1 ? "Nothing on the far end." : "A shorting plug, or the centre");
+    if (L.cx_step == 2) l_text(8, 118, 0, 1, C_MUTED, C_BG, "pin tied to the shield.");
+    if (L.cx_err) {
+      const char *m1 = L.cx_err == L_CX_NOCAL ? "No reading: calibrate HF ALL" : L.cx_err == L_CX_LOADED ? "Far end loaded: take the" :
+                       L.cx_err == L_CX_LONG ? "Too long to measure." : L.cx_err == L_CX_SHORTED ? "The far end reads as a short." : "The far end doesn't read as";
+      const char *m2 = L.cx_err == L_CX_NOCAL ? "(and VHF/UHF for short cables)." : L.cx_err == L_CX_LOADED ? "antenna or load off." :
+                       L.cx_err == L_CX_LONG ? "" : L.cx_err == L_CX_SHORTED ? "Open it (or a fault?) and MEASURE." : "a short. Check it and MEASURE.";
+      l_text(8, 150, 0, 1, C_WARN, C_BG, m1);
+      l_text(8, 164, 0, 1, C_WARN, C_BG, m2);
+    }
+    l_keys("BACK", NULL, NULL, "MEASURE");
+    return;
+  }
+  // Results
+  l_text(8, 28, 0, 1, C_MUTED, C_BG, "IMPEDANCE (Z0)");
+  if (L.cx_z0 > 0) {
+    plot_printf(b, sizeof b, L.cx_z0 < 100 ? "%.1f" : "%.0f", L.cx_z0);
+    int w = l_text(8, 44, 0, 5, C_TEXT, C_BG, b);
+    l_text(14 + w, 74, 0, 2, C_TEXT, C_BG, "ohm");
+  } else {
+    l_text(8, 52, 0, 2, C_WARN, C_BG, "Couldn't tell");
+    l_text(8, 78, 0, 1, C_MUTED, C_BG, "Try a longer cable, or check both ends.");
+  }
+  int y = 110;
+  l_hline(y - 6, C_LINE);
+  float len = l_cx_len_m();
+  if (len > 0 && L.cx.delay > 0) {
+    float vf = 2.0f * len / (299792458.0f * L.cx.delay);
+    plot_printf(b, sizeof b, "%.2f", vf);
+    l_row(y, "VELOCITY FACTOR", b, vf < 0.3f || vf > 1.0f ? C_WARN : C_ACCENT); y += 16;
+    plot_printf(b, sizeof b, "%d.%d %s", L.cx_len10 / 10, L.cx_len10 % 10, u);
+    l_row(y, "LENGTH (YOURS)", b, C_TEXT); y += 16;
+    if (vf < 0.3f || vf > 1.0f) { l_text(8, y + 4, 0, 1, C_WARN, C_BG, "That VF is unlikely: check the length."); y += 18; }
+  } else { l_row(y, "VELOCITY FACTOR", "enter a length", C_MUTED); y += 16; }
+  plot_printf(b, sizeof b, "%.1f ns", L.cx.delay * 0.5e9f);
+  l_row(y, "DELAY (ONE WAY)", b, C_TEXT); y += 24;
+  l_text(8, y, 0, 1, C_MUTED, C_BG, "Z0 from open and short: needs no VF.");
+  l_text(8, y + 14, 0, 1, C_MUTED, C_BG, "Most coax is 50 or 75 ohm.");
+  l_keys("AGAIN", feet ? "M" : "FT", NULL, "MENU");
+}
+
 static void l_cal_step_screen(void) {
   char b[40];
   l_title("CALIBRATE", l_cal_ranges[L.cal_range].name);
@@ -690,6 +812,7 @@ static void l_render(void) {
     case LV_TUNE:      l_tune_screen(); break;
     case LV_CHART:     l_chart_screen(); break;
     case LV_CABLE:     l_cable_screen(); break;
+    case LV_COAX:      l_coax_screen(); break;
     case LV_CAL_STEP:  l_cal_step_screen(); break;
     case LV_CAL_DONE:  l_cal_done_screen(); break;
     case LV_ABOUT:     l_about_screen(); break;
@@ -713,6 +836,9 @@ static void l_back(void) {
   switch (L.view) {
     case LV_TUNE: l_tune_leave(); l_go(LV_MENU, LM_TUNE); break;
     case LV_CAL_STEP: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_CAL_SETUP, L.cal_range); break;
+    case LV_COAX:
+      if (L.cx_step == 1 || L.cx_step == 2) { L.cx_step--; L.cx_err = 0; L.dirty = true; break; }
+      l_go(LV_MENU, LM_COAX); break;
     case LV_BANDS: case LV_CHECK: case LV_CHART: case LV_CABLE: case LV_CAL_SETUP: case LV_CAL_DONE: case LV_ABOUT:
       l_go(LV_MENU, L.view == LV_CHECK ? LM_CHECK : L.view == LV_CHART ? LM_CHART : L.view == LV_CABLE ? LM_CABLE :
                     L.view == LV_ABOUT ? LM_ABOUT : L.view == LV_BANDS ? LM_CHECK : LM_CAL);
@@ -729,6 +855,7 @@ static void l_select(void) {
         case LM_TUNE:  l_tune_open(); break;
         case LM_CHART: if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_CHART, 0); break;
         case LM_CABLE: L.cab_done = 0; l_go(LV_CABLE, 0); break;
+        case LM_COAX:  L.cx_step = 0; L.cx_err = 0; if (!L.cx_lstep) L.cx_lstep = 1; l_go(LV_COAX, 0); break;
         case LM_CAL:   l_go(LV_CAL_SETUP, 0); break;
         case LM_GEN:   config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); config_save(); L.dirty = true; break;
         case LM_ROT:   L_CFG_FLAGS ^= L_FLAG_ROT_ALT; config_save(); l_rotate(); L.dirty = true; break;
@@ -753,6 +880,12 @@ static void l_select(void) {
     case LV_CHECK: case LV_CHART: case LV_ABOUT: l_back(); break;
     case LV_TUNE: L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; break;
     case LV_CABLE: l_cable_measure(); break;
+    case LV_COAX:                                // jog push: the main key
+      if (L.cx_step == 0) { L.cx_step = 1; L.dirty = true; }
+      else if (L.cx_step == 1) l_cx_open();
+      else if (L.cx_step == 2) l_cx_short();
+      else l_back();
+      break;
   }
 }
 
@@ -770,6 +903,14 @@ static void l_move(int dir) {
       break;
     }
     case LV_CABLE: L_CFG_COAX = (L_CFG_COAX + L_COAX_COUNT + dir) % L_COAX_COUNT; config_save(); L.dirty = true; break;
+    case LV_COAX:
+      if (L.cx_step == 0) {
+        int v = L.cx_len10 + dir * l_cx_steps[L.cx_lstep];
+        if (v < 0) v = 0;
+        if (v > 9999) v = 9999;
+        L.cx_len10 = v; L.live = true;
+      }
+      break;
     default: break;
   }
 }
@@ -801,6 +942,27 @@ static void l_key(int k) {
       if (k == 1) { L_CFG_FLAGS ^= L_FLAG_METRES; config_save(); L.dirty = true; }
       if (k == 2) l_cable_measure();
       if (k == 3) l_back();
+      break;
+    case LV_COAX:
+      if (L.cx_step == 0) {
+        if (k == 0) { L.cx_lstep = (L.cx_lstep + 1) % 3; L.live = true; }
+        if (k == 1) l_move(-1);
+        if (k == 2) l_move(1);
+        if (k == 3) l_select();
+      } else if (L.cx_step < 3) {
+        if (k == 0) l_back();
+        if (k == 3) l_select();
+      } else {
+        if (k == 0) { L.cx_step = 0; L.dirty = true; }
+        if (k == 1) {                            // units: keep the length the same
+          float m = l_cx_len_m();
+          L_CFG_FLAGS ^= L_FLAG_METRES; config_save();
+          float v = (L_CFG_FLAGS & L_FLAG_METRES) ? m : m * 3.28084f;
+          L.cx_len10 = (int16_t)(v * 10.0f + 0.5f);
+          L.dirty = true;
+        }
+        if (k == 3) l_go(LV_MENU, LM_COAX);
+      }
       break;
     case LV_CAL_STEP:
       if (k == 0) l_back();

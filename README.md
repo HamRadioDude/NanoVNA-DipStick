@@ -27,17 +27,21 @@ with annotated pictures of every screen.
 
 Got the smaller **2.8" NanoVNA-H** instead of the H4? **DipStick Lite** puts
 DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
-Check and the calibration wizard, in portrait with the ports on top. It uses
-the H's stock font (the H's chip has a third of the H4's room), so it is plainer
-to look at, but it does the same job.
+Check, Coax Test and the calibration wizard, in portrait with the ports on top,
+in DipStick's smooth fonts.
 
-**Current version: Lite 0.4** (test release, pre-release on the Releases page).
+**Current version: Lite 0.6** (test release, pre-release on the Releases page).
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
 
-| Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Calibrate |
-|---|---|---|---|---|---|
-| ![Menu](doc/dt-lite/menu.png) | ![Antenna Check](doc/dt-lite/antenna-check.png) | ![Tune Mode](doc/dt-lite/tune.png) | ![SWR Chart](doc/dt-lite/swr-chart.png) | ![Cable Check](doc/dt-lite/cable-check.png) | ![Calibrate](doc/dt-lite/calibrate.png) |
+| Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Coax Test | Calibrate |
+|---|---|---|---|---|---|---|
+| ![Menu](doc/dt-lite/menu.png) | ![Antenna Check](doc/dt-lite/antenna-check.png) | ![Tune Mode](doc/dt-lite/tune.png) | ![SWR Chart](doc/dt-lite/swr-chart.png) | ![Cable Check](doc/dt-lite/cable-check.png) | ![Coax Test](doc/dt-lite/coax-test.png) | ![Calibrate](doc/dt-lite/calibrate.png) |
+
+**Coax Test** (new in Lite 0.6, coming to the H4): measure a cable with its far
+end open, then shorted, and it works out the cable's impedance (Z0), with no
+length or VF needed. Enter the real length first and it also works out the
+velocity factor. Handy for odd or home-made transmission lines.
 
 - **Install** the same way as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin`.
   The H's chip (STM32F072) is always 128 KB, so the H4's 128 KB caveat doesn't
