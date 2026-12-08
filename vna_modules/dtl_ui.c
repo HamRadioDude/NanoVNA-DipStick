@@ -84,17 +84,106 @@ static struct {
 bool dt_ui_active(void) { return L.active; }
 static void l_rotate(void) { lcd_set_rotation((L_CFG_FLAGS & L_FLAG_ROT_ALT) ? L_ROT_PORTRAIT_ALT : L_ROT_PORTRAIT); }
 
+#include "dt_fonts.h"
+
 //------------------------------------------------------------------------------
-// Drawing helpers (stock 6x10 font, scaled for big numbers)
+// Drawing helpers. Text uses the H4's smooth fonts (Atkinson Hyperlegible, see
+// dt_fonts.h): small for size 1, big for 2 to 4, huge digits for size 5.
+// There's no screen buffer on the H, so each string is drawn on its own
+// background into the stock spi_buffer a few rows at a time and sent to the
+// screen: no extra RAM, and it paints its own background (no flicker).
 //------------------------------------------------------------------------------
 static void l_fill(int x, int y, int w, int h, pixel_t c) { background_color = c; lcd_fill(x, y, w, h); }
-static int l_width(const char *s) { int w = 0; while (*s) w += FONT_GET_WIDTH((uint8_t)*s++); return w; }
-// Text at x (align: 0 left, 1 centre, 2 right), scaled by size, on background bg
+
+static const dt_glyph_t *l_glyph(const dt_font_t *f, uint8_t ch) {
+  if (ch < f->first || ch > f->last) return NULL;
+  return &f->g[ch - f->first];
+}
+// The rows a font's printable characters use: y in l_text is the top of these,
+// so a size keeps about the height the stock font had (12, 20, 50 px)
+typedef struct { int8_t top, h; } l_box_t;
+static l_box_t l_font_box(const dt_font_t *f) {
+  int top = 127, bot = -127;
+  for (int ch = 0x21; ch <= 0x7e && ch <= f->last; ch++) {
+    const dt_glyph_t *g = l_glyph(f, ch);
+    if (!g || !g->w) continue;
+    if (g->yo < top) top = g->yo;
+    if (g->yo + g->h > bot) bot = g->yo + g->h;
+  }
+  return (l_box_t){(int8_t)top, (int8_t)(bot - top)};
+}
+static const dt_font_t *l_font(int size, const char *s) {
+  if (size < 2) return &dt_font_small;
+  if (size < 5) return &dt_font_big;
+  for (const char *p = s; *p; p++) {             // huge has digits, '.', '-', H, I only
+    const dt_glyph_t *g = l_glyph(&dt_font_huge, (uint8_t)*p);
+    if (*p != ' ' && (!g || !g->w)) return &dt_font_big;
+  }
+  return &dt_font_huge;
+}
+static int l_font_h(int size) {
+  static int8_t h[3];
+  int i = size < 2 ? 0 : size < 5 ? 1 : 2;
+  if (!h[i]) h[i] = l_font_box(i == 0 ? &dt_font_small : i == 1 ? &dt_font_big : &dt_font_huge).h;
+  return h[i];
+}
+static int l_width_f(const dt_font_t *f, const char *s) {
+  int w = 0;
+  for (; *s; s++) { const dt_glyph_t *g = l_glyph(f, (uint8_t)*s); if (g) w += g->adv; }
+  return w;
+}
+#define L_SWAP(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
+// Text at x (align: 0 left, 1 centre, 2 right), y = top of the letters
 static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, const char *s) {
-  int w = l_width(s) * size;
+  const dt_font_t *f = l_font(size, s);
+  l_box_t bx = l_font_box(f);
+  int w = l_width_f(f, s);
   if (align == 1) x -= w / 2; else if (align == 2) x -= w;
-  foreground_color = fg; background_color = bg;
-  if (size == 1) lcd_drawstring(x, y, s); else lcd_drawstring_size(s, x, y, size);
+  if (w <= 0) return 0;
+  if (x < 0) x = 0;
+  if (x + w > L_W) w = L_W - x;
+  // 16 shades from the background to the text colour
+  pixel_t ramp[16];
+  uint16_t F = L_SWAP(fg), B = L_SWAP(bg);
+  for (int a = 0; a < 16; a++) {
+    int r = ((F >> 11) * a + (B >> 11) * (15 - a) + 7) / 15;
+    int g = (((F >> 5) & 63) * a + ((B >> 5) & 63) * (15 - a) + 7) / 15;
+    int b = ((F & 31) * a + (B & 31) * (15 - a) + 7) / 15;
+    ramp[a] = L_SWAP((uint16_t)(r << 11 | g << 5 | b));
+  }
+  int rows = SPI_BUFFER_SIZE / w;
+  for (int r0 = 0; r0 < bx.h; r0 += rows) {
+    int rh = bx.h - r0 < rows ? bx.h - r0 : rows;
+    pixel_t *buf = spi_buffer;
+    for (int i = 0; i < w * rh; i++) buf[i] = bg;
+    int gx = 0;
+    for (const char *p = s; *p; p++) {
+      const dt_glyph_t *g = l_glyph(f, (uint8_t)*p);
+      if (!g) continue;
+      // glyph rows that fall in this strip: strip row r is glyph row (bx.top + r0 + r - yo)
+      int gr0 = bx.top + r0 - g->yo, gr1 = gr0 + rh;
+      if (gr0 < 0) gr0 = 0;
+      if (gr1 > g->h) gr1 = g->h;
+      if (g->w && gr0 < gr1) {
+        const uint8_t *d = f->bits + g->off;
+        int ox = gx + g->xo, oy = g->yo - bx.top - r0, start = gr0 * g->w, end = gr1 * g->w;
+        for (int pos = 0, i = 0; pos < end; ) {
+          int a, n;
+          if (f->rle) { uint8_t v = d[i++]; a = v >> 4; n = (v & 15) + 1; }
+          else { a = (pos & 1) ? (d[pos >> 1] & 15) : (d[pos >> 1] >> 4); n = 1; }
+          if (a) for (int k = 0; k < n; k++) {
+            int q = pos + k;
+            if (q < start || q >= end) continue;
+            int px = ox + q % g->w, py = oy + q / g->w;
+            if ((unsigned)px < (unsigned)w && (unsigned)py < (unsigned)rh) buf[py * w + px] = ramp[a];
+          }
+          pos += n;
+        }
+      }
+      gx += g->adv;
+    }
+    lcd_bulk(x, y + r0, w, rh);
+  }
   return w;
 }
 static void l_hline(int y, pixel_t c) { l_fill(0, y, L_W, 1, c); }
@@ -104,7 +193,7 @@ static bool l_live;
 // Text in a fixed-width field: the text, then the rest of the field cleared,
 // so a shorter new value leaves nothing of the old one behind
 static void l_textf(int x, int y, int align, int size, pixel_t fg, pixel_t bg, int fw, const char *s) {
-  int w = l_text(x, y, align, size, fg, bg, s), h = FONT_GET_HEIGHT * size;
+  int w = l_text(x, y, align, size, fg, bg, s), h = l_font_h(size);
   if (w >= fw) return;
   int x0 = align == 1 ? x - fw / 2 : align == 2 ? x - fw : x;
   int tx = align == 1 ? x - w / 2 : align == 2 ? x - w : x;
@@ -362,8 +451,8 @@ static void l_check_screen(void) {
   } else {
     if (t_swr < 10.0f) plot_printf(b, sizeof b, "%.2f", t_swr); else strcpy(b, "HIGH");
     pixel_t c = l_swr_color(t_swr);
-    l_textf(8, 26, 0, 5, c, C_BG, 140, b);
-    l_textf(L_W - 8, 28, 2, 2, c, C_BG, 56, t_swr <= 1.5f ? "GOOD" : t_swr <= 2.0f ? "OK" : "HIGH");
+    l_textf(8, 26, 0, 5, c, C_BG, 166, b);
+    l_textf(L_W - 8, 28, 2, 2, c, C_BG, 64, t_swr <= 1.5f ? "GOOD" : t_swr <= 2.0f ? "OK" : "HIGH");
     if (l_cal_ok() && !(L.res.flags & 0x20)) l_draw_stars(L_W - 74, 58, l_stars(t_swr));
     else l_fill(L_W - 74, 58, 70, 10, C_BG);
   }
@@ -417,8 +506,8 @@ static void l_tune_screen(void) {
   if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   if (L.tune_swr > 0 && L.tune_swr < 10.0f) {
     plot_printf(b, sizeof b, "%.2f", L.tune_swr);
-    l_textf(8, 26, 0, 5, l_swr_color(L.tune_swr), C_BG, 140, b);
-  } else l_textf(8, 26, 0, 5, C_BAD, C_BG, 140, "HIGH");
+    l_textf(8, 26, 0, 5, l_swr_color(L.tune_swr), C_BG, 166, b);
+  } else l_textf(8, 26, 0, 5, C_BAD, C_BG, 166, "HIGH");
   b[0] = 0;
   if (L.tune_best > 0) plot_printf(b, sizeof b, "best %.2f", L.tune_best);
   l_textf(L_W - 8, 32, 2, 1, C_MUTED, C_BG, 70, b);
@@ -519,7 +608,7 @@ static void l_cal_step_screen(void) {
   l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   plot_printf(b, sizeof b, "Step %d of 3", L.cal_step + 1);
   l_text(8, 26, 0, 1, C_MUTED, C_BG, b);
-  l_text(8, 42, 0, 2, C_TEXT, C_BG, "Attach the");
+  l_text(8, 46, 0, 1, C_TEXT, C_BG, "Attach the");
   l_text(8, 66, 0, 4, C_ACCENT, C_BG, l_cal_part[L.cal_step]);
   l_text(8, 112, 0, 1, C_MUTED, C_BG, "On PORT 1 (CH0), finger-tight,");
   l_text(8, 124, 0, 1, C_MUTED, C_BG, "then MEASURE.");

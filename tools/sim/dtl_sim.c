@@ -158,11 +158,11 @@ static void lcd_setBrightness(int b) { brightness_set = b; }
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 static void ui_touch_cal_exec(void) { touch_cal_runs++; }
 static void *plot_scratch_memory(uint32_t *size) { *size = sizeof scratch; return scratch; }
+static void px(int x, int y, uint16_t c);
 static void lcd_bulk(int x, int y, int w, int h) {
   for (int r = 0; r < h; r++)
     for (int c = 0; c < w; c++) {
-      uint16_t v = spi_buffer[r * w + c]; v = (uint16_t)((v >> 8) | (v << 8));
-      fb[y + r][x + c][0] = ((v >> 11) & 31) * 255 / 31; fb[y + r][x + c][1] = ((v >> 5) & 63) * 255 / 63; fb[y + r][x + c][2] = (v & 31) * 255 / 31;
+      px(x + c, y + r, spi_buffer[r * w + c]);
     }
 }
 
@@ -277,7 +277,7 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
   for (;;) { px(x0, y0, foreground_color); if (x0 == x1 && y0 == y1) break; int e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
 }
 #define plot_printf snprintf
-#define DT_LITE_VERSION "Lite 0.2"
+#define DT_LITE_VERSION "Lite 0.5"
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
@@ -285,6 +285,7 @@ void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define __DFU_SOFTWARE_MODE__
 static int dfu_entered;
 static void ui_enter_dfu(void) { dfu_entered++; }
+#include "../../vna_modules/dt_fonts.c"
 #include "../../vna_modules/dtl_ui.c"
 #undef main
 
