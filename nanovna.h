@@ -1528,6 +1528,7 @@ get_sweep_frequency(uint16_t type)
 }
 
 int caldata_save(uint32_t id);
+bool caldata_verify(uint32_t id);
 int caldata_recall(uint32_t id);
 const properties_t *get_properties(uint32_t id);
 

@@ -41,6 +41,11 @@ MEMORY
    and a load region (_LMA suffix).*/
 
 /* Flash region to be used for exception vectors.*/
+/* DipStick: keep fixed RAM inside the 32 KB that H4s with a 128 KB-reporting
+   chip (STM32F303CB) are guaranteed. The rest of the 40 KB is there on those
+   chips too, but untested; raise this only on purpose. */
+DT_RAM_GUARANTEED = 32k;
+
 REGION_ALIAS("VECTORS_FLASH", flash0);
 REGION_ALIAS("VECTORS_FLASH_LMA", flash0);
 
@@ -94,3 +99,7 @@ SECTIONS
         *(.calsave)
     } > CALDATA_FLASH
 }
+
+/* DipStick: stop the build if fixed RAM (data, bss, stacks) passes the 32 KB guarantee */
+ASSERT(__heap_base__ - ORIGIN(ram0) <= DT_RAM_GUARANTEED,
+       "DipStick: fixed RAM is over 32 KB, the guaranteed RAM on 128 KB-reporting H4s")

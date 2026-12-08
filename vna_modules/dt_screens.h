@@ -122,6 +122,7 @@ typedef struct {
   // calibration
   uint8_t cal_step;            // 0 open, 1 short, 2 load
   uint8_t cal_done_mask;       // bit per finished step
+  uint8_t cal_save_bad;        // the calibration did not read back from flash
   uint8_t cal_warn;            // 0 none, else what the part reads like: 1 open, 2 short, 3 load; 4 the OPEN step was a load
   uint8_t cal_busy;            // measuring now
   const char *cal_name;        // e.g. "HF ALL"

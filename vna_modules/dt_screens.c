@@ -665,6 +665,18 @@ static void build_cal_step(const dt_model_t *m) {
 static void build_cal_done(const dt_model_t *m) {
   char b[48], *p;
   status_bar(m);
+  if (m->cal_save_bad) {                      // flash did not hold it: say so plainly
+    dt_frame(18, 40, 48, 48, 3, T->warn);
+    dt_rect(39, 50, 6, 18, T->warn);           // drawn "!" (the title font has no '!')
+    dt_rect(39, 73, 6, 6, T->warn);
+    dt_text(80, 40, &dt_font_title, T->warn, DT_LEFT, "Not saved");
+    dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, "Measured, but flash didn't keep it");
+    wrap(18, 112, DT_W - 36, &dt_font_body, T->para,
+         "The calibration works until you switch off, but it did not save. On H4s whose chip reports 128 KB of flash, "
+         "the upper flash is not guaranteed. Try once more; if it fails again, please open an issue on GitHub.", 18);
+    soft_keys(m);
+    return;
+  }
   dt_frame(18, 40, 48, 48, 3, T->good);
   check_mark(28, 52, 28, 5, T->good);
   dt_text(80, 40, &dt_font_title, T->strong, DT_LEFT, "Calibrated");
@@ -1023,7 +1035,7 @@ static void build_vf(const dt_model_t *m) {
     x += dw;
   }
   dt_text(18, y + h - 22, &dt_font_small, m->vf_err ? T->warn : T->muted, DT_LEFT,
-          m->vf_err ? "Enter both digits" : "The 0. stays. Type two digits, then OK.");
+          m->vf_err == 2 ? "0.30 or more: check the coax's spec" : m->vf_err ? "Enter both digits" : "The 0. stays. Type two digits, then OK.");
   static const char *lbl[12] = {"1","2","3","4","5","6","7","8","9","<","0","OK"};
   for (int i = 0; i < 12; i++) {
     int c = i % 3, r = i / 3;

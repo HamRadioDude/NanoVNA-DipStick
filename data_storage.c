@@ -83,6 +83,14 @@ int caldata_save(uint32_t id) {
   return 0;
 }
 
+// DipStick: read a slot back after saving. False if flash does not hold what was
+// written (on H4s whose chip reports 128 KB, the upper flash is not guaranteed)
+bool caldata_verify(uint32_t id) {
+  if (id >= SAVEAREA_MAX)
+    return false;
+  return memcmp((const void *)calibration_slot_area(id), &current_props, sizeof(properties_t)) == 0;
+}
+
 const properties_t * get_properties(uint32_t id) {
   if (id >= SAVEAREA_MAX)
     return NULL;

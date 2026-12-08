@@ -50,6 +50,7 @@ static const struct { const char *name; float vf; } dt_coax[] = {
   {"LMR-400", 0.85f}, {"RG-174", 0.66f}, {"RG-316", 0.69f}, {"RG-6", 0.85f}, {"RG-59", 0.66f},
 };
 #define DT_COAX_COUNT ((int)(sizeof dt_coax / sizeof dt_coax[0]))
+#define DT_VF_MIN 30                 // custom velocity factor: 0.30 or more (real coax is about 0.60-0.95)
 static int dt_vf_on(void) { return (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM) != 0; }
 static int dt_vf_hh(void) {          // 0-99, only meaningful while dt_vf_on()
   int v = (DT_CFG_THEME >> 4) & 0x0F;
@@ -94,7 +95,7 @@ static struct {
   bool active, dirty, have;
   uint8_t view, sel, group;
   uint8_t cal_range;               // 0..2 presets, 3 = this band only
-  uint8_t cal_step, cal_done, cal_warn, cal_busy;
+  uint8_t cal_step, cal_done, cal_warn, cal_busy, cal_save_bad;
   dt_result_t res;
   // multi-band scan
   uint8_t multi_group, multi_busy, multi_n;
@@ -494,7 +495,7 @@ static void dt_build_model(void) {
     else                 dt_set_keys("BACK", "MEASURE", NULL, NULL);
     break;
   case V_CAL_DONE: {
-    M.screen = DT_SCR_CAL_DONE; M.title = "CALIBRATE"; M.cal = 1;
+    M.screen = DT_SCR_CAL_DONE; M.title = "CALIBRATE"; M.cal = 1; M.cal_save_bad = U.cal_save_bad;
     M.cal_name = dt_cal_name; M.cal_lo = cal_frequency0; M.cal_hi = cal_frequency1; M.cal_points = cal_sweep_points;
     int first = -1, last = -1;
     for (int b = 0; b < DT_BAND_COUNT && M.cal_band_n < 12; b++)
@@ -546,7 +547,7 @@ static void dt_build_model(void) {
   }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-1.03 \x80 NanoVNA-D 1.2.52";
+    M.version = "DT-1.04 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   case V_TUNE:
@@ -893,7 +894,8 @@ static void dt_cal_advance(void) {
   dt_cal_repair();                           // spikes where the generator changes mode
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 3);
   current_props._reserved = 0;               // a new calibration is never "imported"
-  caldata_save(slot);
+  U.cal_save_bad = caldata_save(slot) != 0 || !caldata_verify(slot);
+  if (U.cal_save_bad) DT_LOG("cal save %d did not verify", slot);
   dt_go(V_CAL_DONE, 0);
 }
 
@@ -1062,6 +1064,7 @@ static void dt_vf_commit(void) {
     return;
   }
   if (U.vf_n < 2) { U.vf_err = 1; U.dirty = true; return; }
+  if (U.vf_d0 * 10 + U.vf_d1 < DT_VF_MIN) { U.vf_err = 2; U.dirty = true; return; }   // no real coax is that slow
   dt_vf_save(U.vf_d0 * 10 + U.vf_d1);
   U.vf_edit = 0;
   U.cab_pick = 0;
@@ -1082,7 +1085,7 @@ static void dt_vf_fire(int key) {
 
 static void dt_vf_nudge(int dir) {
   int hh = dt_vf_hh() + (dir > 0 ? 1 : -1);
-  if (hh < 0 || hh > 99 || hh == dt_vf_hh()) { U.dirty = true; return; }
+  if (hh < DT_VF_MIN || hh > 99 || hh == dt_vf_hh()) { U.dirty = true; return; }
   dt_vf_save(hh);
   U.dirty = true;
 }

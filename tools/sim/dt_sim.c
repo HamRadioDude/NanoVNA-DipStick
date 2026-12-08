@@ -142,6 +142,8 @@ static int load_properties(int id) {
   current_props._reserved = p->_reserved;
   return 0;
 }
+static int sim_flash_bad;              // pretend flash did not keep a calibration
+static bool caldata_verify(int id) { return slot_used[id] && !sim_flash_bad; }
 static int caldata_save(int id) {
   slots[id] = (properties_t){cal_frequency0, cal_frequency1, frequency0, frequency1, cal_status, sweep_points, cal_sweep_points, current_props._reserved};
   memcpy(slots[id]._cal_data, cal_data, sizeof cal_data);
@@ -751,6 +753,13 @@ int main(void) {
     expect("back on Custom 0.72", !U.cab_pick && fabs(M.cab_vf - 0.72f) < 0.001f);
     jog(1); dt_build_model();
     expect("jog steps the custom velocity factor", !U.cab_pick && fabs(M.cab_vf - 0.73f) < 0.001f && (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM));
+    key(0); key(1); dt_vf_digit(2); dt_vf_digit(5); dt_vf_commit(); dt_build_model(); dt_render(); shot("cable_vf_low");
+    expect("0.25 is refused: 0.30 or more", U.vf_edit && M.vf_err == 2 && dt_vf_hh() == 73);
+    long_push(); key(0); dt_build_model();
+    expect("still Custom 0.73 after the refusal", !U.cab_pick && !U.vf_edit && fabs(M.cab_vf - 0.73f) < 0.001f);
+    for (int i = 0; i < 60; i++) jog(-1);
+    dt_build_model();
+    expect("the jog stops at 0.30", fabs(M.cab_vf - 0.30f) < 0.001f);
     key(0); key(2); dt_build_model();
     expect("SELECT clears Custom for the named cable", !U.cab_pick && !(DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM)
            && DT_COAX_IDX == 0 && !strcmp(M.cab_coax, "RG-58") && !(DT_CFG_BAND & 0x60) && !(DT_CFG_FLAGS & DT_FLAG_VF_B4));
@@ -843,6 +852,18 @@ int main(void) {
     expect("check screen fits", !dt_gfx_overflow());
   }
   DT_CFG_THEME = 0;
+
+  printf("16. A calibration that doesn't save says so\n");
+  sim_flash_bad = 1;
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  dt_render(); shot("cal_not_saved");
+  expect("flash didn't keep it: Not saved", U.view == V_CAL_DONE && M.cal_save_bad && !dt_gfx_overflow());
+  sim_flash_bad = 0;
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  dt_build_model();
+  expect("saved normally: Calibrated", U.view == V_CAL_DONE && !M.cal_save_bad);
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

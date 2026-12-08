@@ -9,7 +9,7 @@ based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.03** (test release). What's new in each version is in
+**Current version: DT-1.04** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
@@ -42,7 +42,7 @@ with annotated pictures of every screen.
   a marker you move with the jog or a tap: frequency, SWR, impedance and
   return loss at the marker.
 - **Cable Check**: coax length (feet or metres, from the coax type's velocity
-  factor), loss on the band you're using, a loss table for every band from
+  factor: pick a cable from the list, or type your own), loss on the band you're using, a loss table for every band from
   160m to 70cm plus LoRa 868 and 915 (with a LoRa calibration), also per
   100 ft / 100 m, and whether the far end is open or
   shorted, with the distance to a short.

@@ -1,5 +1,17 @@
 # Dude Tested firmware changelog
 
+## DT-1.04
+- Cable Check: COAX opens a list of every cable with its velocity factor, and
+  CUSTOM lets you type your own (0.30 to 0.99). Thanks to whelgeson (PR #8).
+- If a calibration doesn't read back from flash after saving, DipStick now says
+  "Not saved" instead of "Calibrated". On H4s whose chip reports 128 KB of
+  flash, the upper flash is not guaranteed (see the README, *128 KB units*).
+- The build now stops if fixed RAM would pass 32 KB, the RAM guaranteed on
+  those H4s.
+- README and manual: install with STM32CubeProgrammer after checking NVM size,
+  or dfu-util (Mac, Linux, 128 KB units); backup, recovery, and SWC5351 for
+  hardware 4.4_ZK. Thanks to whelgeson for the dfu-util tip (issue #7).
+
 ## DT-1.03
 - Fixed: the built-in STARTER calibrations (HF, VHF/UHF and LoRa / 33cm) had
   OPEN and SHORT swapped. I mixed up the OPEN and SHORT plugs when I made
