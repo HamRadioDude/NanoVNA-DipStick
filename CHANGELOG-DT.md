@@ -15,7 +15,8 @@
   those H4s.
 - README and manual: install with STM32CubeProgrammer after checking NVM size,
   or dfu-util (Mac, Linux, 128 KB units); backup, recovery, and SWC5351 for
-  hardware 4.4_ZK. Thanks to whelgeson for the dfu-util tip (issue #7).
+  hardware 4.4_ZK. Thanks to Mesh Dealer Dave for reporting it, and to
+  whelgeson for the dfu-util tip (issue #7).
 
 ## DT-1.03
 - Fixed: the built-in STARTER calibrations (HF, VHF/UHF and LoRa / 33cm) had
