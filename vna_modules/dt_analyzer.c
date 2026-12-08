@@ -84,30 +84,6 @@ static freq_t dt_cross(int i, int j, float level) {
   return getFrequency(i) + (int32_t)(t * df);
 }
 
-// Easter egg: a perfect 1.00:1 real dip earns DUDE APPROVED for 4 seconds,
-// re-armed once SWR climbs back to 1.02 or higher
-#define DT_STAMP_SWR      1.005f
-#define DT_STAMP_REARM    1.02f
-#define DT_STAMP_MS       4000
-static systime_t dt_stamp_until = 0;
-static bool      dt_stamp_armed = true;
-
-static void dt_stamp_update(void) {
-  bool real_dip = (dt.flags & DT_VALID) && !(dt.flags & (DT_OPEN | DT_FLAT | DT_DIP_BELOW | DT_DIP_ABOVE));
-  if (real_dip && dt.swr < DT_STAMP_SWR) {
-    if (dt_stamp_armed) {
-      dt_stamp_until = chVTGetSystemTimeX() + MS2ST(DT_STAMP_MS);
-      if (dt_stamp_until == 0) dt_stamp_until = 1;
-      dt_stamp_armed = false;
-    }
-  } else if (!real_dip || dt.swr >= DT_STAMP_REARM)
-    dt_stamp_armed = true;
-}
-
-static bool dt_stamp_visible(void) {
-  return dt_stamp_until != 0 && (int32_t)(dt_stamp_until - chVTGetSystemTimeX()) > 0;
-}
-
 static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
   (void)type;
   if (!(update_mask & MEASURE_UPD_SWEEP)) return;
@@ -122,7 +98,6 @@ static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
   dt.swr = smin;
   if (vna_isinff(smin)) {                            // nothing usable to measure
     dt.flags |= DT_OPEN;
-    dt_stamp_update();
     return;
   }
   if (smax - smin < DT_FLAT_DELTA) dt.flags |= DT_FLAT;
@@ -151,7 +126,6 @@ static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
     if (r == n - 1) { dt.bw_hi = getFrequency(n - 1); dt.flags |= DT_BW_EDGE_HI; }
     else              dt.bw_hi = dt_cross(r, r + 1, DT_SWR_OK);
   }
-  dt_stamp_update();
 }
 
 //------------------------------------------------------------------------------
@@ -162,7 +136,7 @@ void dt_analyze(dt_result_t *out) {
   out->flags = dt.flags;
   out->swr = dt.swr; out->r = dt.r; out->x = dt.x;
   out->f_dip = dt.f_dip; out->bw_lo = dt.bw_lo; out->bw_hi = dt.bw_hi;
-  out->stamp = dt_stamp_visible();
+  out->stamp = 0;                                  // the easter egg lives on the About screen now
 }
 
 //------------------------------------------------------------------------------

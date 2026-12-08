@@ -1,5 +1,10 @@
 # Dude Tested firmware changelog
 
+## DT-1.05
+- The DUDE APPROVED easter egg no longer flickers on and off when the SWR
+  hovers around 1.00: it has moved to the About screen (tap it five times).
+- About now reads "DipStick by Dude Tested".
+
 ## DT-1.04
 - Cable Check: COAX opens a list of every cable with its velocity factor, and
   CUSTOM lets you type your own (0.30 to 0.99). Thanks to whelgeson (PR #8).

@@ -465,14 +465,6 @@ static void build_check(const dt_model_t *m) {
   dt_text(G_X, G_Y + G_H + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b1));
   dt_text(DT_W / 2, G_Y + G_H + 4, &dt_font_small, T->muted, DT_CENTER, "MHz");
   dt_text(G_X + G_W, G_Y + G_H + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b2));
-  // Easter egg
-  if (m->stamp && ok) {
-    int sw = DT_W - 16, sh = 58, sx = 8, sy = DT_STATUS_H + 100;   // covers the DIP and IMPEDANCE rows
-    dt_rect(sx, sy, sw, sh, T->bg);
-    dt_frame(sx, sy, sw, sh, 3, T->accent);
-    dt_frame(sx + 6, sy + 6, sw - 12, sh - 12, 1, T->accent);
-    dt_text(DT_W / 2, sy + (sh - dt_font_big.height) / 2, &dt_font_big, T->accent_text, DT_CENTER, "DUDE APPROVED");
-  }
 }
 
 //------------------------------------------------------------------------------
@@ -718,8 +710,9 @@ static void build_about(const dt_model_t *m) {
   status_bar(m);
   dt_rect(18, 44, 60, 60, T->accent);
   dt_text(48, 60, &dt_font_big, T->on_accent, DT_CENTER, "DT");
-  dt_text(92, 46, &dt_font_title, T->strong, DT_LEFT, "Dude Tested");
-  dt_text(92, 82, &dt_font_body, T->muted, DT_LEFT, m->version ? m->version : "");
+  dt_text(92, 42, &dt_font_title, T->strong, DT_LEFT, "DipStick");
+  dt_text(92, 72, &dt_font_body, T->text, DT_LEFT, "by Dude Tested");
+  dt_text(92, 94, &dt_font_small, T->muted, DT_LEFT, m->version ? m->version : "");
   int y = 120;
   dt_hline(0, y, DT_W, 1, T->border);
   y += 10;
@@ -732,6 +725,13 @@ static void build_about(const dt_model_t *m) {
   const int scale = 4, side = (dt_qr_coffee.n + 4) * scale, gap = (DT_W - 2 * side) / 3;
   qr_block(gap, y, &dt_qr_coffee, scale, "Buy me a coffee");
   qr_block(DT_W - gap - side, y, &dt_qr_youtube, scale, "YouTube: Dude Tested");
+  if (m->stamp) {                              // easter egg: 5 taps on this screen
+    int sw = DT_W - 16, sh = 64, sx = 8, sy = 124;   // over the credits text
+    dt_rect(sx, sy, sw, sh, T->bg);
+    dt_frame(sx, sy, sw, sh, 3, T->accent);
+    dt_frame(sx + 6, sy + 6, sw - 12, sh - 12, 1, T->accent);
+    dt_text(DT_W / 2, sy + (sh - dt_font_big.height) / 2, &dt_font_big, T->accent_text, DT_CENTER, "DUDE APPROVED");
+  }
   soft_keys(m);
 }
 

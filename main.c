@@ -134,7 +134,7 @@ const char *info_about[]={
   "Licensed under GPL.",
   "  https://github.com/DiSlord/NanoVNA-D",
 #ifdef __DT_ANALYZER__
-  "Dude Tested edition DT-1.04 (portrait screens)",
+  "Dude Tested edition DT-1.05 (portrait screens)",
 #endif
   "Donate support:",
 //  "  https://paypal.me/DiSlord",

@@ -491,10 +491,18 @@ int main(void) {
   expect("leaving restores the 20m sweep", sweep_points == SWEEP_POINTS_MAX && frequency0 == 13825000 && frequency1 == 14525000);
   dt_go(V_CHECK, 0); loop_once();
 
-  printf("5. Perfect match: DUDE APPROVED\n");
+  printf("5. A perfect match no longer flashes the easter egg\n");
   res[0] = (typeof(res[0])){14.12e6, 50, 12}; loop_once(); loop_once();
-  dt_build_model(); expect("stamp shows", M.stamp); shot("check_stamp");
-  sim_now += 5000; loop_once(); dt_build_model(); expect("stamp gone after 4 s", !M.stamp);
+  dt_build_model(); expect("no DUDE APPROVED on Antenna Check", !M.stamp);
+  { uint8_t v = U.view, s = U.sel;
+    dt_go(V_ABOUT, 0);
+    for (int i = 0; i < 4; i++) tap(160, 300);
+    dt_build_model(); expect("About: 4 taps, nothing yet", !M.stamp);
+    tap(160, 300); dt_build_model(); dt_render(); shot("about_stamp");
+    expect("About: 5 taps show DUDE APPROVED", M.stamp && !dt_gfx_overflow());
+    dt_go(V_SETTINGS, 0); dt_go(V_ABOUT, 0); dt_build_model();
+    expect("leaving resets it", !M.stamp);
+    dt_go(v, s); loop_once(); }
 
   printf("6. Nothing connected and a dummy load\n");
   attached = PART_NOTHING; loop_once(); dt_build_model(); expect("open detected", M.flags & DTM_OPEN); shot("check_open");

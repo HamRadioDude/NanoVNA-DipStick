@@ -9,7 +9,7 @@ based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.04** (test release). What's new in each version is in
+**Current version: DT-1.05** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
@@ -70,7 +70,7 @@ with annotated pictures of every screen.
   calibration, generator chip and firmware update mode in Settings.
 - Warns when nothing is connected, when the response is flat (dummy load or
   lossy coax), and when there is no calibration.
-- A small easter egg for a perfect match.
+- A small easter egg, hidden on the About screen.
 
 ## Install
 

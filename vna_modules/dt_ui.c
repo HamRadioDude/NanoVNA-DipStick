@@ -110,7 +110,8 @@ static struct {
   uint8_t band_save;                   // band changed with the arrows, not saved yet
   uint8_t chart, mk, mk_set;           // chart type, marker sample, marker placed by the user
   uint8_t help_from, help_sel;         // the screen a help page was opened from
-  uint8_t dfu_armed;                   // Settings > Firmware update pressed once
+  uint8_t dfu_armed;
+  uint8_t about_taps;                  // taps on the About screen (easter egg at 5)                   // Settings > Firmware update pressed once
   // cable check
   uint8_t cab_busy, cab_nocal, cab_pick, cab_pick_sel;   // cab_pick: coax selector box is up
   uint8_t vf_edit, vf_n, vf_d0, vf_d1, vf_key, vf_err;  // custom velocity factor: 0.XX
@@ -193,6 +194,7 @@ static void dt_go(uint8_t view, uint8_t sel) {
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
   U.cab_pick = 0;
   U.vf_edit = 0;
+  U.about_taps = 0;
   U.view = view;
   U.sel = sel;
   U.dirty = true;
@@ -413,7 +415,7 @@ static void dt_build_model(void) {
     if (dt_band >= 0) { M.band_lo = dt_bands[dt_band].lo; M.band_hi = dt_bands[dt_band].hi; }
     if (U.have) {
       M.flags = U.res.flags; M.swr = U.res.swr; M.r = U.res.r; M.x = U.res.x;
-      M.f_dip = U.res.f_dip; M.bw = U.res.bw_hi - U.res.bw_lo; M.stamp = U.res.stamp;
+      M.f_dip = U.res.f_dip; M.bw = U.res.bw_hi - U.res.bw_lo;
       dt_at_freq(M.target, &M.t_swr, &M.t_r, &M.t_x);
       // Stars rate the SWR at the target: that's where you'll operate
       if ((U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN) && !M.uncal) M.stars = dt_stars(M.t_swr);   // no stars for rough readings
@@ -547,7 +549,8 @@ static void dt_build_model(void) {
   }
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
-    M.version = "DT-1.04 \x80 NanoVNA-D 1.2.52";
+    M.stamp = U.about_taps >= 5;                     // easter egg: tap the About screen 5 times
+    M.version = "DT-1.05 \x80 NanoVNA-D 1.2.52";
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   case V_TUNE:
@@ -1642,6 +1645,10 @@ static void dt_touch(int lx, int ly) {
   if (dt_list_len() && y >= DT_STATUS_H) {
     int i = (y - DT_STATUS_H) / row_h;
     if (i < dt_list_len()) { U.sel = i; dt_select(); }
+    return;
+  }
+  if (U.view == V_ABOUT) {                       // easter egg: 5 taps on the screen
+    if (U.about_taps < 5 && ++U.about_taps == 5) U.dirty = true;
     return;
   }
   if (U.view == V_CHECK && y < DT_STATUS_H + 100) dt_go(V_MENU, M_CHECK);   // tap the SWR to open the menu
