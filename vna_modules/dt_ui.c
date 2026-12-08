@@ -19,12 +19,24 @@ void lcd_set_flip(bool flip);
 // Settings kept in the config's spare bytes, so the config layout does not change
 #define DT_CFG_THEME     config._reserved[0]
 #define DT_CFG_FLAGS     config._reserved[1]
-#define DT_CFG_BAND      config._reserved[2]   // last band used + 1 (0 = none)
+#define DT_CFG_BAND      config._reserved[2]   // bits 0-4: last band used + 1 (0 = none). Bits 5-6: custom VF
 #define DT_FLAG_ROT_ALT  0x01
 #define DT_FLAG_JOG_REV  0x02
 #define DT_FLAG_CLASSIC  0x04      // old: start in Classic Mode (Classic is gone; ignored)
 #define DT_FLAG_IMPORTED 0x08      // stock-layout calibrations already looked for
 #define DT_FLAG_METRES   0x20      // Cable Check in metres (default feet)
+#define DT_FLAG_VF_CUSTOM 0x40     // Cable Check uses a typed velocity factor, not a coax in the list
+#define DT_FLAG_VF_B4    0x80      // custom VF hundredths, bit 4
+// Custom velocity factor is 0.00-0.99 (two digits). The config has no spare byte, so the
+// hundredths are split across bits that the other settings do not use:
+//   bits 0-3  theme high nibble (that nibble is the coax index when custom is off)
+//   bit 4     DT_FLAG_VF_B4
+//   bit 5     DT_CFG_BAND bit 0x20
+//   bit 6     DT_CFG_BAND bit 0x40
+#define DT_BAND_MASK     0x1F
+#define DT_BAND_VF_MASK  0x60
+#define DT_BAND_NUM      (DT_CFG_BAND & DT_BAND_MASK)
+#define DT_SET_BAND(n)   (DT_CFG_BAND = (uint8_t)((DT_CFG_BAND & ~DT_BAND_MASK) | ((n) & DT_BAND_MASK)))
 // Theme byte: low nibble theme, high nibble Cable Check coax type
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
@@ -38,6 +50,14 @@ static const struct { const char *name; float vf; } dt_coax[] = {
   {"LMR-400", 0.85f}, {"RG-174", 0.66f}, {"RG-316", 0.69f}, {"RG-6", 0.85f}, {"RG-59", 0.66f},
 };
 #define DT_COAX_COUNT ((int)(sizeof dt_coax / sizeof dt_coax[0]))
+static int dt_vf_on(void) { return (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM) != 0; }
+static int dt_vf_hh(void) {          // 0-99, only meaningful while dt_vf_on()
+  int v = (DT_CFG_THEME >> 4) & 0x0F;
+  if (DT_CFG_FLAGS & DT_FLAG_VF_B4) v |= 0x10;
+  if (DT_CFG_BAND & 0x20) v |= 0x20;
+  if (DT_CFG_BAND & 0x40) v |= 0x40;
+  return v > 99 ? 99 : v;
+}
 static char *dt_cat(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
 
 // Cable Check loss table: one frequency per band
@@ -91,7 +111,8 @@ static struct {
   uint8_t help_from, help_sel;         // the screen a help page was opened from
   uint8_t dfu_armed;                   // Settings > Firmware update pressed once
   // cable check
-  uint8_t cab_busy, cab_nocal;
+  uint8_t cab_busy, cab_nocal, cab_pick, cab_pick_sel;   // cab_pick: coax selector box is up
+  uint8_t vf_edit, vf_n, vf_d0, vf_d1, vf_key, vf_err;  // custom velocity factor: 0.XX
   dt_cable_t cab;
   float cab_loss_hf, cab_loss_vhf, cab_loss_band;
   float cab_tbl[DT_LOSS_TBL];          // loss per dt_loss_tbl entry, < 0 = not measured
@@ -169,6 +190,8 @@ static int dt_sd_restore(uint8_t mark);
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
+  U.cab_pick = 0;
+  U.vf_edit = 0;
   U.view = view;
   U.sel = sel;
   U.dirty = true;
@@ -315,7 +338,7 @@ static const char *dt_help_text(uint8_t view) {
   case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
   case V_TUNE:     return "#TUNE MODE\nOne frequency, measured live: for adjusting a tuner, a matching network or a whip while you watch.\n"
                           "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
-  case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it), pick the coax type and press MEASURE.\n"
+  case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it). Press COAX, tap a cable or press CUSTOM, then press MEASURE.\n"
                           "Length comes from the coax's velocity factor, so the right type matters. Loss is one way through the whole run: on the band you last used, and for every band under TABLE. The LoRa rows need a LoRa / 33cm calibration.\n"
                           "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
   case V_CHART:    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
@@ -352,7 +375,7 @@ static void dt_build_model(void) {
     M.items[M_CHECK].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_MULTI].value = dt_groups[U.multi_group].name;
     M.items[M_TUNE].value = "one freq";
-    M.items[M_CABLE].value = dt_coax[DT_COAX_IDX].name;
+    M.items[M_CABLE].value = dt_vf_on() ? "Custom" : dt_coax[DT_COAX_IDX].name;
     { static char cnt[10]; int n = dt_saved_count();
       if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
       else M.items[M_SAVED].value = "none"; }
@@ -577,26 +600,43 @@ static void dt_build_model(void) {
     dt_set_keys(DT_KEY_DOWN, "CHART", DT_KEY_UP, "MENU");
     break;
   }
-  case V_CABLE:
-    M.screen = DT_SCR_CABLE; M.title = "CABLE CHECK";
+  case V_CABLE: {
+    // The list previews length from the highlighted cable. Otherwise a saved
+    // custom velocity factor wins over the named coax.
+    int ci = U.cab_pick ? U.cab_pick_sel : DT_COAX_IDX;
+    if (ci < 0 || ci >= DT_COAX_COUNT) ci = 0;
+    float vf = dt_coax[ci].vf;
+    const char *cname = dt_coax[ci].name;
+    if (!U.cab_pick && !U.vf_edit && dt_vf_on()) { vf = dt_vf_hh() / 100.0f; cname = "Custom"; }
+    M.screen = DT_SCR_CABLE; M.title = U.vf_edit ? "CUSTOM VF" : "CABLE CHECK";
     M.cal = dt_any_cal_slot() >= 0;
     M.cab_busy = U.cab_busy; M.cab_nocal = U.cab_nocal;
     M.cab_flags = U.cab.flags;
-    M.cab_len = DT_C_MPS * dt_coax[DT_COAX_IDX].vf * U.cab.delay / 2;
-    M.cab_vf = dt_coax[DT_COAX_IDX].vf; M.cab_coax = dt_coax[DT_COAX_IDX].name;
+    M.cab_len = DT_C_MPS * vf * U.cab.delay / 2;
+    M.cab_vf = vf; M.cab_coax = cname;
     M.cab_feet = !(DT_CFG_FLAGS & DT_FLAG_METRES);
     M.cab_loss_hf = U.cab_loss_hf; M.cab_loss_vhf = U.cab_loss_vhf;
     if (U.cab_band >= 0 && U.cab_loss_band >= 0) {
       M.cab_band = dt_bands[U.cab_band].name; M.cab_loss_band = U.cab_loss_band;
       M.cab_band_hf = dt_bands[U.cab_band].hi < 45000000;
     }
-    dt_set_keys("COAX", M.cab_feet ? "M" : "FT", "TABLE", "MENU");
-    M.keys[4] = "MEASURE";
+    M.coax_open = U.cab_pick && !U.vf_edit;
+    M.coax_n = DT_COAX_COUNT < DT_COAX_LIST_MAX ? DT_COAX_COUNT : DT_COAX_LIST_MAX;
+    M.coax_sel = ci;
+    for (int i = 0; i < M.coax_n; i++) { M.coax_name[i] = dt_coax[i].name; M.coax_vf[i] = dt_coax[i].vf; }
+    M.vf_edit = U.vf_edit; M.vf_n = U.vf_n; M.vf_d0 = U.vf_d0; M.vf_d1 = U.vf_d1;
+    M.vf_key = U.vf_key; M.vf_err = U.vf_err;
+    if (U.vf_edit)       dt_set_keys("CANCEL", "OK", NULL, NULL);
+    else if (U.cab_pick) dt_set_keys("CANCEL", "CUSTOM", "SELECT", NULL);
+    else                 dt_set_keys("COAX", M.cab_feet ? "M" : "FT", "TABLE", "MENU");
+    if (!U.cab_pick && !U.vf_edit) M.keys[4] = "MEASURE";
     M.key_wide_last = 1;
     break;
+  }
   case V_CABLE_TBL: {
     static char txt[DT_LOSS_TBL][32];
-    float len = DT_C_MPS * dt_coax[DT_COAX_IDX].vf * U.cab.delay / 2;
+    float vf_now = dt_vf_on() ? dt_vf_hh() / 100.0f : dt_coax[DT_COAX_IDX].vf;
+    float len = DT_C_MPS * vf_now * U.cab.delay / 2;
     bool feet = !(DT_CFG_FLAGS & DT_FLAG_METRES);
     bool ok = (U.cab.flags & DT_CABLE_VALID) && !(U.cab.flags & DT_CABLE_LOADED) && !(U.cab.flags & DT_CABLE_ALIAS) && len > 0.5f;
     M.screen = DT_SCR_LIST; M.title = "CABLE LOSS";
@@ -704,7 +744,7 @@ bool dt_ui_draw(uint16_t redraw) {
     // stepping through several bands is one flash write, not one per press
     if (U.band_save && dt_band >= 0 && chVTGetSystemTimeX() - U.band_time >= MS2ST(5000)) {
       U.band_save = 0;
-      if (DT_CFG_BAND != dt_band + 1) { DT_CFG_BAND = dt_band + 1; dt_save_config(); }
+      if (DT_BAND_NUM != dt_band + 1) { DT_SET_BAND(dt_band + 1); dt_save_config(); }
     }
     if (U.view == V_TUNE) {
       dt_tune_read(&U.tune_swr, &U.tune_r, &U.tune_x);
@@ -771,7 +811,7 @@ void dt_ui_start(void) {
   dt_install_starters();
   dt_ui_enter();
   // Power up on the last band used, if its calibration is still there
-  int b = (int)DT_CFG_BAND - 1;
+  int b = (int)DT_BAND_NUM - 1;
   if (b >= 0 && b < DT_BAND_COUNT && dt_band_cal_slot(b) >= 0) {
     dt_select_band(b);
     dt_go(V_CHECK, 0);
@@ -941,6 +981,112 @@ static void dt_cable_measure(void) {
   DT_LOG("cable flags %x delay %d ps", U.cab.flags, (int)(U.cab.delay * 1e12f));
 }
 
+static void dt_vf_clear(void) {
+  DT_CFG_FLAGS &= (uint8_t)~(DT_FLAG_VF_CUSTOM | DT_FLAG_VF_B4);
+  DT_CFG_BAND &= (uint8_t)~DT_BAND_VF_MASK;
+}
+
+static void dt_vf_save(int hh) {
+  if (hh < 0) hh = 0;
+  if (hh > 99) hh = 99;
+  DT_CFG_THEME = (uint8_t)((DT_CFG_THEME & 0x0F) | ((hh & 0x0F) << 4));
+  if (hh & 0x10) DT_CFG_FLAGS |= DT_FLAG_VF_B4; else DT_CFG_FLAGS &= (uint8_t)~DT_FLAG_VF_B4;
+  DT_CFG_FLAGS |= DT_FLAG_VF_CUSTOM;
+  uint8_t band = (uint8_t)(DT_CFG_BAND & (uint8_t)~DT_BAND_VF_MASK);
+  if (hh & 0x20) band |= 0x20;
+  if (hh & 0x40) band |= 0x40;
+  DT_CFG_BAND = band;
+  dt_save_config();
+}
+
+static void dt_coax_set(int c) {
+  if (c < 0 || c >= DT_COAX_COUNT) return;
+  if (!dt_vf_on() && c == DT_COAX_IDX) return;
+  dt_vf_clear();
+  DT_CFG_THEME = (uint8_t)((DT_CFG_THEME & 0x0F) | (c << 4));
+  dt_save_config();
+}
+
+static void dt_coax_open(void) {
+  if (U.cab_busy) return;
+  U.cab_pick = 1;
+  U.vf_edit = 0;
+  U.cab_pick_sel = dt_vf_on() ? 0 : DT_COAX_IDX;   // the saved nibble is not a cable while custom is on
+  U.dirty = true;
+}
+
+static void dt_coax_close(void) {
+  U.cab_pick = 0;
+  U.dirty = true;
+}
+
+static void dt_coax_choose(int c) {
+  U.cab_pick = 0;
+  U.vf_edit = 0;
+  dt_coax_set(c);
+  U.dirty = true;
+}
+
+// Custom velocity factor: the box shows a fixed "0." and two blank digits.
+static void dt_vf_open(void) {
+  U.vf_edit = 1;
+  U.vf_n = 0;
+  U.vf_d0 = 0;
+  U.vf_d1 = 0;
+  U.vf_key = 0;
+  U.vf_err = 0;
+  U.dirty = true;
+}
+
+static void dt_vf_digit(int d) {
+  U.vf_err = 0;
+  if (U.vf_n >= 2) return;                 // both digits are in: backspace first
+  if (U.vf_n == 0) U.vf_d0 = (uint8_t)d;
+  else U.vf_d1 = (uint8_t)d;
+  U.vf_n++;
+  U.dirty = true;
+}
+
+static void dt_vf_bs(void) {
+  U.vf_err = 0;
+  if (U.vf_n > 0) U.vf_n--;
+  U.dirty = true;
+}
+
+static void dt_vf_commit(void) {
+  if (U.vf_n == 0) {                       // nothing typed: keep the cable already chosen
+    U.vf_edit = 0;
+    U.cab_pick = 0;
+    U.vf_err = 0;
+    U.dirty = true;
+    return;
+  }
+  if (U.vf_n < 2) { U.vf_err = 1; U.dirty = true; return; }
+  dt_vf_save(U.vf_d0 * 10 + U.vf_d1);
+  U.vf_edit = 0;
+  U.cab_pick = 0;
+  U.vf_err = 0;
+  U.dirty = true;
+}
+
+// Keypad order: 1 2 3 / 4 5 6 / 7 8 9 / backspace 0 OK
+static void dt_vf_fire(int key) {
+  static const int8_t act[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 0, -2};
+  if (key < 0 || key > 11) return;
+  U.vf_key = (uint8_t)key;
+  int v = act[key];
+  if (v >= 0) dt_vf_digit(v);
+  else if (v == -1) dt_vf_bs();
+  else dt_vf_commit();
+}
+
+static void dt_vf_nudge(int dir) {
+  int hh = dt_vf_hh() + (dir > 0 ? 1 : -1);
+  if (hh < 0 || hh > 99 || hh == dt_vf_hh()) { U.dirty = true; return; }
+  dt_vf_save(hh);
+  U.dirty = true;
+}
+
 static void dt_multi_scan(void) {
   int first = dt_groups[U.multi_group].first;
   int loaded = -1;
@@ -1002,7 +1148,10 @@ static void dt_back(void) {
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
     case V_KEYPAD:    dt_go(V_TUNE, 0); break;
     case V_CHART:     dt_go(V_MENU, M_SWR + U.chart); break;
-    case V_CABLE:     dt_go(V_MENU, M_CABLE); break;
+    case V_CABLE:
+      if (U.vf_edit) { U.vf_edit = 0; U.vf_err = 0; U.dirty = true; break; }
+      if (U.cab_pick) { dt_coax_close(); break; }
+      dt_go(V_MENU, M_CABLE); break;
     case V_CABLE_TBL: dt_go(V_CABLE, 0); break;
     case V_HELP:      dt_go(U.help_from, U.help_sel); break;
   }
@@ -1035,7 +1184,7 @@ static void dt_open_band(int b) {
     dt_select_band(b);
     dt_go(V_CHECK, 0);
   }
-  if (DT_CFG_BAND != b + 1) { DT_CFG_BAND = b + 1; dt_save_config(); }   // power up on this band next time
+  if (DT_BAND_NUM != b + 1) { DT_SET_BAND(b + 1); dt_save_config(); }   // power up on this band next time
 }
 
 // BAND up / down on Antenna Check: the next band above or below this one, by
@@ -1298,17 +1447,32 @@ static void dt_select(void) {
   case V_SAVED: dt_saved_compare(U.sel); break;
   case V_TUNE:  U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; break;   // jog push: next step
   case V_CHART: U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; break;          // jog push: next chart
-  case V_CABLE: dt_cable_measure(); break;                                                 // jog push: MEASURE
+  case V_CABLE:
+    if (U.vf_edit) dt_vf_fire(U.vf_key);
+    else if (U.cab_pick) dt_coax_choose(U.cab_pick_sel);
+    else dt_cable_measure();
+    break;
   case V_KEYPAD: dt_kp_enter(1000000); break;      // jog push: MHz
   }
 }
 
 static void dt_move(int dir) {
   if (U.view == V_TUNE) { dt_tune_move(dir); return; }
-  if (U.view == V_CABLE) {                         // jog picks the coax type
+  if (U.view == V_CABLE && U.vf_edit) {            // jog walks the keypad; push activates the key
+    U.vf_key = (uint8_t)((U.vf_key + 12 + (dir > 0 ? 1 : -1)) % 12);
+    U.dirty = true;
+    return;
+  }
+  if (U.view == V_CABLE && U.cab_pick) {           // jog moves the highlight; SELECT saves it
+    U.cab_pick_sel = (U.cab_pick_sel + DT_COAX_COUNT + (dir > 0 ? 1 : -1)) % DT_COAX_COUNT;
+    U.dirty = true;
+    return;
+  }
+  if (U.view == V_CABLE && dt_vf_on()) { dt_vf_nudge(dir); return; }   // don't wipe a typed VF by stepping cables
+  if (U.view == V_CABLE) {                         // list closed: jog still steps the coax type
     int c = (DT_COAX_IDX + (dir > 0 ? 1 : DT_COAX_COUNT - 1)) % DT_COAX_COUNT;
-    DT_CFG_THEME = (DT_CFG_THEME & 0x0F) | (c << 4);
-    dt_save_config(); U.dirty = true;
+    dt_coax_set(c);
+    U.dirty = true;
     return;
   }
   if (U.view == V_CHART) {                         // jog moves the marker
@@ -1409,7 +1573,18 @@ static void dt_key(int k) {
     break;
   case V_CABLE:
     if (U.cab_busy) break;
-    if (k == 0) dt_move(1);
+    if (U.vf_edit) {
+      if (k == 0) { U.vf_edit = 0; U.vf_err = 0; U.dirty = true; }
+      if (k == 1) dt_vf_commit();
+      break;
+    }
+    if (U.cab_pick) {
+      if (k == 0) dt_coax_close();
+      if (k == 1) dt_vf_open();
+      if (k == 2) dt_coax_choose(U.cab_pick_sel);
+      break;
+    }
+    if (k == 0) dt_coax_open();
     if (k == 1) { DT_CFG_FLAGS ^= DT_FLAG_METRES; dt_save_config(); U.dirty = true; }
     if (k == 2) dt_go(V_CABLE_TBL, 0);
     if (k == 3) dt_go(V_MENU, M_CABLE);
@@ -1473,6 +1648,21 @@ static void dt_touch(int lx, int ly) {
   }
   if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);
   if (U.view == V_TUNE && y >= DT_STATUS_H + 100 && y < DT_STATUS_H + 100 + DT_CHECK_ROW_H) dt_kp_open();   // tap FREQUENCY
+  if (U.view == V_CABLE && !U.cab_busy) {
+    if (U.vf_edit) {
+      int vk = dt_vf_key_at(x, y);
+      if (vk >= 0) dt_vf_fire(vk);
+      return;
+    }
+    if (U.cab_pick) {
+      dt_build_model();
+      int hit = dt_coax_hit(&M, x, y);
+      if (hit >= 0) dt_coax_choose(hit);             // tap a cable
+      else if (hit < -1) dt_coax_close();            // tap the length card, or beside the box
+      return;
+    }
+    if (y >= DT_CABLE_COAX_Y && y < DT_CABLE_COAX_Y + DT_CHECK_ROW_H) { dt_coax_open(); return; }
+  }
   if (U.view == V_KEYPAD) { char c = dt_kp_key_at(x, y); if (c) dt_kp_press(c); }
   if (U.view == V_CHART) {                         // tap the chart: marker there
     dt_build_model();
@@ -1486,7 +1676,7 @@ static void dt_touch(int lx, int ly) {
 // updates every step; sweeps wait until the jog is released.
 #define DT_HOLD_DELAY   MS2ST(400)
 static void dt_jog_hold(int d) {
-  if (U.view == V_CABLE) return;                   // each coax step is saved: no repeat
+  if (U.view == V_CABLE && !U.cab_pick) return;    // each saved coax or custom VF step: no repeat. The list and keypad may scroll.
   systime_t t0 = chVTGetSystemTimeX(), last = t0;
   int n = 0;
   if (U.dirty) dt_render();
