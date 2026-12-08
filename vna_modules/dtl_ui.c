@@ -103,6 +103,9 @@ static const dt_glyph_t *l_glyph(const dt_font_t *f, uint8_t ch) {
 // so a size keeps about the height the stock font had (12, 20, 50 px)
 typedef struct { int8_t top, h; } l_box_t;
 static l_box_t l_font_box(const dt_font_t *f) {
+  static const dt_font_t *cf[3];                 // worked out once per font
+  static l_box_t cb[3];
+  for (int i = 0; i < 3; i++) if (cf[i] == f) return cb[i];
   int top = 127, bot = -127;
   for (int ch = 0x21; ch <= 0x7e && ch <= f->last; ch++) {
     const dt_glyph_t *g = l_glyph(f, ch);
@@ -110,7 +113,9 @@ static l_box_t l_font_box(const dt_font_t *f) {
     if (g->yo < top) top = g->yo;
     if (g->yo + g->h > bot) bot = g->yo + g->h;
   }
-  return (l_box_t){(int8_t)top, (int8_t)(bot - top)};
+  l_box_t r = {(int8_t)top, (int8_t)(bot - top)};
+  for (int i = 0; i < 3; i++) if (!cf[i]) { cf[i] = f; cb[i] = r; break; }
+  return r;
 }
 static const dt_font_t *l_font(int size, const char *s) {
   if (size < 2) return &dt_font_small;
@@ -142,14 +147,18 @@ static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, con
   if (w <= 0) return 0;
   if (x < 0) x = 0;
   if (x + w > L_W) w = L_W - x;
-  // 16 shades from the background to the text colour
-  pixel_t ramp[16];
-  uint16_t F = L_SWAP(fg), B = L_SWAP(bg);
-  for (int a = 0; a < 16; a++) {
-    int r = ((F >> 11) * a + (B >> 11) * (15 - a) + 7) / 15;
-    int g = (((F >> 5) & 63) * a + ((B >> 5) & 63) * (15 - a) + 7) / 15;
-    int b = ((F & 31) * a + (B & 31) * (15 - a) + 7) / 15;
-    ramp[a] = L_SWAP((uint16_t)(r << 11 | g << 5 | b));
+  // 16 shades from the background to the text colour (kept for the last pair:
+  // most text on a screen shares its colours)
+  static pixel_t ramp[16], r_fg = 1, r_bg = 1;
+  if (fg != r_fg || bg != r_bg) {
+    uint16_t F = L_SWAP(fg), B = L_SWAP(bg);
+    for (int a = 0; a < 16; a++) {
+      int r = ((F >> 11) * a + (B >> 11) * (15 - a) + 7) / 15;
+      int g = (((F >> 5) & 63) * a + ((B >> 5) & 63) * (15 - a) + 7) / 15;
+      int b = ((F & 31) * a + (B & 31) * (15 - a) + 7) / 15;
+      ramp[a] = L_SWAP((uint16_t)(r << 11 | g << 5 | b));
+    }
+    r_fg = fg; r_bg = bg;
   }
   int rows = SPI_BUFFER_SIZE / w;
   for (int r0 = 0; r0 < bx.h; r0 += rows) {
@@ -166,18 +175,21 @@ static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, con
       if (gr1 > g->h) gr1 = g->h;
       if (g->w && gr0 < gr1) {
         const uint8_t *d = f->bits + g->off;
-        int ox = gx + g->xo, oy = g->yo - bx.top - r0, start = gr0 * g->w, end = gr1 * g->w;
+        int ox = gx + g->xo, oy = g->yo - bx.top - r0, end = gr1 * g->w;
+        // Walk the glyph's pixels in order, keeping row and column as we go
+        // (the H's chip has no divide instruction)
+        int col = 0, row = 0;
+        pixel_t *line = buf + (oy) * w + ox;
         for (int pos = 0, i = 0; pos < end; ) {
           int a, n;
           if (f->rle) { uint8_t v = d[i++]; a = v >> 4; n = (v & 15) + 1; }
           else { a = (pos & 1) ? (d[pos >> 1] & 15) : (d[pos >> 1] >> 4); n = 1; }
-          if (a) for (int k = 0; k < n; k++) {
-            int q = pos + k;
-            if (q < start || q >= end) continue;
-            int px = ox + q % g->w, py = oy + q / g->w;
-            if ((unsigned)px < (unsigned)w && (unsigned)py < (unsigned)rh) buf[py * w + px] = ramp[a];
-          }
           pos += n;
+          while (n--) {
+            if (a && row >= gr0 && (unsigned)(ox + col) < (unsigned)w && (unsigned)(oy + row) < (unsigned)rh)
+              line[col] = ramp[a];
+            if (++col == g->w) { col = 0; row++; line += w; }
+          }
         }
       }
       gx += g->adv;
