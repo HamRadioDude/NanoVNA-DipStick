@@ -77,20 +77,49 @@ with annotated pictures of every screen.
 Hardware: **NanoVNA-H4** (STM32F303, 4" screen). The 2.8" NanoVNA-H is not
 supported by these screens yet (not enough flash).
 
-1. Download `NanoVNA-H4_DT-x.y.bin` from [Releases](../../releases).
-2. Put the H4 in update (DFU) mode: Settings → Firmware update (press twice),
+Flashing can't damage an H4: the update (DFU) mode is built into the chip and
+can't be erased, so a flash that goes wrong is always recoverable (see
+*If it won't start* below).
+
+1. Download `NanoVNA-H4_DT-x.y.bin` from [Releases](../../releases). Check its
+   SHA-256 against the one on the release page, and make sure it is the **H4**
+   file (the NanoVNA-H file gives an H4 a blank screen).
+2. Charge the H4 and use a good USB data cable. Don't unplug it while flashing.
+3. Put the H4 in update (DFU) mode: Settings → Firmware update (press twice),
    or hold the jog button in while switching on. The screen stays dark.
-3. Flash it:
-   - **Windows**: STM32CubeProgrammer → USB → Connect → Erasing & Programming →
-     the `.bin` file, start address `0x08000000` → Start Programming.
-   - **Mac / Linux**:
-     ```
-     dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H4_DT-x.y.bin
-     ```
-   Tip: first back up what's on it now:
-   `dfu-util -d 0483:df11 -a 0 -s 0x08000000:262144 -U h4-backup.bin`
-4. Switch it off and on. Check Settings → Generator chip matches your H4's
-   oscillator chip (most new units are MS5351); updates can reset it.
+4. Install **dfu-util** (works on Windows, Mac and Linux):
+   - **Windows**: download the
+     [dfu-util binaries](https://dfu-util.sourceforge.net/releases/dfu-util-0.11-binaries.tar.xz)
+     and unpack them. If `dfu-util -l` doesn't list the H4, install the WinUSB
+     driver for "STM32 BOOTLOADER" with [Zadig](https://zadig.akeo.ie/).
+   - **Mac**: `brew install dfu-util`. **Linux**: your package manager.
+5. **Back up what's on it now** (firmware, settings and calibrations):
+   ```
+   dfu-util -d 0483:df11 -a 0 -s 0x08000000:262144 -U h4-backup.bin
+   ```
+6. Flash it:
+   ```
+   dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H4_DT-x.y.bin
+   ```
+7. Switch it off and on. Check Settings → Generator chip matches your H4's
+   oscillator chip; updates can reset it. Most new units are MS5351; hardware
+   version **4.4_ZK** (on the back label) is **SWC5351**.
+
+**STM32CubeProgrammer** also works on many H4s (USB → Connect → Erasing &
+Programming → the `.bin`, start address `0x08000000` → Start Programming).
+Never tick "Full chip erase" (it wipes your calibrations) and never change the
+**Option bytes** (that can lock the chip). If it stops with *"Operation exceeds
+memory limits"*, your H4's chip reports 128 KB of flash and DipStick is a little
+bigger: nothing was written, so use dfu-util above. Every H4 build, stock
+NanoVNA-D included, already uses the full 256 KB (settings and calibrations live
+at the top of it), so this is only CubeProgrammer's size check.
+
+### If it won't start
+
+Hold the jog button in while switching it on: the screen stays dark and the H4
+is in update mode. Flash your backup (`-D h4-backup.bin`, same command as step
+6), DipStick again, or the H4 file from
+[NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
 
 ### Do I need to load calibrations?
 
@@ -114,8 +143,8 @@ factory's full-range one): they work, but are rough. For the best readings, cali
 you use with your own kit and cables. Then **Settings → Back up to SD** keeps a
 copy on the card.
 
-Keep your calibrations when flashing: don't tick "Full chip erase" in
-STM32CubeProgrammer, and use the `dfu-util` command above as it is.
+Keep your calibrations when flashing: use the `dfu-util` command above as it
+is, or don't tick "Full chip erase" in STM32CubeProgrammer.
 
 To go back to stock, flash your backup or the H4 file from
 [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
