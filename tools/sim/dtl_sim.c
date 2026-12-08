@@ -1,0 +1,345 @@
+/*
+ * PC simulator for DipStick Lite (2.8" NanoVNA-H, 320x240 landscape).
+ * Same simulated antenna, cal parts and coax as dt_sim.c; the stock LCD
+ * text and fill functions draw into a framebuffer. Screenshots: out_lite/.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include <string.h>
+#include <math.h>
+#include <complex.h>
+#include <stddef.h>
+
+//------------------------------------------------------------------------------
+// Firmware stand-ins
+//------------------------------------------------------------------------------
+typedef uint32_t freq_t;
+typedef uint32_t systime_t;
+#define SWEEP_POINTS_MAX 101
+#define SAVEAREA_MAX 5
+#define TRACES_MAX 4
+#define LCD_WIDTH 320
+#define LCD_HEIGHT 240
+#define SPI_BUFFER_SIZE 2048
+#define INFINITY_F INFINITY
+#define vna_isinff(x) isinf(x)
+#define vna_sqrtf(x) sqrtf(x)
+#define MS2ST(ms) ((systime_t)(ms))
+#define __DT_ANALYZER__
+#define __DT_UI__
+#define __LCD_BRIGHTNESS__
+enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
+#define SWEEP_POINTS_MIN 21
+#define FREQUENCY_MIN 600
+#define FREQUENCY_MAX 2700000000U
+enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
+#define MEASURE_NONE 0
+#define MEASURE_DT_ANALYZER 7
+#define MEASURE_UPD_SWEEP 1
+#define CALSTAT_APPLY 0x100
+#define CAL_LOAD 0
+#define CAL_OPEN 1
+#define CAL_SHORT 2
+#define CAL_THRU 3
+#define CAL_ISOLN 4
+#define CALSTAT_ED 0x01
+#define CALSTAT_ES 0x20
+#define CALSTAT_ER 0x40
+#define REDRAW_PLOT 0x01
+#define REDRAW_ALL  0x02
+#define UI_NORMAL 0
+#define OP_LEVER 1
+#define OP_TOUCH 2
+#define EVT_BUTTON_SINGLE_CLICK 0x01
+#define EVT_BUTTON_DOWN_LONG    0x04
+#define EVT_UP   0x10
+#define EVT_DOWN 0x20
+#define EVT_TOUCH_PRESSED  2
+#define EVT_TOUCH_RELEASED 3
+#define BUTTON_UP   1
+#define BUTTON_DOWN 2
+#define BUTTON_PUSH 4
+#define VNA_MODE(x) 0
+
+typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
+#define DT_BAND_COUNT     24
+#define DT_BAND_HF_FIRST    0
+#define DT_BAND_VU_FIRST   10
+#define DT_BAND_LORA_FIRST 16
+#define DT_BAND_SVC_FIRST  19
+typedef struct { uint8_t flags, stamp; float swr, r, x; freq_t f_dip, bw_lo, bw_hi; } dt_result_t;
+extern const dt_band_t dt_bands[DT_BAND_COUNT];
+
+typedef struct {
+  freq_t _cal_frequency0, _cal_frequency1, _frequency0, _frequency1;
+  uint16_t _cal_status, _sweep_points, _cal_sweep_points;
+  uint8_t _reserved;
+  float _cal_data[5][SWEEP_POINTS_MAX][2];
+} properties_t;
+#define DT_CAL_IMPORTED 0xD1
+#define DT_LOG(...) do {} while (0)
+#define DT_CAL_FROM_SD 0xD2
+#define DT_CAL_STARTER 0xD3
+static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } current_props;
+static int import_calls;
+static int dt_import_old_cal(void) { import_calls++; return 0; }
+
+static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 70, 0};
+static int band_mode_set = -1;
+static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
+static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
+static uint16_t cal_status; static freq_t cal_frequency0, cal_frequency1; static uint16_t cal_sweep_points;
+static float cal_data[5][SWEEP_POINTS_MAX][2];
+static freq_t frequency0 = 50000, frequency1 = 900000000; static int sweep_points = 101;
+static float measured[2][SWEEP_POINTS_MAX][2];
+static struct { bool enabled; int type; } trace[TRACES_MAX] = {{true, 0}, {true, 0}, {false, 0}, {false, 0}};
+static int ui_mode = UI_NORMAL, measure_mode, rotation, brightness_set, touch_cal_runs, config_saves;
+static uint16_t last_button, operation_requested;
+static systime_t sim_now = 1000;
+static uint16_t spi_buffer[SPI_BUFFER_SIZE];
+static uint32_t scratch[8020 / 4];
+static uint8_t fb[240][320][3];
+
+static systime_t chVTGetSystemTimeX(void) { return sim_now; }
+static void chThdSleepMilliseconds(int ms) { sim_now += ms; }
+static freq_t getFrequency(int i) { return frequency0 + (uint64_t)(frequency1 - frequency0) * i / (sweep_points - 1); }
+static freq_t getFrequencyStep(void) { return (frequency1 - frequency0) / (sweep_points - 1); }
+static freq_t get_sweep_frequency(int t) { return t == ST_CENTER ? frequency0 / 2 + frequency1 / 2 : t == ST_START ? frequency0 : frequency1; }
+static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
+#define VNA_PI 3.14159265358979323846f
+#define vna_atan2f atan2f
+static inline void vna_sincosf(float a, float *sn, float *cs) { a *= 2 * VNA_PI; *sn = sinf(a); *cs = cosf(a); }
+#define vna_log10f_x_10(x) (10.0f * log10f(x))
+typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;   // as in nanovna.h
+#define DT_CABLE_VALID   0x01
+#define DT_CABLE_SHORT   0x02
+#define DT_CABLE_LOADED  0x04
+#define DT_CABLE_ALIAS   0x08
+#define DT_CFG_FLAGS_RAW  config._reserved[1]
+#define DT_FLAG_Z75       0x10
+float dt_port_z(void);
+static void dt_rereference(const float *v, float *o);   // in dt_analyzer.c, as on the H4
+static float swr(int i, const float *v) { (void)i; float g[2]; dt_rereference(v, g); float x = linear(g); return x > 0.99f ? INFINITY : (1 + x) / (1 - x); }
+static float resistance(int i, const float *v) { (void)i; float complex g = v[0] + I * v[1]; return crealf(50 * (1 + g) / (1 - g)); }
+static float reactance(int i, const float *v) { (void)i; float complex g = v[0] + I * v[1]; return cimagf(50 * (1 + g) / (1 - g)); }
+static void set_trace_type(int t, int ty, int ch) { (void)ch; trace[t].type = ty; }
+static void set_trace_enable(int t, bool e) { trace[t].enabled = e; }
+static void plot_set_measure_mode(int m) { measure_mode = m; }
+static void request_to_redraw(int f) { (void)f; }
+static const properties_t *get_properties(int id) { return slot_used[id] ? &slots[id] : NULL; }
+static void set_sweep_points(int n) { sweep_points = n; }
+static void set_sweep_frequency(int t, freq_t f) {
+  if (t == ST_CW) { frequency0 = frequency1 = f; return; }
+  if (t == ST_START) { frequency0 = f; if (frequency1 < f) frequency1 = f; }
+  else { frequency1 = f; if (frequency0 > f) frequency0 = f; }
+}
+static int load_properties(int id) {
+  const properties_t *p = &slots[id];
+  cal_status = p->_cal_status; cal_frequency0 = p->_cal_frequency0; cal_frequency1 = p->_cal_frequency1;
+  cal_sweep_points = p->_cal_sweep_points; frequency0 = p->_frequency0; frequency1 = p->_frequency1; sweep_points = p->_sweep_points;
+  current_props._reserved = p->_reserved;
+  return 0;
+}
+static int sim_flash_bad;              // pretend flash did not keep a calibration
+static bool caldata_verify(int id) { return slot_used[id] && !sim_flash_bad; }
+static int caldata_save(int id) {
+  slots[id] = (properties_t){cal_frequency0, cal_frequency1, frequency0, frequency1, cal_status, sweep_points, cal_sweep_points, current_props._reserved};
+  memcpy(slots[id]._cal_data, cal_data, sizeof cal_data);
+  slot_used[id] = true;
+  return 0;
+}
+static int adc_vbat_read(void) { return 3950; }
+static int config_save(void) { config_saves++; return 0; }
+static void lcd_set_rotation(uint8_t r) { rotation = r; }
+static void lcd_set_flip(bool f) { rotation = f ? 2 : 0; }
+static void lcd_setBrightness(int b) { brightness_set = b; }
+static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
+static void ui_touch_cal_exec(void) { touch_cal_runs++; }
+static void *plot_scratch_memory(uint32_t *size) { *size = sizeof scratch; return scratch; }
+static void lcd_bulk(int x, int y, int w, int h) {
+  for (int r = 0; r < h; r++)
+    for (int c = 0; c < w; c++) {
+      uint16_t v = spi_buffer[r * w + c]; v = (uint16_t)((v >> 8) | (v << 8));
+      fb[y + r][x + c][0] = ((v >> 11) & 31) * 255 / 31; fb[y + r][x + c][1] = ((v >> 5) & 63) * 255 / 63; fb[y + r][x + c][2] = (v & 31) * 255 / 31;
+    }
+}
+
+//------------------------------------------------------------------------------
+// Simulated world: an antenna (sum of series-RLC resonances) and the cal parts
+//------------------------------------------------------------------------------
+enum { PART_ANTENNA, PART_OPEN, PART_SHORT, PART_LOAD, PART_NOTHING, PART_CABLE };
+// Cable on PORT 1: length, velocity factor, far end (+1 open, -1 short, 0.1 an antenna), loss k*sqrt(MHz) dB per 10 m
+static double cab_len = 10, cab_vf = 0.78, cab_end = 1, cab_k = 0.05; static int cab_disp;
+static int attached = PART_ANTENNA;
+static struct { double fr, rr, q; } res[4] = {{14.05e6, 60, 12}}; static int n_res = 1;
+
+static double complex antenna_gamma(double f) {
+  // Parallel combination of series resonances (a fan dipole / multiband vertical)
+  double complex y = 0;
+  for (int k = 0; k < n_res; k++) y += 1.0 / (res[k].rr + I * res[k].rr * res[k].q * (f / res[k].fr - res[k].fr / f));
+  double complex z = 1.0 / y;
+  return (z - 50) / (z + 50);
+}
+static double complex part_gamma(int part, double f) {
+  switch (part) {
+    case PART_OPEN: case PART_NOTHING: return 1;
+    case PART_SHORT: return -1;
+    case PART_LOAD: return 0;
+    case PART_CABLE: {
+      double loss_db = cab_k * sqrt(f / 1e6) * cab_len / 10;          // one way
+      // Real coax: skin-effect loss comes with an equal extra phase lag (alpha = beta_extra, in nepers)
+      double extra = cab_disp * 2 * loss_db / 8.686;
+      return cab_end * pow(10, -2 * loss_db / 20) * cexp(-I * (4 * M_PI * f * cab_len / (cab_vf * 299792458.0) + extra));
+    }
+  }
+  return antenna_gamma(f);
+}
+// Raw (uncalibrated) reading: 0.93 gain and the internal path delay rotate the phase
+// weak_uhf: like a real H4 above 900 MHz, where the generator runs on harmonics and the raw signal is far weaker
+static int weak_uhf;
+static double complex raw_reading(int part, double f) {
+  double gain = weak_uhf && f > 900e6 ? 0.15 : 0.93;
+  return gain * part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9) + 0.02;
+}
+
+static int glitch;
+static void sim_sweep(void) {
+  for (int i = 0; i < sweep_points; i++) {
+    double f = getFrequency(i);
+    double complex g = (cal_status & CALSTAT_APPLY) ? part_gamma(attached, f) : raw_reading(attached, f);
+    if (glitch && sweep_points > 50 && (i == 23 || i == 117)) g = -g;   // one-point spikes, as at a generator mode change
+    measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
+  }
+}
+static void cal_collect(int type) {
+  if (cal_frequency0 != frequency0 || cal_frequency1 != frequency1 || cal_sweep_points != sweep_points) {
+    cal_status = 0; cal_frequency0 = frequency0; cal_frequency1 = frequency1; cal_sweep_points = sweep_points;
+  }
+  for (int i = 0; i < sweep_points; i++) {
+    double complex g = raw_reading(attached, getFrequency(i));
+    cal_data[type][i][0] = creal(g); cal_data[type][i][1] = cimag(g);
+  }
+  sim_now += 800;
+}
+static void cal_done(void) { cal_status |= CALSTAT_APPLY; }
+static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
+  set_sweep_points(points); set_sweep_frequency(ST_START, lo); set_sweep_frequency(ST_STOP, hi); sim_sweep();
+}
+
+// Scripted input
+static uint16_t q_btn, q_release; static int q_touch_x = -1, q_touch_y = -1, q_touch_phase;
+// Jog held: get_buttons reports the direction until sim_now passes hold_until
+static systime_t hold_until; static int hold_mask;
+static int get_buttons(void) { return sim_now < hold_until ? hold_mask : 0; }
+static systime_t last_button_down_ticks;
+static uint16_t btn_check(void) { uint16_t v = q_btn; q_btn = 0; return v; }
+static uint16_t btn_wait_release(void) { return q_release; }
+static int touch_check(void) { if (q_touch_phase == 1) { q_touch_phase = 2; return EVT_TOUCH_PRESSED; } return EVT_TOUCH_RELEASED; }
+static void touch_position(int *x, int *y) { *x = q_touch_x; *y = q_touch_y; }
+
+// Saved-results flash page: starts full of leftovers from an old calibration slot
+#define DT_RESULTS_SIZE 0x800
+static uint16_t fake_flash[DT_RESULTS_SIZE / 2];
+static int flash_writes;
+static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULTS_SIZE); flash_writes++; }
+#define main dt_unused_main
+
+// Stock LCD functions as used by Lite: fills, 6x10 text (scaled), lines
+typedef uint16_t pixel_t;
+#define RGB565(r,g,b)  ( (((g)&0x1c)<<11) | (((b)&0xf8)<<5) | ((r)&0xf8) | (((g)&0xe0)>>5) )
+static pixel_t foreground_color, background_color;
+#include "lite_font6x10.h"
+#define FONT_START_CHAR   0x16
+#define FONT_GET_HEIGHT     10
+#define FONT_GET_DATA(ch)   (&x6x10_bits[(ch-FONT_START_CHAR)*FONT_GET_HEIGHT])
+#define FONT_GET_WIDTH(ch)  (8-(x6x10_bits[(ch-FONT_START_CHAR)*FONT_GET_HEIGHT]&0x7))
+static int lite_overflow;
+static void px(int x, int y, pixel_t c) {
+  if (x < 0 || y < 0 || x >= LCD_WIDTH || y >= LCD_HEIGHT) { lite_overflow++; return; }
+  uint16_t v = (uint16_t)((c >> 8) | (c << 8));
+  fb[y][x][0] = ((v >> 11) & 31) * 255 / 31; fb[y][x][1] = ((v >> 5) & 63) * 255 / 63; fb[y][x][2] = (v & 31) * 255 / 31;
+}
+static void lcd_fill(int x, int y, int w, int h) { for (int r = 0; r < h; r++) for (int c = 0; c < w; c++) px(x + c, y + r, background_color); }
+static int lcd_drawchar_size(uint8_t ch, int x, int y, int size) {
+  const uint8_t *b = FONT_GET_DATA(ch); int w = FONT_GET_WIDTH(ch);
+  for (int r = 0; r < FONT_GET_HEIGHT; r++) for (int c = 0; c < w; c++)
+    for (int i = 0; i < size; i++) for (int j = 0; j < size; j++)
+      px(x + c * size + j, y + r * size + i, (b[r] << c) & 0x80 ? foreground_color : background_color);
+  return w * size;
+}
+static void lcd_drawstring(int x, int y, const char *s) { while (*s) x += lcd_drawchar_size((uint8_t)*s++, x, y, 1); }
+static int lcd_drawstring_size(const char *s, int x, int y, int size) { while (*s) x += lcd_drawchar_size((uint8_t)*s++, x, y, size); return x; }
+static void lcd_line(int x0, int y0, int x1, int y1) {
+  int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1, e = dx + dy;
+  for (;;) { px(x0, y0, foreground_color); if (x0 == x1 && y0 == y1) break; int e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
+}
+#define plot_printf snprintf
+#define DT_LITE_VERSION "Lite 0.1"
+void dt_enter(void);
+void dt_at_freq(freq_t f, float *s, float *r, float *x);
+#define main dt_unused_main
+#include "../../vna_modules/dt_analyzer.c"
+#include "../../vna_modules/dtl_ui.c"
+#undef main
+
+//------------------------------------------------------------------------------
+// Test driver
+//------------------------------------------------------------------------------
+static int fails, shot_n;
+static void loop_once(void) { sim_sweep(); dt_ui_draw(REDRAW_PLOT); sim_now += 300; }
+static void shot(const char *name) {
+  char path[256]; snprintf(path, sizeof path, "out_lite/%02d_%s.ppm", ++shot_n, name);
+  FILE *f = fopen(path, "wb"); fprintf(f, "P6 320 240 255\n"); fwrite(fb, 1, sizeof fb, f); fclose(f);
+}
+static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
+static void act(void) { operation_requested |= OP_LEVER; dt_ui_input(); loop_once(); }
+static void push(void)      { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_SINGLE_CLICK; act(); }
+static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_DOWN_LONG; act(); }
+static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
+static void tap(int x, int y) { q_touch_x = x; q_touch_y = y; q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once(); }
+static void key(int k) { tap(k * 80 + 40, 220); }
+static void screen(const char *name) { lite_overflow = 0; l_render(); shot(name); expect(name, lite_overflow == 0); }
+
+int main(void) {
+  printf("DipStick Lite simulator\n");
+  dt_ui_start(); loop_once();
+  expect("starts on the menu with no calibration", L.view == LV_MENU);
+  screen("menu");
+  printf("1. Calibrate HF ALL\n");
+  L.sel = LM_CAL; push(); screen("cal_setup");
+  push(); expect("calibration started", L.view == LV_CAL_STEP && L.cal_step == 0); screen("cal_open");
+  attached = PART_LOAD; push(); expect("a LOAD at the OPEN step is caught", L.cal_warn == 3); screen("cal_wrong_part");
+  attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); attached = PART_LOAD; key(3);
+  expect("calibrated and saved", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]); screen("cal_done");
+  printf("2. Antenna Check on 20m\n");
+  attached = PART_ANTENNA; res[0].fr = 14.05e6; res[0].rr = 55; res[0].q = 12;
+  L.view = LV_BANDS; L.sel = 5; push();
+  loop_once(); loop_once();
+  expect("20m open", L.view == LV_CHECK && dt_band == 5 && L.have);
+  screen("check_20m");
+  res[0].fr = 14.19e6; loop_once(); screen("check_on_target");
+  attached = PART_NOTHING; loop_once(); screen("check_no_load");
+  attached = PART_LOAD; loop_once(); screen("check_dummy_load");
+  attached = PART_ANTENNA;
+  printf("3. SWR chart\n");
+  long_push(); L.sel = LM_CHART; push(); loop_once();
+  expect("chart open", L.view == LV_CHART); for (int i = 0; i < 5; i++) jog(1); screen("chart");
+  printf("4. Tune Mode\n");
+  long_push(); L.sel = LM_TUNE; push(); loop_once(); loop_once();
+  expect("tune open", L.view == LV_TUNE && L.tune_f > 14000000 && L.tune_f < 14400000); screen("tune");
+  printf("5. Cable Check\n");
+  long_push(); L.sel = LM_CABLE; push(); screen("cable_start");
+  attached = PART_CABLE; cab_len = 15.39; cab_vf = 0.66; cab_k = 0.173; cab_end = 1;
+  while (L_CFG_COAX != 0) jog(1);
+  key(2); expect("50 ft RG-58 open", (L.cab.flags & DT_CABLE_VALID) && !(L.cab.flags & DT_CABLE_SHORT)); screen("cable_open");
+  cab_end = -1; key(2); expect("shorted far end", L.cab.flags & DT_CABLE_SHORT); screen("cable_short");
+  printf("6. Menu, About, easter egg\n");
+  long_push(); L.sel = LM_GEN; screen("menu_gen");
+  L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(160, 120);
+  expect("DUDE APPROVED after 5 taps", L.about_taps == 5); screen("about");
+  L.view = LV_BANDS; L.sel = 20; screen("bands");
+  printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
+  return fails != 0;
+}

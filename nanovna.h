@@ -98,6 +98,11 @@
 // the NanoVNA-D graph engine, menus and keypads are not built (see dt_plot.c)
 #ifdef NANOVNA_F303
 #define __DT_ONLY__
+#else
+// DipStick Lite for the 2.8" NanoVNA-H: landscape, the stock LCD code and fonts
+#define __DT_LITE__
+#define DT_LITE_VERSION "Lite 0.1"
+#define __DT_ONLY__
 #endif
 // Add Z normalization feature
 //#define __VNA_Z_RENORMALIZATION__
@@ -138,7 +143,7 @@
 #endif
 // Dude Tested antenna analyzer screen + ham band presets
 // (H4 only for now; the 2.8" H needs the lite feature profile to fit)
-#if defined(NANOVNA_F303)
+#if defined(NANOVNA_F303) || defined(__DT_LITE__)
 #define __DT_ANALYZER__
 #endif
 #endif

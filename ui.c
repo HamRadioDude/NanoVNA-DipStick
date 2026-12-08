@@ -3892,6 +3892,8 @@ void ui_init() {
 #endif
 }
 
-#ifdef __DT_UI__
+#if defined(__DT_UI__) && defined(__DT_LITE__)
+#include "vna_modules/dtl_ui.c"
+#elif defined(__DT_UI__)
 #include "vna_modules/dt_ui.c"
 #endif

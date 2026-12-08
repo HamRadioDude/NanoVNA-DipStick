@@ -1,0 +1,684 @@
+/*
+ * DipStick Lite: the 2.8" NanoVNA-H (STM32F072, 16 KB RAM, 320x240).
+ *
+ * Landscape, drawn straight to the screen with the stock LCD code and fonts:
+ * the H has no RAM to spare for the H4's display list. Antenna Check, Tune
+ * Mode, SWR chart, Cable Check and the calibration wizard, using the same
+ * analyzer (dt_analyzer.c) as the H4 build.
+ *
+ * Included from ui.c, so it uses ui.c's button and touch helpers.
+ * GPL v3 or later, like the rest of the firmware.
+ */
+
+// Settings kept in the config's spare bytes (same places as the H4 build)
+#define L_CFG_FLAGS  config._reserved[1]
+#define L_CFG_BAND   config._reserved[2]   // last band used + 1 (0 = none)
+#define L_CFG_COAX   config._reserved[0]   // Cable Check coax type (the H4 keeps its theme here; Lite has none)
+#define L_FLAG_METRES 0x20
+
+#define L_W        LCD_WIDTH
+#define L_H        LCD_HEIGHT
+#define L_BAR_H    18                      // title bar
+#define L_KEYS_Y   206                     // soft keys
+#define L_KEYS_H   (L_H - L_KEYS_Y)
+#define L_ROW_H    30                      // list rows
+#define L_ROWS     ((L_KEYS_Y - L_BAR_H) / L_ROW_H)
+
+// Colours (RGB565)
+#define C_BG     RGB565(0, 0, 0)
+#define C_TEXT   RGB565(255, 255, 255)
+#define C_MUTED  RGB565(150, 150, 150)
+#define C_LINE   RGB565(70, 70, 70)
+#define C_ACCENT RGB565(255, 200, 0)
+#define C_GOOD   RGB565(40, 220, 90)
+#define C_WARN   RGB565(255, 140, 0)
+#define C_BAD    RGB565(255, 60, 60)
+#define C_KEY    RGB565(40, 40, 40)
+
+enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_CAL, LM_GEN, LM_TOUCH, LM_ABOUT, LM_COUNT };
+static const char *const l_menu[LM_COUNT] = {
+  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Calibrate", "Generator chip", "Touch calibration", "About"
+};
+
+typedef struct { const char *name; freq_t lo, hi; uint8_t slot; } l_calrange_t;
+static const l_calrange_t l_cal_ranges[] = {
+  {"HF ALL 1.5-31 MHz",     1500000,   31000000, 0},
+  {"VHF/UHF 45-475 MHz",   45000000,  475000000, 1},
+  {"LoRa/33cm 800-1000",  800000000, 1000000000, 2},
+};
+#define L_CAL_PRESETS 3
+static const uint8_t l_cal_type[3] = {CAL_OPEN, CAL_SHORT, CAL_LOAD};
+static const char *const l_cal_part[3] = {"OPEN", "SHORT", "LOAD"};
+
+static const struct { const char *name; float vf; } l_coax[] = {
+  {"RG-58", 0.66f}, {"RG-8X", 0.78f}, {"RG-213", 0.66f}, {"LMR-240", 0.84f}, {"LMR-400", 0.85f},
+  {"RG-174", 0.66f}, {"RG-316", 0.69f}, {"RG-6", 0.85f}, {"RG-59", 0.66f},
+};
+#define L_COAX_COUNT ((int)(sizeof l_coax / sizeof l_coax[0]))
+
+static const freq_t l_tune_steps[] = {1000, 10000, 100000, 1000000};
+#define L_TUNE_STEPS 4
+
+static struct {
+  bool active, dirty, have;
+  uint8_t view, sel, top;
+  uint8_t cal_range, cal_step, cal_warn, cal_bad;
+  uint8_t tune_step, cab_done, about_taps;
+  int16_t marker;                        // SWR chart marker point
+  freq_t tune_f;
+  float tune_swr, tune_r, tune_x, tune_best;
+  dt_result_t res;
+  dt_cable_t cab;
+} L;
+
+bool dt_ui_active(void) { return L.active; }
+
+//------------------------------------------------------------------------------
+// Drawing helpers (stock 6x10 font, scaled for big numbers)
+//------------------------------------------------------------------------------
+static void l_fill(int x, int y, int w, int h, pixel_t c) { background_color = c; lcd_fill(x, y, w, h); }
+static int l_width(const char *s) { int w = 0; while (*s) w += FONT_GET_WIDTH((uint8_t)*s++); return w; }
+// Text at x (align: 0 left, 1 centre, 2 right), scaled by size, on background bg
+static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, const char *s) {
+  int w = l_width(s) * size;
+  if (align == 1) x -= w / 2; else if (align == 2) x -= w;
+  foreground_color = fg; background_color = bg;
+  if (size == 1) lcd_drawstring(x, y, s); else lcd_drawstring_size(s, x, y, size);
+  return w;
+}
+static void l_hline(int y, pixel_t c) { l_fill(0, y, L_W, 1, c); }
+
+static void l_fmt_mhz(char *b, int n, freq_t f) { plot_printf(b, n, "%.3f MHz", (float)f / 1e6f); }
+
+static void l_title(const char *t, const char *right) {
+  l_fill(0, 0, L_W, L_BAR_H, C_ACCENT);
+  l_text(4, 4, 0, 1, C_BG, C_ACCENT, "DT");
+  l_text(24, 4, 0, 1, C_BG, C_ACCENT, t);
+  if (right) l_text(L_W - 4, 4, 2, 1, C_BG, C_ACCENT, right);
+}
+
+static void l_keys(const char *a, const char *b, const char *c, const char *d) {
+  const char *k[4] = {a, b, c, d};
+  int w = L_W / 4;
+  l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
+  for (int i = 0; i < 4; i++) {
+    if (!k[i]) continue;
+    l_fill(i * w + 2, L_KEYS_Y + 3, w - 4, L_KEYS_H - 5, i == 3 ? C_ACCENT : C_KEY);
+    l_text(i * w + w / 2, L_KEYS_Y + (L_KEYS_H - 10) / 2, 1, 1, i == 3 ? C_BG : C_TEXT, i == 3 ? C_ACCENT : C_KEY, k[i]);
+  }
+}
+
+static bool l_cal_ok(void) { return (cal_status & CALSTAT_APPLY) != 0; }
+
+static int l_stars(float swr) {
+  return swr < 1.205f ? 5 : swr < 1.505f ? 4 : swr < 2.005f ? 3 : swr < 2.505f ? 2 : 1;
+}
+static void l_draw_stars(int x, int y, int n) {
+  for (int i = 0; i < 5; i++) l_fill(x + i * 14, y, 10, 10, i < n ? C_ACCENT : C_LINE);
+}
+
+//------------------------------------------------------------------------------
+// Bands and sweeps
+//------------------------------------------------------------------------------
+static void l_go(uint8_t v, uint8_t sel) {
+  L.view = v; L.sel = sel; L.top = 0; L.dirty = true; L.about_taps = 0;
+}
+
+static void l_open_band(int b) {
+  dt_enter();
+  dt_select_band(b);
+  if (L_CFG_BAND != b + 1) { L_CFG_BAND = b + 1; config_save(); }
+  L.have = false;
+  L.marker = sweep_points / 2;
+}
+
+static void l_band_step(int dir) {
+  int b = dt_band + dir;
+  if (b < 0) b = DT_BAND_COUNT - 1;
+  if (b >= DT_BAND_COUNT) b = 0;
+  l_open_band(b);
+  L.dirty = true;
+}
+
+static void l_tune_apply(void) {
+  dt_tune_set(L.tune_f);
+  L.tune_best = 0;
+  L.dirty = true;
+}
+
+static void l_tune_open(void) {
+  freq_t f = dt_band >= 0 ? (dt_target_freq ? dt_target_freq : dt_bands[dt_band].lo + (dt_bands[dt_band].hi - dt_bands[dt_band].lo) / 2) : 14200000;
+  if (L.have && (L.res.flags & 0x80) && !(L.res.flags & 0x40) && L.res.f_dip >= frequency0 && L.res.f_dip <= frequency1) f = L.res.f_dip;
+  L.tune_step = f >= 100000000 ? 2 : 1;
+  freq_t st = l_tune_steps[L.tune_step];
+  L.tune_f = (f + st / 2) / st * st;
+  dt_enter();
+  dt_tune_reset();
+  l_tune_apply();
+  l_go(LV_TUNE, 0);
+}
+
+static void l_tune_leave(void) {
+  set_sweep_points(SWEEP_POINTS_MAX);
+  if (dt_band >= 0) dt_select_band(dt_band);
+}
+
+//------------------------------------------------------------------------------
+// Calibration wizard (same part checks as the H4)
+//------------------------------------------------------------------------------
+static float l_mag(const float *v) { return vna_sqrtf(v[0] * v[0] + v[1] * v[1]); }
+
+static uint8_t l_cal_check(uint8_t step) {
+  int n = sweep_points, judged = 0, v_load = 0, v_open = 0, v_short = 0, v_openload = 0;
+  for (int i = 0; i < n; i++) {
+    const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
+    if (step == 0) {
+      if (getFrequency(i) > 300000000U) continue;
+      judged++;
+      if (l_mag(o) < 0.25f) v_load++;
+    } else if (step == 1) {
+      judged++;
+      if (l_mag(s) < 0.25f * l_mag(o)) v_load++;
+      else if (l_mag(o) < 0.25f * l_mag(s)) v_openload++;
+      else if (s[0] * o[0] + s[1] * o[1] > 0) v_open++;
+    } else {
+      judged++;
+      float mo = l_mag(o), ms = l_mag(s), ml = l_mag(l);
+      if (ml > 0.25f * (mo + ms)) {
+        float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
+        float dshort = (l[0] - s[0]) * (l[0] - s[0]) + (l[1] - s[1]) * (l[1] - s[1]);
+        if (dopen < dshort) v_open++; else v_short++;
+      }
+    }
+  }
+  int half = judged / 2;
+  if (!judged) return 0;
+  if (v_openload > half) return 4;
+  if (v_load > half) return 3;
+  if (v_open > half) return 1;
+  if (v_short > half) return 2;
+  return 0;
+}
+
+static void l_render(void);
+
+static void l_cal_begin(uint8_t r) {
+  L.cal_range = r;
+  set_sweep_points(SWEEP_POINTS_MAX);
+  set_sweep_frequency(ST_START, l_cal_ranges[r].lo);
+  set_sweep_frequency(ST_STOP, l_cal_ranges[r].hi);
+  cal_status = 0;
+  L.cal_step = L.cal_warn = 0;
+  l_go(LV_CAL_STEP, 0);
+}
+
+static void l_cal_advance(void) {
+  L.cal_warn = 0;
+  if (L.cal_step < 2) { L.cal_step++; L.dirty = true; return; }
+  cal_done();
+  dt_cal_repair();
+  uint8_t slot = l_cal_ranges[L.cal_range].slot;
+  current_props._reserved = 0;
+  L.cal_bad = caldata_save(slot) != 0 || !caldata_verify(slot);
+  l_go(LV_CAL_DONE, 0);
+}
+
+static void l_cal_measure(void) {
+  l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
+  l_text(L_W / 2, L_KEYS_Y + 12, 1, 1, C_ACCENT, C_BG, "Measuring...");
+  cal_collect(l_cal_type[L.cal_step]);
+  L.cal_warn = l_cal_check(L.cal_step);
+  if (!L.cal_warn) l_cal_advance();
+  L.dirty = true;
+}
+
+//------------------------------------------------------------------------------
+// Cable Check: length and far end, from the HF (or VHF) calibration sweep
+//------------------------------------------------------------------------------
+static void l_cable_measure(void) {
+  l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
+  l_text(L_W / 2, L_KEYS_Y + 12, 1, 1, C_ACCENT, C_BG, "Measuring...");
+  int s = dt_cal_slot_for(3000000, 28000000);
+  if (s < 0) s = dt_cal_slot_for(50000000, 200000000);
+  L.cab.flags = 0;
+  if (s >= 0) {
+    load_properties(s);
+    dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+    dt_cable_analyze(&L.cab, cal_frequency0, cal_frequency1);
+  }
+  L.cab_done = 1;
+  if (dt_band >= 0) dt_select_band(dt_band);
+  L.dirty = true;
+}
+
+//------------------------------------------------------------------------------
+// Screens
+//------------------------------------------------------------------------------
+static void l_list(const char *title, int n, const char *(*label)(int), const char *(*value)(int)) {
+  if (L.sel < L.top) L.top = L.sel;
+  if (L.sel >= L.top + L_ROWS) L.top = L.sel - L_ROWS + 1;
+  l_title(title, NULL);
+  for (int r = 0; r < L_ROWS; r++) {
+    int i = L.top + r, y = L_BAR_H + r * L_ROW_H;
+    bool on = i == L.sel;
+    pixel_t bg = on ? C_KEY : C_BG;
+    l_fill(0, y, L_W, L_ROW_H, bg);
+    if (i >= n) continue;
+    if (on) l_fill(0, y, 4, L_ROW_H, C_ACCENT);
+    l_text(12, y + 6, 0, 2, on ? C_ACCENT : C_TEXT, bg, label(i));
+    if (value) { const char *v = value(i); if (v) l_text(L_W - 8, y + 10, 2, 1, C_MUTED, bg, v); }
+  }
+}
+
+static const char *l_menu_label(int i) { return l_menu[i]; }
+static const char *l_menu_value(int i) {
+  static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
+  if (i == LM_CHECK && dt_band >= 0) return dt_bands[dt_band].name;
+  if (i == LM_CABLE) return l_coax[L_CFG_COAX % L_COAX_COUNT].name;
+  if (i == LM_GEN) return gen[config._band_mode % 3];
+  return NULL;
+}
+static const char *l_band_label(int i) { return dt_bands[i].name; }
+static const char *l_band_value(int i) { return dt_band_cal_slot(i) >= 0 ? NULL : "NO CAL"; }
+static const char *l_cal_label(int i) { return l_cal_ranges[i].name; }
+
+static void l_check_screen(void) {
+  char b[32];
+  l_title("ANTENNA CHECK", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  freq_t target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
+  bool ok = L.have && (L.res.flags & 0x80) && !(L.res.flags & 0x40);
+  float t_swr = 99, t_r = 0, t_x = 0;
+  if (ok) dt_at_freq(target, &t_swr, &t_r, &t_x);
+  // Big SWR at the target
+  if (!L.have) l_text(10, 30, 0, 2, C_MUTED, C_BG, "Measuring...");
+  else if (!ok) {
+    l_text(10, 26, 0, 4, C_BAD, C_BG, "No load");
+    l_text(10, 68, 0, 1, C_MUTED, C_BG, "Check the coax and connector.");
+  } else {
+    if (t_swr < 10.0f) plot_printf(b, sizeof b, "%.2f", t_swr); else strcpy(b, "HIGH");
+    pixel_t c = t_swr <= 1.5f ? C_GOOD : t_swr <= 2.0f ? C_ACCENT : C_BAD;
+    l_text(10, 26, 0, 5, c, C_BG, b);
+    l_text(L_W - 10, 28, 2, 2, c, C_BG, t_swr <= 1.5f ? "GOOD" : t_swr <= 2.0f ? "OK" : "HIGH");
+    if (l_cal_ok() && !(L.res.flags & 0x20)) l_draw_stars(L_W - 78, 56, l_stars(t_swr));
+  }
+  int y = 82;
+  l_hline(y - 2, C_LINE);
+  if (ok) {
+    plot_printf(b, sizeof b, "%.2f at %.3f MHz", L.res.swr, (float)L.res.f_dip / 1e6f);
+    l_text(10, y, 0, 1, C_MUTED, C_BG, "BEST SWR"); l_text(L_W - 10, y, 2, 1, C_TEXT, C_BG, b); y += 14;
+    plot_printf(b, sizeof b, "%.1f %c j%.1f", t_r, t_x < 0 ? '-' : '+', t_x < 0 ? -t_x : t_x);
+    l_text(10, y, 0, 1, C_MUTED, C_BG, "Z AT TARGET"); l_text(L_W - 10, y, 2, 1, C_TEXT, C_BG, b); y += 14;
+  } else y += 28;
+  l_fmt_mhz(b, sizeof b, target);
+  l_text(10, y, 0, 1, C_MUTED, C_BG, "TARGET"); l_text(L_W - 10, y, 2, 1, C_ACCENT, C_BG, b); y += 16;
+  // Trim advice
+  if (!l_cal_ok()) l_text(10, y, 0, 2, C_WARN, C_BG, "NOT CALIBRATED");
+  else if (ok && !(L.res.flags & 0x20)) {
+    float ratio = (float)L.res.f_dip / (float)target;
+    float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
+    if (L.res.flags & 0x01)      strcpy(b, "SHORTEN");
+    else if (L.res.flags & 0x02) strcpy(b, "LENGTHEN");
+    else if (pct < 0.3f)         strcpy(b, "ON TARGET");
+    else plot_printf(b, sizeof b, "%s %.1f%%", ratio < 1.0f ? "SHORTEN" : "LENGTHEN", pct);
+    l_text(10, y, 0, 2, pct < 0.3f && !(L.res.flags & 0x03) ? C_GOOD : C_ACCENT, C_BG, b);
+  } else if (ok) l_text(10, y, 0, 2, C_MUTED, C_BG, "NO DIP: dummy load?");
+  // Mini SWR graph, 1:1 at the bottom, 3:1 at the top
+  int gx = 10, gy = 150, gw = L_W - 20, gh = 52, n = sweep_points;
+  l_fill(gx, gy, gw, gh, C_BG);
+  l_fill(gx, gy + gh - 1, gw, 1, C_LINE);
+  l_fill(gx, gy + gh - 1 - gh / 2, gw, 1, C_LINE);            // 2:1
+  if (L.have && n > 1) {
+    for (int i = 0; i < n; i++) {
+      float s = dt_swr_point(i);
+      if (!(s < 3.0f)) s = 3.0f;
+      int h = (int)((s - 1.0f) / 2.0f * (gh - 2));
+      int x = gx + i * (gw - 2) / (n - 1);
+      l_fill(x, gy + gh - 2 - h, 2, 2, C_ACCENT);
+    }
+    if (target >= frequency0 && target <= frequency1 && frequency1 > frequency0)
+      l_fill(gx + (int)((float)(target - frequency0) / (float)(frequency1 - frequency0) * (gw - 2)), gy, 1, gh, C_TEXT);
+  }
+  l_keys("BAND-", l_cal_ok() ? "BANDS" : "CAL", "BAND+", "MENU");
+}
+
+static void l_tune_screen(void) {
+  char b[32];
+  l_title("TUNE MODE", NULL);
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  if (L.tune_swr > 0 && L.tune_swr < 10.0f) {
+    plot_printf(b, sizeof b, "%.2f", L.tune_swr);
+    pixel_t c = L.tune_swr <= 1.5f ? C_GOOD : L.tune_swr <= 2.0f ? C_ACCENT : C_BAD;
+    l_text(10, 26, 0, 5, c, C_BG, b);
+  } else l_text(10, 26, 0, 5, C_BAD, C_BG, "HIGH");
+  if (L.tune_best > 0) { plot_printf(b, sizeof b, "best %.2f", L.tune_best); l_text(L_W - 10, 32, 2, 1, C_MUTED, C_BG, b); }
+  int y = 84;
+  l_fmt_mhz(b, sizeof b, L.tune_f);
+  l_text(10, y, 0, 1, C_MUTED, C_BG, "FREQUENCY"); l_text(L_W - 10, y, 2, 2, C_ACCENT, C_BG, b); y += 26;
+  plot_printf(b, sizeof b, "%u kHz", (unsigned)(l_tune_steps[L.tune_step] / 1000));
+  l_text(10, y, 0, 1, C_MUTED, C_BG, "STEP"); l_text(L_W - 10, y, 2, 1, C_TEXT, C_BG, b); y += 14;
+  plot_printf(b, sizeof b, "%.1f %c j%.1f", L.tune_r, L.tune_x < 0 ? '-' : '+', L.tune_x < 0 ? -L.tune_x : L.tune_x);
+  l_text(10, y, 0, 1, C_MUTED, C_BG, "IMPEDANCE"); l_text(L_W - 10, y, 2, 1, C_TEXT, C_BG, b);
+  // Meter: 1 to 3, green to 1.5, yellow to 2
+  int mx = 10, my = 160, mw = L_W - 20, mh = 18;
+  l_fill(mx, my, mw, mh, C_KEY);
+  float s = L.tune_swr > 0 ? L.tune_swr : 3.0f;
+  if (!(s < 3.0f)) s = 3.0f;
+  int w = (int)((s - 1.0f) / 2.0f * mw);
+  l_fill(mx, my, w > 2 ? w : 2, mh, s <= 1.5f ? C_GOOD : s <= 2.0f ? C_ACCENT : C_BAD);
+  if (L.tune_best > 0 && L.tune_best < 3.0f) l_fill(mx + (int)((L.tune_best - 1.0f) / 2.0f * mw), my - 3, 2, mh + 6, C_TEXT);
+  l_text(mx, my + mh + 4, 0, 1, C_MUTED, C_BG, "1"); l_text(mx + mw / 4, my + mh + 4, 1, 1, C_MUTED, C_BG, "1.5");
+  l_text(mx + mw / 2, my + mh + 4, 1, 1, C_MUTED, C_BG, "2"); l_text(mx + mw, my + mh + 4, 2, 1, C_MUTED, C_BG, "3+");
+  l_keys("STEP", "-", "+", "MENU");
+}
+
+static void l_chart_screen(void) {
+  char b[40];
+  l_title("SWR CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
+  int gx = 30, gy = 46, gw = L_W - 40, gh = 150, n = sweep_points;
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  for (int k = 1; k <= 4; k++) {                               // 1 to 5 : 1
+    int y = gy + gh - (k - 1) * gh / 4 - 1;
+    l_fill(gx, y, gw, 1, k == 2 ? C_MUTED : C_LINE);
+    plot_printf(b, sizeof b, "%d", k);
+    l_text(gx - 6, y - 5, 2, 1, C_MUTED, C_BG, b);
+  }
+  if (L.marker < 0) L.marker = 0;
+  if (L.marker >= n) L.marker = n - 1;
+  if (L.have && n > 1) {
+    int px = -1, py = 0;
+    for (int i = 0; i < n; i++) {
+      float s = dt_swr_point(i);
+      if (!(s < 4.9f)) s = 4.9f;
+      int x = gx + i * (gw - 1) / (n - 1), y = gy + gh - 1 - (int)((s - 1.0f) / 4.0f * (gh - 1));
+      if (px >= 0) { foreground_color = C_ACCENT; lcd_line(px, py, x, y); }
+      px = x; py = y;
+    }
+    int mx = gx + L.marker * (gw - 1) / (n - 1);
+    l_fill(mx, gy, 1, gh, C_TEXT);
+    float s = dt_swr_point(L.marker);
+    if (s < 10.0f) plot_printf(b, sizeof b, "%.3f MHz   SWR %.2f", (float)getFrequency(L.marker) / 1e6f, s);
+    else plot_printf(b, sizeof b, "%.3f MHz   SWR HIGH", (float)getFrequency(L.marker) / 1e6f);
+    l_text(L_W / 2, L_BAR_H + 6, 1, 1, C_TEXT, C_BG, b);
+  }
+  l_keys("BAND-", "BANDS", "BAND+", "MENU");
+}
+
+static void l_cable_screen(void) {
+  char b[32];
+  l_title("CABLE CHECK", NULL);
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  int ci = L_CFG_COAX % L_COAX_COUNT;
+  bool feet = !(L_CFG_FLAGS & L_FLAG_METRES);
+  if (!L.cab_done) {
+    l_text(10, 30, 0, 2, C_TEXT, C_BG, "Far end open, then MEASURE");
+  } else if (!(L.cab.flags & DT_CABLE_VALID) || (L.cab.flags & DT_CABLE_ALIAS)) {
+    l_text(10, 30, 0, 2, C_WARN, C_BG, (L.cab.flags & DT_CABLE_ALIAS) ? "Too long to measure" : "No reading: calibrate HF");
+  } else if (L.cab.flags & DT_CABLE_LOADED) {
+    l_text(10, 30, 0, 2, C_WARN, C_BG, "Far end is loaded");
+    l_text(10, 60, 0, 1, C_MUTED, C_BG, "Take the antenna or load off the far end.");
+  } else {
+    float len = 299792458.0f * l_coax[ci].vf * L.cab.delay / 2;
+    plot_printf(b, sizeof b, feet ? "%.1f" : "%.2f", feet ? len * 3.28084f : len);
+    int w = l_text(10, 26, 0, 5, C_TEXT, C_BG, b);
+    l_text(16 + w, 56, 0, 2, C_TEXT, C_BG, feet ? "ft" : "m");
+    bool sh = L.cab.flags & DT_CABLE_SHORT;
+    l_text(L_W - 10, 30, 2, 2, sh ? C_WARN : C_GOOD, C_BG, sh ? "SHORT" : "OPEN END");
+    if (sh) l_text(10, 84, 0, 1, C_MUTED, C_BG, "Should it be open? Then there's a short at this distance.");
+  }
+  int y = 110;
+  plot_printf(b, sizeof b, "%s  VF %.2f", l_coax[ci].name, l_coax[ci].vf);
+  l_text(10, y, 0, 1, C_MUTED, C_BG, "COAX (jog)"); l_text(L_W - 10, y, 2, 1, C_ACCENT, C_BG, b);
+  l_text(10, y + 20, 0, 1, C_MUTED, C_BG, "Length uses the coax's velocity factor.");
+  l_keys("COAX", feet ? "M" : "FT", "MEASURE", "MENU");
+}
+
+static void l_cal_step_screen(void) {
+  char b[40];
+  l_title("CALIBRATE", l_cal_ranges[L.cal_range].name);
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  plot_printf(b, sizeof b, "Step %d of 3", L.cal_step + 1);
+  l_text(10, 26, 0, 1, C_MUTED, C_BG, b);
+  plot_printf(b, sizeof b, "Attach the %s", l_cal_part[L.cal_step]);
+  l_text(10, 42, 0, 3, C_TEXT, C_BG, b);
+  l_text(10, 80, 0, 1, C_MUTED, C_BG, "On PORT 1 (CH0), finger-tight, then MEASURE.");
+  for (int i = 0; i < 3; i++) {
+    int y = 104 + i * 26;
+    pixel_t c = i < L.cal_step ? C_GOOD : i == L.cal_step ? C_ACCENT : C_MUTED;
+    l_text(20, y, 0, 2, c, C_BG, l_cal_part[i]);
+    l_text(L_W - 20, y + 4, 2, 1, c, C_BG, i < L.cal_step ? "done" : i == L.cal_step ? "now" : "");
+  }
+  if (L.cal_warn) {
+    static const char *const looks[5] = {"", "an OPEN", "a SHORT", "a LOAD", "a LOAD"};
+    plot_printf(b, sizeof b, "That reads like %s. Check the part.", looks[L.cal_warn]);
+    l_fill(0, 182, L_W, 20, C_BG);
+    l_text(10, 186, 0, 1, C_WARN, C_BG, L.cal_warn == 4 ? "The OPEN step read a LOAD: redo OPEN." : b);
+    l_keys("BACK", L.cal_warn == 4 ? NULL : "IGNORE", NULL, L.cal_warn == 4 ? "REDO OPEN" : "MEASURE");
+  } else l_keys("BACK", NULL, NULL, "MEASURE");
+}
+
+static void l_cal_done_screen(void) {
+  l_title("CALIBRATE", NULL);
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  if (L.cal_bad) {
+    l_text(10, 30, 0, 3, C_WARN, C_BG, "Not saved");
+    l_text(10, 70, 0, 1, C_TEXT, C_BG, "Flash didn't keep the calibration. Try again;");
+    l_text(10, 84, 0, 1, C_TEXT, C_BG, "if it fails again, please open an issue.");
+  } else {
+    l_text(10, 30, 0, 3, C_GOOD, C_BG, "Calibrated");
+    l_text(10, 70, 0, 1, C_TEXT, C_BG, l_cal_ranges[L.cal_range].name);
+    l_text(10, 84, 0, 1, C_MUTED, C_BG, "Every band in this range now uses it.");
+  }
+  l_keys("REDO", NULL, NULL, "CHECK");
+}
+
+static void l_about_screen(void) {
+  l_title("ABOUT", NULL);
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  l_text(10, 28, 0, 3, C_ACCENT, C_BG, "DipStick Lite");
+  l_text(10, 62, 0, 1, C_TEXT, C_BG, "by Dude Tested   " DT_LITE_VERSION);
+  l_text(10, 84, 0, 1, C_MUTED, C_BG, "Free and open source (GPL). Built on NanoVNA-D");
+  l_text(10, 98, 0, 1, C_MUTED, C_BG, "by DiSlord, from the original NanoVNA by edy555.");
+  l_text(10, 120, 0, 1, C_MUTED, C_BG, "github.com/HamRadioDude/NanoVNA-DipStick");
+  if (L.about_taps >= 5) {
+    l_fill(20, 146, L_W - 40, 44, C_ACCENT);
+    l_text(L_W / 2, 154, 1, 3, C_BG, C_ACCENT, "DUDE APPROVED");
+  }
+  l_keys("BACK", NULL, NULL, NULL);
+}
+
+static void l_render(void) {
+  L.dirty = false;
+  switch (L.view) {
+    case LV_MENU:      l_list("DIPSTICK LITE", LM_COUNT, l_menu_label, l_menu_value); l_keys("UP", "DOWN", NULL, "OPEN"); break;
+    case LV_BANDS:     l_list("BANDS", DT_BAND_COUNT, l_band_label, l_band_value); l_keys("UP", "DOWN", "BACK", "OPEN"); break;
+    case LV_CAL_SETUP: l_list("CALIBRATE", L_CAL_PRESETS, l_cal_label, NULL); l_keys("UP", "DOWN", "BACK", "START"); break;
+    case LV_CHECK:     l_check_screen(); break;
+    case LV_TUNE:      l_tune_screen(); break;
+    case LV_CHART:     l_chart_screen(); break;
+    case LV_CABLE:     l_cable_screen(); break;
+    case LV_CAL_STEP:  l_cal_step_screen(); break;
+    case LV_CAL_DONE:  l_cal_done_screen(); break;
+    case LV_ABOUT:     l_about_screen(); break;
+  }
+}
+
+//------------------------------------------------------------------------------
+// Input: jog (up/down/push, long push = back), soft keys and taps
+//------------------------------------------------------------------------------
+static int l_list_len(void) {
+  return L.view == LV_MENU ? LM_COUNT : L.view == LV_BANDS ? DT_BAND_COUNT : L.view == LV_CAL_SETUP ? L_CAL_PRESETS : 0;
+}
+
+static void l_open_check(void) {
+  if (dt_band < 0) { l_go(LV_BANDS, 5); return; }
+  l_open_band(dt_band);
+  l_go(LV_CHECK, 0);
+}
+
+static void l_back(void) {
+  switch (L.view) {
+    case LV_TUNE: l_tune_leave(); l_go(LV_MENU, LM_TUNE); break;
+    case LV_CAL_STEP: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_CAL_SETUP, L.cal_range); break;
+    case LV_BANDS: case LV_CHECK: case LV_CHART: case LV_CABLE: case LV_CAL_SETUP: case LV_CAL_DONE: case LV_ABOUT:
+      l_go(LV_MENU, L.view == LV_CHECK ? LM_CHECK : L.view == LV_CHART ? LM_CHART : L.view == LV_CABLE ? LM_CABLE :
+                    L.view == LV_ABOUT ? LM_ABOUT : L.view == LV_BANDS ? LM_CHECK : LM_CAL);
+      break;
+    default: break;
+  }
+}
+
+static void l_select(void) {
+  switch (L.view) {
+    case LV_MENU:
+      switch (L.sel) {
+        case LM_CHECK: l_open_check(); break;
+        case LM_TUNE:  l_tune_open(); break;
+        case LM_CHART: if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_CHART, 0); break;
+        case LM_CABLE: L.cab_done = 0; l_go(LV_CABLE, 0); break;
+        case LM_CAL:   l_go(LV_CAL_SETUP, 0); break;
+        case LM_GEN:   config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); config_save(); L.dirty = true; break;
+        case LM_TOUCH: ui_touch_cal_exec(); L.dirty = true; break;
+        case LM_ABOUT: l_go(LV_ABOUT, 0); break;
+      }
+      break;
+    case LV_BANDS: l_open_band(L.sel); l_go(LV_CHECK, 0); break;
+    case LV_CAL_SETUP: l_cal_begin(L.sel); break;
+    case LV_CAL_STEP:
+      if (L.cal_warn == 4) { L.cal_step = 0; L.cal_warn = 0; L.dirty = true; }
+      else l_cal_measure();
+      break;
+    case LV_CAL_DONE: l_open_check(); break;
+    case LV_CHECK: case LV_CHART: case LV_ABOUT: l_back(); break;
+    case LV_TUNE: L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.dirty = true; break;
+    case LV_CABLE: l_cable_measure(); break;
+  }
+}
+
+static void l_move(int dir) {
+  int n = l_list_len();
+  if (n) { L.sel = (L.sel + n + dir) % n; L.dirty = true; return; }
+  switch (L.view) {
+    case LV_CHECK: l_band_step(dir); break;
+    case LV_CHART: L.marker += dir * (sweep_points > 60 ? 2 : 1); L.dirty = true; break;
+    case LV_TUNE: {
+      freq_t st = l_tune_steps[L.tune_step], f = L.tune_f;
+      if (dir > 0 && f + st <= FREQUENCY_MAX) f += st;
+      if (dir < 0 && f >= FREQUENCY_MIN + st) f -= st;
+      if (f != L.tune_f) { L.tune_f = f; l_tune_apply(); }
+      break;
+    }
+    case LV_CABLE: L_CFG_COAX = (L_CFG_COAX + L_COAX_COUNT + dir) % L_COAX_COUNT; config_save(); L.dirty = true; break;
+    default: break;
+  }
+}
+
+static void l_key(int k) {
+  int n = l_list_len();
+  if (n) {
+    if (k == 0) l_move(-1);
+    if (k == 1) l_move(1);
+    if (k == 2 && L.view != LV_MENU) l_back();
+    if (k == 3) l_select();
+    return;
+  }
+  switch (L.view) {
+    case LV_CHECK: case LV_CHART:
+      if (k == 0) l_band_step(-1);
+      if (k == 1) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
+      if (k == 2) l_band_step(1);
+      if (k == 3) l_back();
+      break;
+    case LV_TUNE:
+      if (k == 0) { L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.dirty = true; }
+      if (k == 1) l_move(-1);
+      if (k == 2) l_move(1);
+      if (k == 3) l_back();
+      break;
+    case LV_CABLE:
+      if (k == 0) l_move(1);
+      if (k == 1) { L_CFG_FLAGS ^= L_FLAG_METRES; config_save(); L.dirty = true; }
+      if (k == 2) l_cable_measure();
+      if (k == 3) l_back();
+      break;
+    case LV_CAL_STEP:
+      if (k == 0) l_back();
+      if (k == 1 && L.cal_warn && L.cal_warn != 4) l_cal_advance();
+      if (k == 3) l_select();
+      break;
+    case LV_CAL_DONE:
+      if (k == 0) l_cal_begin(L.cal_range);
+      if (k == 3) l_open_check();
+      break;
+    case LV_ABOUT: if (k == 0) l_back(); break;
+  }
+}
+
+static void l_touch(int x, int y) {
+  if (y >= L_KEYS_Y) { l_key(x * 4 / L_W); return; }
+  int n = l_list_len();
+  if (n && y >= L_BAR_H) {
+    int i = L.top + (y - L_BAR_H) / L_ROW_H;
+    if (i < n) { L.sel = i; l_select(); }
+    return;
+  }
+  if (L.view == LV_ABOUT) { if (L.about_taps < 5 && ++L.about_taps == 5) L.dirty = true; return; }
+  if (L.view == LV_CHART && y > L_BAR_H) {          // tap the chart: move the marker there
+    int gx = 30, gw = L_W - 40;
+    if (x >= gx && x < gx + gw) { L.marker = (x - gx) * (sweep_points - 1) / (gw - 1); L.dirty = true; }
+  }
+}
+
+static void dt_ui_input(void) {
+  if (operation_requested & OP_LEVER) {
+    uint16_t status = btn_check();
+    if (status & EVT_BUTTON_SINGLE_CLICK) {
+      if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) l_back();
+      else l_select();
+    }
+    int d = (status & EVT_UP) ? 1 : (status & EVT_DOWN) ? -1 : 0;
+    if (L.view == LV_MENU || L.view == LV_BANDS || L.view == LV_CAL_SETUP) d = -d;   // roll up = move up the list
+    if (d) l_move(d);
+  }
+  if (operation_requested & OP_TOUCH) {
+    if (touch_check() == EVT_TOUCH_PRESSED) {
+      int x, y;
+      touch_position(&x, &y);
+      l_touch(x, y);
+      while (touch_check() != EVT_TOUCH_RELEASED) chThdSleepMilliseconds(10);
+    }
+  }
+  if (L.dirty && L.active) l_render();
+}
+
+//------------------------------------------------------------------------------
+// Sweep results, start
+//------------------------------------------------------------------------------
+bool dt_ui_draw(uint16_t redraw) {
+  if (!L.active) return false;
+  if (redraw & REDRAW_PLOT) {
+    if (L.view == LV_TUNE) {
+      dt_tune_read(&L.tune_swr, &L.tune_r, &L.tune_x);
+      if (L.tune_swr < 50.0f && (!L.tune_best || L.tune_swr < L.tune_best)) L.tune_best = L.tune_swr;
+      L.dirty = true;
+    } else if (L.view == LV_CHECK || L.view == LV_CHART) {
+      dt_analyze(&L.res);
+      L.have = true;
+      L.dirty = true;
+    }
+  }
+  if (L.dirty) l_render();
+  return true;
+}
+
+void dt_ui_enter(void) {
+  L.active = true;
+  l_go(LV_MENU, LM_CHECK);
+}
+
+void dt_ui_start(void) {
+  dt_ui_enter();
+  int b = (int)L_CFG_BAND - 1;
+  if (b >= 0 && b < DT_BAND_COUNT && dt_band_cal_slot(b) >= 0) { l_open_band(b); l_go(LV_CHECK, 0); }
+}
