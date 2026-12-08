@@ -101,7 +101,7 @@
 #else
 // DipStick Lite for the 2.8" NanoVNA-H: landscape, the stock LCD code and fonts
 #define __DT_LITE__
-#define DT_LITE_VERSION "Lite 0.3"
+#define DT_LITE_VERSION "Lite 0.6"
 #define __DT_ONLY__
 #endif
 // Add Z normalization feature
@@ -1090,6 +1090,14 @@ typedef struct {
 #define DT_CABLE_ALIAS   0x08  // too long for this sweep to measure
 void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi);
 float dt_cable_loss_at(freq_t f);   // one-way loss (dB) at f in the last sweep
+// Coax Test: velocity factor from a known length, impedance from open and short.
+// dt_coaxtest_open sweeps the cable with its far end open (HF calibration, or the
+// VHF/UHF one for short cables), keeps the reflection, and returns the slot it
+// used (-1: no calibration). dt_coaxtest_z0 then sweeps the same range with the far
+// end shorted: returns Z0 in ohms, 0 if it can't tell, -1 if the far end isn't
+// shorted.
+int   dt_coaxtest_open(dt_cable_t *c);
+float dt_coaxtest_z0(dt_cable_t *c);
 int  dt_cal_slot_for(freq_t lo, freq_t hi);
 // One sweep point: reflection (gamma) and impedance R + jX in ohms
 void  dt_point(int i, float *gr, float *gi, float *r, float *x);

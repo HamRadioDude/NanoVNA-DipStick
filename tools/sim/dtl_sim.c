@@ -167,11 +167,11 @@ static void lcd_setBrightness(int b) { brightness_set = b; }
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 static void ui_touch_cal_exec(void) { touch_cal_runs++; }
 static void *plot_scratch_memory(uint32_t *size) { *size = sizeof scratch; return scratch; }
+static void px(int x, int y, uint16_t c);
 static void lcd_bulk(int x, int y, int w, int h) {
   for (int r = 0; r < h; r++)
     for (int c = 0; c < w; c++) {
-      uint16_t v = spi_buffer[r * w + c]; v = (uint16_t)((v >> 8) | (v << 8));
-      fb[y + r][x + c][0] = ((v >> 11) & 31) * 255 / 31; fb[y + r][x + c][1] = ((v >> 5) & 63) * 255 / 63; fb[y + r][x + c][2] = (v & 31) * 255 / 31;
+      px(x + c, y + r, spi_buffer[r * w + c]);
     }
 }
 
@@ -180,7 +180,7 @@ static void lcd_bulk(int x, int y, int w, int h) {
 //------------------------------------------------------------------------------
 enum { PART_ANTENNA, PART_OPEN, PART_SHORT, PART_LOAD, PART_NOTHING, PART_CABLE };
 // Cable on PORT 1: length, velocity factor, far end (+1 open, -1 short, 0.1 an antenna), loss k*sqrt(MHz) dB per 10 m
-static double cab_len = 10, cab_vf = 0.78, cab_end = 1, cab_k = 0.05; static int cab_disp;
+static double cab_len = 10, cab_vf = 0.78, cab_end = 1, cab_k = 0.05, cab_z0 = 50; static int cab_disp;
 static int attached = PART_ANTENNA;
 static struct { double fr, rr, q; } res[4] = {{14.05e6, 60, 12}}; static int n_res = 1;
 
@@ -200,6 +200,12 @@ static double complex part_gamma(int part, double f) {
       double loss_db = cab_k * sqrt(f / 1e6) * cab_len / 10;          // one way
       // Real coax: skin-effect loss comes with an equal extra phase lag (alpha = beta_extra, in nepers)
       double extra = cab_disp * 2 * loss_db / 8.686;
+      if (cab_z0 != 50 && (cab_end == 1 || cab_end == -1)) {
+        // A line of impedance cab_z0, open or shorted: Zin = Z0 coth(gl) or Z0 tanh(gl)
+        double complex gl = loss_db / 8.686 + I * (2 * M_PI * f * cab_len / (cab_vf * 299792458.0) + extra / 2);
+        double complex t = ctanh(gl), zin = cab_end > 0 ? cab_z0 / t : cab_z0 * t;
+        return (zin - 50) / (zin + 50);
+      }
       return cab_end * pow(10, -2 * loss_db / 20) * cexp(-I * (4 * M_PI * f * cab_len / (cab_vf * 299792458.0) + extra));
     }
   }
@@ -286,7 +292,7 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
   for (;;) { px(x0, y0, foreground_color); if (x0 == x1 && y0 == y1) break; int e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
 }
 #define plot_printf snprintf
-#define DT_LITE_VERSION "Lite 0.2"
+#define DT_LITE_VERSION "Lite 0.6"
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
@@ -294,6 +300,7 @@ void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define __DFU_SOFTWARE_MODE__
 static int dfu_entered;
 static void ui_enter_dfu(void) { dfu_entered++; }
+#include "../../vna_modules/dt_fonts.c"
 #include "../../vna_modules/dtl_ui.c"
 #undef main
 
@@ -361,6 +368,37 @@ int main(void) {
   while (L_CFG_COAX != 0) jog(1);
   key(2); expect("50 ft RG-58 open", (L.cab.flags & DT_CABLE_VALID) && !(L.cab.flags & DT_CABLE_SHORT)); screen("cable_open");
   cab_end = -1; key(2); expect("shorted far end", L.cab.flags & DT_CABLE_SHORT); screen("cable_short");
+  printf("5b. Coax Test\n");
+  long_push(); L.sel = LM_COAX; push(); screen("coax_length");
+  if (L_CFG_FLAGS & L_FLAG_METRES) key(1);           // feet
+  L.cx_lstep = 2; for (int i = 0; i < 5; i++) jog(1); L.cx_lstep = 0; jog(1); jog(-1);
+  expect("length entered: 50.0 ft", L.cx_len10 == 500);
+  live_check("coax length");
+  screen("coax_length_set");
+  key(3); expect("on to the open step", L.cx_step == 1); screen("coax_open");
+  attached = PART_CABLE; cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = -1;
+  key(3); expect("open step refuses a shorted far end", L.cx_step == 1 && L.cx_err == L_CX_SHORTED); screen("coax_open_shorted");
+  cab_end = 1; key(3); expect("open measured", L.cx_step == 2 && !L.cx_err);
+  key(3); expect("short step warns when the far end is still open", L.cx_step == 2 && L.cx_err == L_CX_NOSHORT); screen("coax_not_shorted");
+  cab_end = -1; key(3); expect("results", L.cx_step == 3);
+  printf("   Z0 %.2f ohm (50), VF %.3f (0.66)\n", L.cx_z0, 2 * l_cx_len_m() / (299792458.0 * L.cx.delay));
+  expect("Z0 within 3% of 50", fabsf(L.cx_z0 - 50) < 1.5f);
+  expect("VF within 0.02 of 0.66", fabsf(2 * l_cx_len_m() / (299792458.0f * L.cx.delay) - 0.66f) < 0.02f);
+  screen("coax_result");
+  // A 75 ohm cable, 20 m of RG-6 (VF 0.85), no length given
+  key(0); L.cx_len10 = 0; key(3);
+  cab_len = 20; cab_vf = 0.85; cab_k = 0.12; cab_z0 = 75; cab_end = 1; key(3);
+  cab_end = -1; key(3);
+  printf("   75 ohm: Z0 %.2f\n", L.cx_z0);
+  expect("Z0 within 3% of 75", fabsf(L.cx_z0 - 75) < 2.25f);
+  screen("coax_result_75");
+  // A short jumper: 1 m of 50 ohm (the VHF/UHF sweep does it)
+  key(0); L.cx_len10 = 33; key(3);
+  cab_len = 1.0; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = 1; key(3);
+  cab_end = -1; key(3);
+  printf("   1 m jumper: Z0 %.2f, VF %.3f\n", L.cx_z0, 2 * l_cx_len_m() / (299792458.0 * L.cx.delay));
+  expect("1 m jumper: Z0 within 5% of 50", fabsf(L.cx_z0 - 50) < 2.5f);
+  cab_z0 = 50; attached = PART_ANTENNA; key(3);
   printf("6. Menu, About, easter egg\n");
   long_push(); L.sel = LM_GEN; screen("menu_gen");
   expect("portrait rotation set", rotation == L_ROT_PORTRAIT);

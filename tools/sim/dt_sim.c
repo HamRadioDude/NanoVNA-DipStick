@@ -180,7 +180,7 @@ static void lcd_bulk(int x, int y, int w, int h) {
 //------------------------------------------------------------------------------
 enum { PART_ANTENNA, PART_OPEN, PART_SHORT, PART_LOAD, PART_NOTHING, PART_CABLE };
 // Cable on PORT 1: length, velocity factor, far end (+1 open, -1 short, 0.1 an antenna), loss k*sqrt(MHz) dB per 10 m
-static double cab_len = 10, cab_vf = 0.78, cab_end = 1, cab_k = 0.05; static int cab_disp;
+static double cab_len = 10, cab_vf = 0.78, cab_end = 1, cab_k = 0.05, cab_z0 = 50; static int cab_disp;
 static int attached = PART_ANTENNA;
 static struct { double fr, rr, q; } res[4] = {{14.05e6, 60, 12}}; static int n_res = 1;
 
@@ -200,6 +200,11 @@ static double complex part_gamma(int part, double f) {
       double loss_db = cab_k * sqrt(f / 1e6) * cab_len / 10;          // one way
       // Real coax: skin-effect loss comes with an equal extra phase lag (alpha = beta_extra, in nepers)
       double extra = cab_disp * 2 * loss_db / 8.686;
+      if (cab_z0 != 50 && (cab_end == 1 || cab_end == -1)) {
+        double complex gl = loss_db / 8.686 + I * (2 * M_PI * f * cab_len / (cab_vf * 299792458.0) + extra / 2);
+        double complex t = ctanh(gl), zin = cab_end > 0 ? cab_z0 / t : cab_z0 * t;
+        return (zin - 50) / (zin + 50);
+      }
       return cab_end * pow(10, -2 * loss_db / 20) * cexp(-I * (4 * M_PI * f * cab_len / (cab_vf * 299792458.0) + extra));
     }
   }
@@ -265,7 +270,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -651,7 +656,7 @@ int main(void) {
   key(3); expect_view(V_MENU, M_RX);
   dt_go(V_CHART, 0); long_push(); expect_view(V_MENU, M_RX);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-  expect("no Classic Mode in the menu", M_COUNT == 10 && S_COUNT == 12);
+  expect("no Classic Mode in the menu", M_COUNT == 11 && S_COUNT == 12);
   DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old Classic flag set", U.active);
   DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC;
   expect("later starts do not import again", import_calls == 1);
@@ -711,6 +716,35 @@ int main(void) {
     slots[0] = s0; slots[1] = s1; slots[2] = s2; slot_used[0] = u0; slot_used[1] = u1; slot_used[2] = u2; }
   DT_CFG_THEME = (DT_CFG_THEME & 0x0F) | (1 << 4);          // RG-8X, same VF as the simulated cable
   cab_vf = 0.78; cab_k = 0.05; cab_end = 1; cab_len = 10; cab_disp = 0; glitch = 0;
+
+  printf("11c. Coax Test\n");
+  uint8_t cx_saved_view = U.view, cx_saved_theme = DT_CFG_THEME, cx_saved_flags = DT_CFG_FLAGS, cx_saved_band = DT_CFG_BAND;
+  dt_go(V_MENU, M_COAXT); push(); expect_view(V_COAXT, -1); shot("coaxt_length");
+  if (DT_CFG_FLAGS & DT_FLAG_METRES) { DT_CFG_FLAGS &= ~DT_FLAG_METRES; }
+  U.cx_len10 = 0; U.cx_lstep = 2; for (int i = 0; i < 5; i++) jog(1); U.cx_lstep = 0; jog(1); jog(-1);
+  expect("Coax Test: length 50.0 ft", U.cx_len10 == 500); shot("coaxt_length_set");
+  key(3); expect("Coax Test: on to the open step", U.cx_step == 1); shot("coaxt_open");
+  attached = PART_CABLE; cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = -1;
+  key(1); expect("Coax Test: open step refuses a shorted far end", U.cx_step == 1 && U.cx_err == DT_CX_SHORTED); shot("coaxt_open_shorted");
+  cab_end = 1; key(1); expect("Coax Test: open measured", U.cx_step == 2 && !U.cx_err);
+  key(1); expect("Coax Test: short step warns when still open", U.cx_step == 2 && U.cx_err == DT_CX_NOSHORT); shot("coaxt_not_shorted");
+  cab_end = -1; key(1); expect("Coax Test: results", U.cx_step == 3);
+  dt_build_model(); printf("     Z0 %.2f (50), VF %.3f (0.66)\n", M.cx_z0, M.cx_vf);
+  expect("Coax Test: Z0 50 within 3%", fabsf(M.cx_z0 - 50) < 1.5f);
+  expect("Coax Test: VF 0.66 within 0.02", fabsf(M.cx_vf - 0.66f) < 0.02f);
+  expect("Coax Test: USE VF offered", M.keys[2] && !strcmp(M.keys[2], "USE VF"));
+  shot("coaxt_result");
+  key(2); expect("USE VF: Cable Check now uses custom VF 0.66", U.view == V_CABLE && dt_vf_on() && dt_vf_hh() == 66);
+  dt_vf_clear();
+  dt_go(V_MENU, M_COAXT); push(); U.cx_len10 = 0; key(3);
+  cab_len = 20; cab_vf = 0.85; cab_k = 0.12; cab_z0 = 75; cab_end = 1; key(1); cab_end = -1; key(1);
+  dt_build_model(); printf("     75 ohm: Z0 %.2f\n", M.cx_z0);
+  expect("Coax Test: Z0 75 within 3%", fabsf(M.cx_z0 - 75) < 2.25f);
+  expect("Coax Test: no VF without a length", M.cx_vf == 0 && !strcmp(M.keys[2], "MENU"));
+  shot("coaxt_result_75");
+  key(2); expect_view(V_MENU, M_COAXT);
+  cab_z0 = 50; cab_vf = 0.78; cab_k = 0.05; cab_end = 1; cab_len = 10; attached = PART_ANTENNA;
+  DT_CFG_THEME = cx_saved_theme; DT_CFG_FLAGS = cx_saved_flags; DT_CFG_BAND = cx_saved_band; dt_go(cx_saved_view, 0);
   attached = PART_CABLE; push(); dt_build_model();
   float len78 = M.cab_len;
   expect("measured on RG-8X before the list", (M.cab_flags & DT_CABLE_VALID) && fabs(len78 - 10) < 0.15);
@@ -870,7 +904,7 @@ int main(void) {
   }
 
   printf("14. Every screen fits its display list\n");
-  for (int v = V_MENU; v <= V_CABLE_TBL; v++) {
+  for (int v = V_MENU; v <= V_COAXT; v++) {
     dt_go(v, 0); dt_render();
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());

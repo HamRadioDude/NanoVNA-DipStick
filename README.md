@@ -6,10 +6,15 @@ an arrow pointing at the right connector.
 
 Built on [NanoVNA-D](https://github.com/DiSlord/NanoVNA-D) by DiSlord, which is
 based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
+
+**Bug reports and feature requests: please use
+[GitHub Issues](https://github.com/HamRadioDude/NanoVNA-DipStick/issues)**,
+not YouTube comments or email. Everything stays in one place, nothing gets
+forgotten, and others can see what's already reported or planned.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.05** (test release). What's new in each version is in
+**Current version: DT-1.06** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
@@ -19,25 +24,29 @@ with annotated pictures of every screen.
 |---|---|---|---|
 | ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |
 
-| SWR chart | Smith chart | Cable Check | Settings |
+| SWR chart | Smith chart | Cable Check | Coax Test |
 |---|---|---|---|
-| ![SWR chart](doc/dt/chart-swr.png) | ![Smith chart](doc/dt/chart-smith.png) | ![Cable Check](doc/dt/cable-check.png) | ![Settings](doc/dt/settings.png) |
+| ![SWR chart](doc/dt/chart-swr.png) | ![Smith chart](doc/dt/chart-smith.png) | ![Cable Check](doc/dt/cable-check.png) | ![Coax Test](doc/dt/coax-test.png) |
 
 ## DipStick Lite for the 2.8" NanoVNA-H
 
 Got the smaller **2.8" NanoVNA-H** instead of the H4? **DipStick Lite** puts
 DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
-Check and the calibration wizard, in portrait with the ports on top. It uses
-the H's stock font (the H's chip has a third of the H4's room), so it is plainer
-to look at, but it does the same job.
+Check, Coax Test and the calibration wizard, in portrait with the ports on top,
+in DipStick's smooth fonts.
 
-**Current version: Lite 0.3** (test release, pre-release on the Releases page).
+**Current version: Lite 0.6** (test release, pre-release on the Releases page).
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
 
-| Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Calibrate |
-|---|---|---|---|---|---|
-| ![Menu](doc/dt-lite/menu.png) | ![Antenna Check](doc/dt-lite/antenna-check.png) | ![Tune Mode](doc/dt-lite/tune.png) | ![SWR Chart](doc/dt-lite/swr-chart.png) | ![Cable Check](doc/dt-lite/cable-check.png) | ![Calibrate](doc/dt-lite/calibrate.png) |
+| Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Coax Test | Calibrate |
+|---|---|---|---|---|---|---|
+| ![Menu](doc/dt-lite/menu.png) | ![Antenna Check](doc/dt-lite/antenna-check.png) | ![Tune Mode](doc/dt-lite/tune.png) | ![SWR Chart](doc/dt-lite/swr-chart.png) | ![Cable Check](doc/dt-lite/cable-check.png) | ![Coax Test](doc/dt-lite/coax-test.png) | ![Calibrate](doc/dt-lite/calibrate.png) |
+
+**Coax Test** (Lite 0.6 and DT-1.06): measure a cable with its far
+end open, then shorted, and it works out the cable's impedance (Z0), with no
+length or VF needed. Enter the real length first and it also works out the
+velocity factor. Handy for odd or home-made transmission lines.
 
 - **Install** the same way as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin`.
   The H's chip (STM32F072) is always 128 KB, so the H4's 128 KB caveat doesn't
@@ -50,6 +59,9 @@ to look at, but it does the same job.
   calibrate each range you use before trusting a reading.
 - **Screen** and **Jog** in the menu turn the picture the other way up or
   reverse the jog, if your H is built differently.
+- **Sweep points:** 101 per sweep (Antenna Check, SWR Chart, Cable Check, Coax
+  Test, calibration), the same as stock firmware on the H; the H4 version uses
+  201. Tune Mode measures one frequency over and over.
 
 ## Features
 
@@ -74,6 +86,11 @@ to look at, but it does the same job.
   160m to 70cm plus LoRa 868 and 915 (with a LoRa calibration), also per
   100 ft / 100 m, and whether the far end is open or
   shorted, with the distance to a short.
+- **Coax Test**: a cable's impedance (Z0), measured with the far end open and
+  then shorted (Z0 = square root of Z open x Z short, so no length or VF
+  needed). Enter the real length and it also works out the velocity factor;
+  USE VF saves it as Cable Check's custom VF. Handy for unmarked coax and
+  home-made transmission lines.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
   multiband antennas, each with a 0-5 star rating.
 - **Tune Mode**: one frequency, live. Big SWR with a star rating, impedance, series L or C, return
@@ -201,7 +218,8 @@ To go back to stock, flash your backup or the H4 file from
 **What's different from stock in the H4 build:** from DT-1.0 there is no
 Classic Mode: the NanoVNA-D graph screens, menus and keypads are not built, and
 DipStick draws everything (that freed about 30 KB for the features above).
-Sweeps go up to 201 points instead of 401 (plenty for antennas), and the serial
+Sweeps go up to 201 points instead of 401 (plenty for antennas; Multi-band Scan
+uses 51 per band, Tune Mode one frequency), and the serial
 console on the internal header pins is off. USB is unchanged, so PC programs
 like NanoVNA-Saver and NanoVNA-App connect as usual and can still drive full
 sweeps. For the stock screens or 401-point lab work, flash stock NanoVNA-D.
@@ -301,6 +319,9 @@ Thank you to everyone who has tested, reported and built DipStick:
 - **Mesh Dealer Dave** (MeshedUpMeshHead): reporting the 128 KB flashing
   problem with a clear log (issue #7).
 - **k2ece** and **ensjens**: reporting the upside-down touchscreen (issue #5).
+- **Kalib-KN4V**: reporting the upside-down screen on ST7789 NanoVNA-Hs (issue #9).
+- **coreymckay4433** (YouTube): the idea for Coax Test (impedance and velocity
+  factor of a cable).
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

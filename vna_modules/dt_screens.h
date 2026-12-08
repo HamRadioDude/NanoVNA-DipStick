@@ -27,6 +27,7 @@ enum {
   DT_SCR_CHART,        // SWR, Smith or R / X chart with a marker
   DT_SCR_CABLE,        // cable length, loss and far end
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
+  DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
@@ -113,6 +114,12 @@ typedef struct {
   float coax_vf[DT_COAX_LIST_MAX];
   // custom velocity factor keypad (0.XX, the leading 0. is fixed)
   uint8_t vf_edit, vf_n, vf_d0, vf_d1, vf_key, vf_err;
+  // coax test
+  uint8_t cx_step, cx_busy;    // 0 length, 1 open, 2 short, 3 results
+  const char *cx_len;          // real length typed so far, e.g. "50.0", or NULL = not given
+  const char *cx_unit, *cx_stepv;   // "ft" / "m", the jog step e.g. "1 ft"
+  const char *cx_msg;          // a warning for this step, or NULL
+  float cx_z0, cx_vf, cx_delay; // results: Z0 (0 = couldn't tell), VF (0 = no length), one-way delay s
   // keypad
   const char *kp_text;         // digits typed so far
   const char *kp_err;          // why the last entry was refused, or NULL

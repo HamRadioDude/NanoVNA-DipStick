@@ -461,6 +461,82 @@ void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
   c->loss_hi = dt_loss_at(f_hi);
 }
 
+//------------------------------------------------------------------------------
+// Coax Test. A line's input impedance with the far end open is -jZ0 cot(bl), and
+// with it shorted jZ0 tan(bl): their product is Z0 squared at every frequency,
+// whatever the length or velocity factor (and with loss, close to it). Points
+// near a quarter-wave resonance, where one of the two is near 0 or infinite,
+// are left out: only those where |Zshort / Zopen| is between 0.1 and 10 count.
+//------------------------------------------------------------------------------
+#define DT_COAX_KEEP 101                        // open-end points kept (every stride-th): 404 bytes
+static int16_t dt_open_g[DT_COAX_KEEP][2];      // open-end reflection, x 32000
+static uint8_t dt_coax_stride;
+static int8_t  dt_coax_slot = -1;
+static uint16_t dt_coax_n;
+
+static void dt_coax_sweep(int slot) {
+  load_properties(slot);
+  dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+}
+
+int dt_coaxtest_open(dt_cable_t *c) {
+  int sa = dt_cal_slot_for(3000000, 28000000), sb = dt_cal_slot_for(50000000, 200000000);
+  c->flags = 0;
+  dt_coax_slot = -1;
+  if (sa < 0 && sb < 0) return -1;
+  int s = sa >= 0 ? sa : sb;
+  dt_coax_sweep(s);
+  dt_cable_analyze(c, s == sa ? 3600000 : 50000000, s == sa ? 28000000 : 146000000);
+  // Short cables: the VHF/UHF sweep turns the phase further, so it reads finer
+  if (s == sa && sb >= 0 && (c->flags & DT_CABLE_VALID) && !(c->flags & DT_CABLE_ALIAS) &&
+      299792458.0f * 0.66f * c->delay / 2 < 15.0f) {
+    s = sb;
+    dt_coax_sweep(s);
+    dt_cable_analyze(c, 50000000, 146000000);
+  }
+  dt_coax_stride = (uint8_t)((sweep_points + DT_COAX_KEEP - 1) / DT_COAX_KEEP);
+  dt_coax_n = (sweep_points + dt_coax_stride - 1) / dt_coax_stride;
+  for (int i = 0; i < dt_coax_n; i++)
+    for (int k = 0; k < 2; k++) {
+      float v = measured[0][i * dt_coax_stride][k];
+      if (v > 1.0f) v = 1.0f;
+      if (v < -1.0f) v = -1.0f;
+      dt_open_g[i][k] = (int16_t)(v * 32000.0f);
+    }
+  dt_coax_slot = s;
+  return s;
+}
+
+// Impedance from a reflection, against the 50 ohm calibration load
+static void dt_g2z(float gr, float gi, float *zr, float *zi) {
+  float dr = 1.0f - gr, d = dr * dr + gi * gi;
+  if (d < 1e-9f) d = 1e-9f;
+  float nr = 1.0f + gr;                          // (1 + g) / (1 - g)
+  *zr = 50.0f * (nr * dr - gi * gi) / d;
+  *zi = 50.0f * (gi * dr + nr * gi) / d;
+}
+
+float dt_coaxtest_z0(dt_cable_t *c) {
+  c->flags = 0;
+  if (dt_coax_slot < 0) return 0;
+  dt_coax_sweep(dt_coax_slot);
+  dt_cable_analyze(c, frequency0, frequency1);
+  if (!(c->flags & DT_CABLE_VALID) || !(c->flags & DT_CABLE_SHORT) || (c->flags & DT_CABLE_LOADED)) return -1;
+  int k = 0;
+  float sum = 0;
+  for (int i = 0; i < dt_coax_n && i * dt_coax_stride < sweep_points; i++) {
+    float or_, oi, sr, si;
+    int j = i * dt_coax_stride;
+    dt_g2z(dt_open_g[i][0] / 32000.0f, dt_open_g[i][1] / 32000.0f, &or_, &oi);
+    dt_g2z(measured[0][j][0], measured[0][j][1], &sr, &si);
+    float mo = vna_sqrtf(or_ * or_ + oi * oi), ms = vna_sqrtf(sr * sr + si * si);
+    if (mo < 1e-3f || ms < 0.1f * mo || ms > 10.0f * mo) continue;
+    sum += vna_sqrtf(mo * ms);
+    k++;
+  }
+  return k >= 5 ? sum / k : 0;
+}
+
 int dt_band_cal_slot(int b) {
   if (b < 0 || b >= DT_BAND_COUNT) return -1;
   return dt_find_cal_slot(dt_band_lo(b), dt_band_hi(b));
