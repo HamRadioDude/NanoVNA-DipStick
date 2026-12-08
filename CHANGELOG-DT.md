@@ -4,7 +4,7 @@
 - New: Coax Test (menu). Measure a cable with the far end open, then shorted:
   it shows the impedance Z0 (from Z_open x Z_short, so no length or VF needed)
   and the one-way delay. Enter the real length first and it also shows the
-  velocity factor. Suggested by a viewer on YouTube.
+  velocity factor. Suggested by coreymckay4433 on YouTube.
 - DipStick's smooth fonts (Atkinson Hyperlegible) instead of the stock 6x10,
   drawn a strip at a time through the stock screen buffer: no extra RAM.
 - Faster text drawing (no divide per pixel; the H's chip has no divide).

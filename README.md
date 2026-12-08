@@ -6,6 +6,11 @@ an arrow pointing at the right connector.
 
 Built on [NanoVNA-D](https://github.com/DiSlord/NanoVNA-D) by DiSlord, which is
 based on the original [NanoVNA](https://github.com/ttrftech/NanoVNA) by edy555.
+
+**Bug reports and feature requests: please use
+[GitHub Issues](https://github.com/HamRadioDude/NanoVNA-DipStick/issues)**,
+not YouTube comments or email. Everything stays in one place, nothing gets
+forgotten, and others can see what's already reported or planned.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
@@ -305,6 +310,9 @@ Thank you to everyone who has tested, reported and built DipStick:
 - **Mesh Dealer Dave** (MeshedUpMeshHead): reporting the 128 KB flashing
   problem with a clear log (issue #7).
 - **k2ece** and **ensjens**: reporting the upside-down touchscreen (issue #5).
+- **Kalib-KN4V**: reporting the upside-down screen on ST7789 NanoVNA-Hs (issue #9).
+- **coreymckay4433** (YouTube): the idea for Coax Test (impedance and velocity
+  factor of a cable).
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
