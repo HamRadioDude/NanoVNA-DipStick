@@ -624,7 +624,7 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
     M.stamp = U.about_taps >= 5;                     // easter egg: tap the About screen 5 times
 #if defined(DT_FV2)
-    M.version = DT_VERSION " \x80 NanoVNA-F V2 port, test build 1";
+    M.version = DT_VERSION " \x80 NanoVNA-F V2 port, test build 2";
 #elif defined(DT_V2)
     M.version = DT_VERSION " \x80 V2_2 / SAA-2N port";
 #else
@@ -963,7 +963,14 @@ static float dt_mag(const float *v) { return vna_sqrtf(v[0] * v[0] + v[1] * v[1]
 // harmonics), so an OPEN can read as small as a LOAD does lower down. With
 // nothing to compare against yet, the OPEN step only judges points up to
 // 300 MHz; above that, the SHORT step compares the two.
+// The NanoVNA-F V2's raw readings are on a different scale (an OPEN reads well
+// under 0.25 there), so its OPEN step is never judged alone: the SHORT step
+// compares the two, as above 300 MHz on the H4.
+#ifdef DT_FV2
+#define DT_CAL_CHECK_ABS_MAX 0U
+#else
 #define DT_CAL_CHECK_ABS_MAX 300000000U
+#endif
 static uint8_t dt_cal_check(uint8_t step) {
   int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, judged = 0;
   for (int i = 0; i < n; i++) {

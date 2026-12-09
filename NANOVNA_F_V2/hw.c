@@ -287,13 +287,16 @@ static uint16_t tp_read(uint8_t cmd) {
   PIN_HI(GPIOD, 6);
   return (uint16_t)((r >> 3) & 0xFFF);
 }
+/* Pressure. Either reading alone goes blind along one edge of the panel (Z1 falls to nothing at
+   one side, Z2 rises to full scale at another), so the two are combined: about 0 untouched. */
+#define TOUCH_Z_MIN 120
+static int tp_pressure(void) { int z1 = tp_read(0xB1), z2 = tp_read(0xC1); return z1 + 4095 - z2; }
 int touch_raw(int *x, int *y) {
-  int z1 = tp_read(0xB1), z2 = tp_read(0xC1);
-  if (z1 < 60 || z2 > 4000) return 0;
+  if (tp_pressure() < TOUCH_Z_MIN) return 0;
   int sx = 0, sy = 0;
   for (int k = 0; k < 4; k++) { sx += tp_read(0xD1); sy += tp_read(0x91); }
   sx /= 4; sy /= 4;
-  if (tp_read(0xB1) < 60) return 0;               /* let go while we were reading */
+  if (tp_pressure() < TOUCH_Z_MIN) return 0;      /* let go while we were reading */
   if (sx <= 30 || sx >= 4070 || sy <= 30 || sy >= 4070) return 0;
   *x = sx; *y = sy;
   return 1;

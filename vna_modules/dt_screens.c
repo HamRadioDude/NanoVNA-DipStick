@@ -700,13 +700,17 @@ static void build_cal_done(const dt_model_t *m) {
   y += rh;
   row(y, rh, "READY BANDS", m->cal_bands, T->text); y += rh;
   y += 14;
-  int cw = 56, ch = 26, gap = 4;
+  // Five to a row; a long name ("GMRS/FRS") gets a wider box, and the row wraps when it is full
+  int cw = 56, ch = 26, gap = 4, cx = 18, cy = y;
   for (int i = 0; i < m->cal_band_n; i++) {
-    int cx = 18 + (i % 5) * (cw + gap), cy = y + (i / 5) * (ch + gap);
-    dt_frame(cx, cy, cw, ch, 1, T->good);
-    dt_text(cx + cw / 2, cy + (ch - dt_font_body.height) / 2, &dt_font_body, T->good, DT_CENTER, m->cal_band_list[i]);
+    int w = dt_text_width(&dt_font_body, m->cal_band_list[i]) + 12;
+    if (w < cw) w = cw;
+    if (cx + w > DT_W - 6 && cx > 18) { cx = 18; cy += ch + gap; }
+    dt_frame(cx, cy, w, ch, 1, T->good);
+    dt_text(cx + w / 2, cy + (ch - dt_font_body.height) / 2, &dt_font_body, T->good, DT_CENTER, m->cal_band_list[i]);
+    cx += w + gap;
   }
-  y += ((m->cal_band_n + 4) / 5) * (ch + gap) + 12;
+  y = cy + (m->cal_band_n ? ch + gap : 0) + 12;
   wrap(18, y, DT_W - 36, &dt_font_body, T->para,
        "Every band preset in this range now uses this calibration. Redo it only if you change cables or adapters.", 18);
   soft_keys(m);
