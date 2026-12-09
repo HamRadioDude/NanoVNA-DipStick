@@ -1,4 +1,4 @@
-# DipStick for the NanoVNA-F V2 (test build)
+# DipStick for the NanoVNA-F V2 (experimental)
 
 DipStick as its own firmware for SYSJOINT's **NanoVNA-F V2** (4.3" touch screen,
 50 kHz to 3 GHz). The screens and the analyzer are the same source files the
@@ -13,7 +13,9 @@ open firmware: this port is written from scratch for the board, and everything
 we learned about the hardware is in the notes below.
 
 **Status: experimental.** It runs on a Rev.D unit and in a simulator of the
-board. There is no release yet. Expect rough edges.
+board. The first build, **V0.10**, is a pre-release on the
+[Releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases).
+Expect rough edges.
 
 Working: Antenna Check, Multi-band Scan, Tune Mode, Cable Check, Coax Test, the
 charts, the open / short / load calibration wizard, saved results, settings.

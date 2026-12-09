@@ -35,7 +35,8 @@ DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
 Check, Coax Test and the calibration wizard, in portrait with the ports on top,
 in DipStick's smooth fonts.
 
-**Current version: Lite 0.8** (test release, pre-release on the Releases page).
+**Current version: Lite 0.9** (test release, pre-release on the Releases page).
+New in 0.9: the battery percentage in the title bar.
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
 
@@ -72,8 +73,11 @@ velocity factor. Handy for odd or home-made transmission lines.
 
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
 in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board,
-installed through the unit's own update drive. Test builds only for now, no
-release yet. Its README has the install steps and what is known about the hardware.
+installed through the unit's own update drive. The first experimental build,
+**V0.10**, is a pre-release on the Releases page: download
+`NanoVNA-FV2_DipStick-V0.10.bin`, rename it to `update.bin` and copy it to the
+update drive. Its README has the full install steps, how to go back to the stock
+firmware, and what is known about the hardware.
 
 The F V2 ships with closed firmware. It most likely should have been open source
 from the start: the NanoVNA-F before it ran a FreeRTOS version of edy555's GPL

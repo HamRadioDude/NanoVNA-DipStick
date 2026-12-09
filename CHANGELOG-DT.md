@@ -1,6 +1,15 @@
 # Dude Tested firmware changelog
 
-## DipStick Lite 0.9 (2.8" NanoVNA-H, test build, not released yet)
+## DipStick for the NanoVNA-F V2, V0.10 (experimental, first pre-release)
+- New hardware: DipStick as its own firmware for SYSJOINT's NanoVNA-F V2,
+  written from scratch for the board (`NANOVNA_F_V2/`). Antenna Check,
+  Multi-band Scan, Tune Mode, Cable Check, Coax Test, the charts, the
+  calibration wizard, saved results and settings work. Not yet: brightness,
+  USB, PORT 2 (S21), turning the screen over.
+- Installed through the unit's own update drive: rename the download to
+  `update.bin`. Tested on one Rev.D unit.
+
+## DipStick Lite 0.9 (2.8" NanoVNA-H, test release)
 - New: battery percentage at the right end of the title bar, on every screen
   (issue #15, thanks Diaz-762). It turns white on red at 10% or less. Worked
   out from the battery voltage, so treat it as a rough guide: it reads high
