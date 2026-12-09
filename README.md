@@ -63,6 +63,15 @@ velocity factor. Handy for odd or home-made transmission lines.
   Test, calibration), the same as stock firmware on the H; the H4 version uses
   201. Tune Mode measures one frequency over and over.
 
+## Other hardware: NanoVNA V2_2 (unofficial port)
+
+Have a **NanoVNA V2_2** (for example the Zeenko SAA-2N, 4" screen, up to 3 GHz)?
+**ukbodypilot** has ported DipStick to it, running on the open NanoVNA V2
+firmware: [ukbodypilot/NanoVNA-V2-DipStick](https://github.com/ukbodypilot/NanoVNA-V2-DipStick).
+It uses the same DipStick screens through the `DT_V2` build option in this repo,
+so it follows DipStick's releases. It's an unofficial port: download it, and
+report its bugs, there, not here.
+
 ## Features
 
 - **Portrait, ports on top**, like a handheld analyzer. Big, smooth text
@@ -322,6 +331,7 @@ Thank you to everyone who has tested, reported and built DipStick:
 - **Kalib-KN4V**: reporting the upside-down screen on ST7789 NanoVNA-Hs (issue #9).
 - **coreymckay4433** (YouTube): the idea for Coax Test (impedance and velocity
   factor of a cable).
+- **ukbodypilot**: the NanoVNA V2_2 port and the `DT_V2` build option (PR #14).
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
