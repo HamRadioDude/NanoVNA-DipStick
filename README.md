@@ -14,7 +14,7 @@ forgotten, and others can see what's already reported or planned.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.07** (test release). What's new in each version is in
+**Current version: DT-1.08** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
@@ -35,7 +35,7 @@ DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
 Check, Coax Test and the calibration wizard, in portrait with the ports on top,
 in DipStick's smooth fonts.
 
-**Current version: Lite 0.7** (test release, pre-release on the Releases page).
+**Current version: Lite 0.8** (test release, pre-release on the Releases page).
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
 
@@ -86,7 +86,9 @@ report its bugs, there, not here.
 - **Antenna Check**: large SWR at your target frequency with a star rating,
   the best SWR and where it is (flagged when the dip is past the sweep edge),
   impedance at the target, 2:1 bandwidth, SWR at both band edges, and a
-  **lengthen / shorten** hint.
+  **lengthen / shorten** hint. **MODE** (tap it or push the jog) moves the
+  target to the CW, digital, SSB, AM or FM part of the band plan for your
+  ITU region (Settings → ITU region).
 - **Band presets**: 160m to 23cm, LoRa 433/868/915, Airband, MURS, Marine,
   GMRS/FRS and CB. Each shows which saved calibration covers it.
 - **Band ▲ / ▼**: the arrow keys either side of BAND in Antenna Check step to
