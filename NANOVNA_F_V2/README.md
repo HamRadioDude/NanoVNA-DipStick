@@ -17,6 +17,12 @@ board. The first build, **V0.10**, is a pre-release on the
 [Releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases).
 Expect rough edges.
 
+**User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](../doc/DipStick-FV2-User-Manual.pdf).
+
+| Main menu | Antenna Check | Charts |
+|---|---|---|
+| ![Main menu](../doc/dt-fv2/menu.png) | ![Antenna Check](../doc/dt-fv2/antenna-check.png) | ![Charts](../doc/dt-fv2/charts.png) |
+
 Working: Antenna Check, Multi-band Scan, Tune Mode, Cable Check, Coax Test, the
 charts, the open / short / load calibration wizard, saved results, settings.
 

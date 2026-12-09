@@ -350,8 +350,142 @@ static int dt_sim_v2(void) {
 }
 #endif
 
+#ifdef DT_FV2
+//------------------------------------------------------------------------------
+// NanoVNA-F V2 port: build with -DDT_V2 -DDT_FV2 -DDT_SCALE2=3 and
+// NANOVNA_F_V2/dt_fonts_x15.c in place of dt_fonts.c. Checks what differs from
+// the H4, and draws every screen at 480 x 720 (the pictures in its manual).
+//------------------------------------------------------------------------------
+static void snap(const char *name) { dt_build_model(); dt_render(); expect(name, !dt_gfx_overflow()); shot(name); }
+static void fv2_cal(int range) {
+  dt_go(V_CAL_SETUP, range); dt_select();
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+}
+static int dt_sim_fv2(void) {
+  printf("FV2. NanoVNA-F V2 build\n");
+  dt_ui_start(); loop_once();
+  expect("no starter calibrations: every slot empty", !slot_used[0] && !slot_used[1] && !slot_used[2] && !slot_used[3] && !slot_used[4]);
+  expect_view(V_MENU, M_CAL);
+  dt_build_model(); expect("Calibrate says START HERE", !strcmp(M.items[M_CAL].value, "START HERE"));
+  snap("fv2_menu_first_run");
+
+  printf("Calibrate\n");
+  dt_go(V_CAL_SETUP, 0); dt_build_model();
+  expect("four ranges, the fourth 1 to 3 GHz", M.n_items == 4 && !strcmp(M.items[3].label, "1 to 3 GHz"));
+  snap("fv2_cal_setup");
+  dt_select(); expect_view(V_CAL_STEP, -1);
+  expect("sweep set to 1.5-31 MHz, 201 points", frequency0 == 1500000 && frequency1 == 31000000 && sweep_points == 201);
+  snap("fv2_cal_open");
+  attached = PART_LOAD; push(); expect("a LOAD on the OPEN step is not judged alone on the F V2", U.cal_step == 1 && !U.cal_warn);
+  attached = PART_SHORT; push(); expect("...the SHORT step catches it", U.cal_warn == 4);
+  snap("fv2_cal_open_was_load");
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push();
+  attached = PART_OPEN; push(); expect("OPEN again on the SHORT step is caught", U.cal_warn == 1);
+  snap("fv2_cal_wrong_part");
+  attached = PART_SHORT; push(); attached = PART_LOAD; push(); expect_view(V_CAL_DONE, -1);
+  expect("HF saved to slot 0", slot_used[0] && slots[0]._cal_frequency0 == 1500000);
+  snap("fv2_cal_done");
+  fv2_cal(1); expect("VHF/UHF saved to slot 1", slot_used[1]);
+  fv2_cal(2); expect("LoRa/33cm saved to slot 2", slot_used[2]);
+  fv2_cal(3); expect("1 to 3 GHz saved to slot 3", slot_used[3] && slots[3]._cal_frequency0 == 1000000000U);
+  snap("fv2_cal_done_ghz");
+
+  printf("Antenna Check\n");
+  attached = PART_ANTENNA; res[0] = (typeof(res[0])){14.05e6, 60, 12}; n_res = 1;
+  dt_go(V_MENU, M_CHECK); dt_band = -1; push(); expect_view(V_GROUPS, 0); snap("fv2_groups");
+  push(); expect_view(V_BANDS, 0);
+  for (int i = 0; i < 5; i++) jog(1);
+  snap("fv2_bands_hf");
+  push(); expect_view(V_CHECK, -1); loop_once(); dt_build_model();
+  expect("20m: dip near 14.050 MHz, SWR 1.20", dt_band == 5 && fabs((double)M.f_dip - 14.05e6) < 5e3 && fabs(M.swr - 1.20f) < 0.02f);
+  snap("fv2_check_20m");
+  tap(40, 8); expect_view(V_HELP, -1); snap("fv2_help_check"); key(0); expect_view(V_CHECK, -1);
+  push(); dt_build_model(); expect("middle key steps MODE", U.view == V_CHECK && dt_mode == DT_MODE_CW);
+  loop_once(); snap("fv2_check_mode_cw");
+  dt_mode = DT_MODE_BAND; dt_mode_apply(); loop_once();
+  key(3); expect_view(V_SAVED, 0); expect("one result saved", dt_saved_count() == 1);
+  snap("fv2_saved_list");
+  push(); expect_view(V_CHECK, -1);
+  res[0] = (typeof(res[0])){14.175e6, 52, 12}; loop_once(); loop_once();
+  snap("fv2_check_compare");
+  key(1); loop_once(); snap("fv2_check_on_target");
+
+  printf("23cm on the 1 to 3 GHz calibration\n");
+  res[0] = (typeof(res[0])){1270.0e6, 55, 20};
+  dt_select_band(15); dt_band = 15; dt_go(V_CHECK, 0); loop_once(); loop_once(); dt_build_model();
+  expect("23cm is calibrated", M.cal && !M.uncal);
+  snap("fv2_check_23cm");
+
+  printf("Multi-band Scan\n");
+  n_res = 3; res[0] = (typeof(res[0])){7.10e6, 55, 14}; res[1] = (typeof(res[1])){14.20e6, 65, 14}; res[2] = (typeof(res[2])){21.30e6, 70, 14};
+  dt_select_band(5); dt_band = 5;
+  dt_go(V_MENU, M_MULTI); push(); expect_view(V_MULTI, 0);
+  expect("10 HF bands scanned", U.multi_n == 10 && U.multi_state[9] == 1);
+  snap("fv2_multi_hf");
+  n_res = 1; res[0] = (typeof(res[0])){14.05e6, 60, 12};
+
+  printf("Tune Mode\n");
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
+  dt_go(V_MENU, M_TUNE); push(); expect_view(V_TUNE, 0); loop_once();
+  snap("fv2_tune");
+  { const char *t = "14.074"; dt_build_model(); key(3);
+    for (; *t; t++) { char c = *t; int done = 0;
+      for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
+        for (int kx = 20; kx < 320 && !done; kx += 106) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
+  expect("number pad open with 14.074 typed", U.view == V_KEYPAD && !strcmp(U.kp, "14.074"));
+  snap("fv2_keypad");
+  key(2); expect_view(V_TUNE, 0);
+
+  printf("Charts\n");
+  dt_select_band(5); dt_band = 5;
+  dt_go(V_MENU, M_SWR); push(); expect_view(V_CHART, -1); loop_once(); snap("fv2_chart_swr");
+  push(); loop_once(); snap("fv2_chart_smith");
+  key(1); loop_once(); snap("fv2_chart_rx");
+
+  printf("Cable Check and Coax Test\n");
+  dt_go(V_MENU, M_CABLE); push(); expect_view(V_CABLE, -1);
+  jog(1);
+  attached = PART_CABLE; cab_len = 10; cab_end = 1; cab_vf = 0.78; cab_k = 0.05;
+  push(); dt_build_model();
+  expect("10 m cable reads within 1%", (M.cab_flags & DT_CABLE_VALID) && fabs(M.cab_len - 10) < 0.1);
+  snap("fv2_cable_10m");
+  key(2); expect_view(V_CABLE_TBL, -1); snap("fv2_cable_table");
+  push(); expect_view(V_CABLE, -1);
+  dt_go(V_MENU, M_COAXT); push(); expect_view(V_COAXT, -1);
+  if (DT_CFG_FLAGS & DT_FLAG_METRES) DT_CFG_FLAGS &= ~DT_FLAG_METRES;
+  U.cx_len10 = 0; U.cx_lstep = 2; for (int i = 0; i < 5; i++) jog(1); U.cx_lstep = 0;
+  snap("fv2_coaxt_length");
+  key(4); snap("fv2_coaxt_open");
+  cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = 1; key(1);
+  cab_end = -1; key(1); expect("Coax Test: results", U.cx_step == 3);
+  dt_build_model(); expect("Coax Test: Z0 50 within 3%, VF 0.66 within 0.02", fabsf(M.cx_z0 - 50) < 1.5f && fabsf(M.cx_vf - 0.66f) < 0.02f);
+  snap("fv2_coaxt_result");
+  attached = PART_ANTENNA;
+
+  printf("Settings and About\n");
+  dt_go(V_SETTINGS, 0); dt_build_model();
+  { int other = 0;
+    for (int i = 0; i < M.n_items; i++)
+      if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip") ||
+          !strcmp(M.items[i].label, "Screen") || !strcmp(M.items[i].label, "Firmware update")) other++;
+    expect("six settings, none for hardware the F V2 lacks", M.n_items == 6 && other == 0); }
+  expect("touch calibration is the F V2's own", !strcmp(M.items[S_TOUCH].value, "3 crosses"));
+  snap("fv2_settings");
+  dt_go(V_ABOUT, 0); dt_build_model();
+  expect("About names the F V2 port and its version", strstr(M.version, "NanoVNA-F V2 port") && strstr(M.version, DT_FV2_VERSION));
+  snap("fv2_about");
+  dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
+
+  printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
+  return fails != 0;
+}
+#endif
+
 int main(void) {
-#ifdef DT_V2
+#if defined(DT_FV2)
+  return dt_sim_fv2();
+#elif defined(DT_V2)
   return dt_sim_v2();
 #else
   printf("1. First power-on, nothing calibrated\n");

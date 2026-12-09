@@ -79,6 +79,8 @@ installed through the unit's own update drive. The first experimental build,
 update drive. Its README has the full install steps, how to go back to the stock
 firmware, and what is known about the hardware.
 
+**User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](doc/DipStick-FV2-User-Manual.pdf).
+
 The F V2 ships with closed firmware. It most likely should have been open source
 from the start: the NanoVNA-F before it ran a FreeRTOS version of edy555's GPL
 NanoVNA firmware, and that source [was published](https://github.com/flyoob/NanoVNA-F).
