@@ -321,7 +321,8 @@ mkdir -p out_lite && ./dtl_sim
 Thank you to everyone who has tested, reported and built DipStick:
 
 - **whelgeson**: the coax list and custom velocity factor in Cable Check
-  (PR #8), and the dfu-util fix for "Operation exceeds memory limits" (issue #7).
+  (PR #8), the dfu-util fix for "Operation exceeds memory limits" (issue #7), and
+  Antenna Check MODE targets with ITU region band plans (PR #12).
 - **qetuo**: testing and issue reports (band arrows into uncalibrated bands,
   button outlines on the dark themes, SWR at target as the main reading,
   23cm calibration check) and generator chip research (PR #6).
