@@ -62,6 +62,10 @@ velocity factor. Handy for odd or home-made transmission lines.
 - **Sweep points:** 101 per sweep (Antenna Check, SWR Chart, Cable Check, Coax
   Test, calibration), the same as stock firmware on the H; the H4 version uses
   201. Tune Mode measures one frequency over and over.
+- **Features:** DipStick Lite is essentially feature-complete. The H's chip is
+  nearly full (about 4 KB of its 96 KB left), so from here Lite gets bug fixes
+  and small tweaks. New features go to the H4 version first and come to Lite
+  only if they fit. The H4 still has room to grow.
 
 ## Other hardware: NanoVNA V2_2 (unofficial port)
 
