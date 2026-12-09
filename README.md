@@ -67,6 +67,13 @@ velocity factor. Handy for odd or home-made transmission lines.
   and small tweaks. New features go to the H4 version first and come to Lite
   only if they fit. The H4 still has room to grow.
 
+## Other hardware: NanoVNA-F V2 (experimental)
+
+Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
+in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board,
+installed through the unit's own update drive. Test builds only for now, no
+release yet. Its README has the install steps and what is known about the hardware.
+
 ## Other hardware: NanoVNA V2_2 (unofficial port)
 
 Have a **NanoVNA V2_2** (for example the Zeenko SAA-2N, 4" screen, up to 3 GHz)?

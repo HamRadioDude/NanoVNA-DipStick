@@ -76,10 +76,17 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
 #define DT_VERSION "DT-1.08"      // shown on the About screen (H4 and V2 builds)
 // Settings entries
-#ifdef DT_V2
+#if defined(DT_FV2)
+// NanoVNA-F V2: no SD card, no H4 generator chip, firmware goes in through its own
+// U-disk bootloader, and the screen has one way up. Entries past S_COUNT are never
+// listed (their code stays as is); they reuse S_COUNT's number on, so every index
+// stays inside M.items[].
+enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_SCREEN, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
+#elif defined(DT_V2)
 // V2_2: no dimmable backlight, no SD card, no H4 generator chip: those entries
-// sit past S_COUNT, so they are never listed (their code stays as is)
-enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT, S_GEN, S_BACKUP, S_RESTORE };
+// sit past S_COUNT, so they are never listed (their code stays as is). They
+// start at S_COUNT's own number so the last one stays inside M.items[].
+enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
 #else
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 #endif
@@ -580,7 +587,11 @@ static void dt_build_model(void) {
     M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Flipped" : "Ports on top";
 #endif
     M.items[S_JOG].label = "Jog direction";         M.items[S_JOG].value = (DT_CFG_FLAGS & DT_FLAG_JOG_REV) ? "Reversed" : "Normal";
+#ifdef DT_FV2
+    M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "3 crosses";
+#else
     M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "landscape";
+#endif
     M.items[S_BACKUP].label = "Back up to SD";       M.items[S_BACKUP].value = U.sel == S_BACKUP && U.sd_msg ? U.sd_msg : "calibrations";
     M.items[S_RESTORE].label = "Restore from SD";    M.items[S_RESTORE].value = U.sd_armed ? "press again" :
                                                      U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
@@ -599,7 +610,9 @@ static void dt_build_model(void) {
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
            : U.sel == S_ITU ? "IARU Region 1 Europe/Africa, 2 Americas, 3 Asia-Pacific. Sets Antenna Check MODE targets and band edges."
-#ifdef DT_V2
+#if defined(DT_FV2)
+           : "CHANGE steps through each setting. Jog direction swaps what the left and right keys do.";
+#elif defined(DT_V2)
            : "CHANGE steps through each setting. Screen: change it if the picture is upside down.";
 #else
            : "CHANGE steps through each setting. Screen: pick Flipped if the picture is upside down with the ports on top.";
@@ -610,7 +623,9 @@ static void dt_build_model(void) {
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
     M.stamp = U.about_taps >= 5;                     // easter egg: tap the About screen 5 times
-#ifdef DT_V2
+#if defined(DT_FV2)
+    M.version = DT_VERSION " \x80 NanoVNA-F V2 port, test build 1";
+#elif defined(DT_V2)
     M.version = DT_VERSION " \x80 V2_2 / SAA-2N port";
 #else
     M.version = DT_VERSION " \x80 NanoVNA-D 1.2.52";
@@ -796,7 +811,7 @@ static void dt_flush(int y, int h, const uint16_t *buf) {
   if (dt_dbg_trace && y == 0) DT_LOG(" flush y0 h%d", h);
   dt_dbg_flushes++;
 #endif
-  lcd_bulk(0, y, DT_W, h);
+  lcd_bulk(0, y, DT_DW, h);   // real pixels (the same as DT_W on the H4)
 }
 
 static void dt_render(void) {

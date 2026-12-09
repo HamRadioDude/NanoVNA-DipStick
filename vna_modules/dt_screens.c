@@ -572,6 +572,15 @@ static void build_tune(const dt_model_t *m) {
 
 static const char *const cal_part[3] = {"OPEN", "SHORT", "LOAD"};
 
+#ifdef DT_FV2
+static void port_arrow(void) {
+  // NanoVNA-F V2: say which port, without pointing (the unit can be held more than one way)
+  dt_text(DT_W / 2, 26, &dt_font_big, T->accent_text, DT_CENTER, "PORT 1");
+  dt_text(DT_W / 2, 54, &dt_font_small, T->muted, DT_CENTER, "S11 " MDOT " PORT 2 is not used");
+}
+#define DT_PORT1_HINT "Screw the OPEN onto PORT 1. Finger-tight is enough."
+#else
+#define DT_PORT1_HINT "Screw the OPEN onto PORT 1, the connector the arrow points at. Finger-tight is enough."
 static void port_arrow(void) {
   // H4 held with the ports on top: PORT 1 (S11) top right, PORT 2 top left
   static const int16_t arrow[] = {281, 2, 305, 32, 291, 32, 291, 84, 271, 84, 271, 32, 257, 32};
@@ -583,6 +592,7 @@ static void port_arrow(void) {
   dt_text(61, 20, &dt_font_small, T->muted, DT_CENTER, "PORT 2");
   dt_text(61, 34, &dt_font_small, T->muted, DT_CENTER, "not used");
 }
+#endif
 
 static void cal_header(const dt_model_t *m, int y, const char *right) {
   char b[48], *p;
@@ -603,7 +613,7 @@ static void build_cal_step(const dt_model_t *m) {
   dt_text(18, 126, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b));
   if (m->cal_step == 0)
     wrap(18, 168, DT_W - 36, &dt_font_body, T->para,
-         "Screw the OPEN onto PORT 1, the connector the arrow points at. Finger-tight is enough.", 18);
+         DT_PORT1_HINT, 18);
   else {
     p = cat(b, "Swap in the "); p = cat(p, cal_part[m->cal_step]); cat(p, " on PORT 1, then press MEASURE.");
     wrap(18, 168, DT_W - 36, &dt_font_body, T->para, dt_strdup(b), 18);
@@ -722,7 +732,9 @@ static void build_about(const dt_model_t *m) {
   dt_hline(0, y, DT_W, 1, T->border);
   y += 10;
   y += wrap(18, y, DT_W - 36, &dt_font_body, T->para,
-#ifdef DT_V2
+#if defined(DT_FV2)
+            "Free and open source (GPL). This port is its own firmware for the NanoVNA-F V2; DipStick was built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;
+#elif defined(DT_V2)
             "Free and open source (GPL). This port runs on the NanoVNA V2 firmware (nanovna-v2); DipStick was built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;
 #else
             "Free and open source (GPL). Built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;

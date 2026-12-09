@@ -113,7 +113,12 @@ static uint16_t last_button, operation_requested;
 static systime_t sim_now = 1000;
 static uint16_t spi_buffer[SPI_BUFFER_SIZE];
 static uint32_t scratch[8020 / 4];
-static uint8_t fb[480][320][3];
+#ifndef DT_SCALE2
+#define DT_SCALE2 2             // 3: the NanoVNA-F V2's 480 x 720 (build with dt_fonts_x15.c)
+#endif
+#define SIM_DW (320 * DT_SCALE2 / 2)
+#define SIM_DH (480 * DT_SCALE2 / 2)
+static uint8_t fb[SIM_DH][SIM_DW][3];
 
 static systime_t chVTGetSystemTimeX(void) { return sim_now; }
 static void chThdSleepMilliseconds(int ms) { sim_now += ms; }
@@ -284,7 +289,7 @@ static void loop_once(void) {           // one pass of the firmware's main loop
 static void shot(const char *name) {
   char path[256];
   snprintf(path, sizeof path, "out/%02d_%s.ppm", ++shot_n, name);   // screenshots go to ./out
-  FILE *f = fopen(path, "wb"); fprintf(f, "P6 320 480 255\n"); fwrite(fb, 1, sizeof fb, f); fclose(f);
+  FILE *f = fopen(path, "wb"); fprintf(f, "P6 %d %d 255\n", SIM_DW, SIM_DH); fwrite(fb, 1, sizeof fb, f); fclose(f);
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
 static void expect_view(int v, int sel) {

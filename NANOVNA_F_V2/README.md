@@ -1,0 +1,102 @@
+# DipStick for the NanoVNA-F V2 (test build)
+
+DipStick as its own firmware for SYSJOINT's **NanoVNA-F V2** (4.3" touch screen,
+50 kHz to 3 GHz). The screens and the analyzer are the same source files the
+NanoVNA-H4 build uses (`vna_modules/dt_*.c`), drawn at one and a half times the
+size so they fill the 480 x 800 panel edge to edge.
+
+**Status: experimental.** It runs on a Rev.D unit and in a simulator of the
+board. There is no release yet. Expect rough edges.
+
+Working: Antenna Check, Multi-band Scan, Tune Mode, Cable Check, Coax Test, the
+charts, the open / short / load calibration wizard, saved results, settings.
+
+Not yet: brightness control (the backlight is full on), USB, PORT 2 (S21),
+turning the screen over.
+
+## Installing, and going back
+
+The unit's own bootloader is never touched, so you can always go back.
+
+1. Power on **holding the middle key**. The unit shows up on the PC as a small drive.
+2. Copy `NanoVNA-F_V2_DipStick.bin` onto it, **renamed `update.bin`**. Wait a few seconds.
+3. Power off and on.
+
+To go back to the stock firmware, do the same with SYSJOINT's `update.bin`.
+
+DipStick keeps its settings and calibrations in the second half of the
+processor's flash (from `0x08080000`). The stock firmware keeps its own in the
+first half (`0x08048000` to `0x0807FFFF`), which DipStick does not write to.
+
+## Using it
+
+Left and right keys move, the middle key selects, holding the middle key goes
+back. Touch works everywhere too. The first start asks for three taps to line
+the touch panel up. Then start with **Calibrate**: nothing is calibrated out of
+the box.
+
+## Building
+
+Needs only `arm-none-eabi-gcc` (with newlib-nano):
+
+    make -C NANOVNA_F_V2
+
+The result is `NANOVNA_F_V2/build/NanoVNA-F_V2_DipStick.bin`.
+
+| File | What it is |
+|---|---|
+| `dipstick.c` | The firmware under the screens: sweeps, one-port calibration, storage, keys, touch. It supplies the NanoVNA-D names that `dt_ui.c` and `dt_analyzer.c` are written against |
+| `hw.c` | Board support: clock, screen, keys, touch, battery, flash |
+| `rf.c` | Signal source, receiver switching and sampling |
+| `dt_fonts_x15.c` | The DipStick fonts at one and a half times size (`tools/dtfont.py NANOVNA_F_V2 1.5`) |
+| `otm8009a_init.h` | Register set for the LCD panel |
+
+No interrupts and no RTOS: one loop sweeps, reads the keys and draws.
+
+## Hardware notes (Rev.D)
+
+The board is undocumented. These notes were worked out on a Rev.D unit and from
+how its stock firmware drives the hardware. No SYSJOINT code is included here;
+the LCD panel's register settings are the values their firmware sends.
+
+| Part | What it is |
+|---|---|
+| Processor | Artery AT32F403AVGT7 (Cortex-M4, 1 MB flash in two banks, 96 KB RAM), 12 MHz crystal, run at 168 MHz |
+| Screen | 480 x 800 IPS, OTM8009A controller, 16-bit parallel bus (FSMC NE1, register select on A16) |
+| Touch | Resistive, XPT2046-type controller |
+| Low-band source | Si5351 (24 MHz reference), below 135 MHz: CLK1 is the test signal, CLK0 the same plus 150 kHz |
+| High-band source | Two synthesizers with the HMC830 register set (24 MHz reference), 135 MHz up: one for the test signal, one for the same plus 150 kHz |
+| Receiver | One mixer; its 150 kHz output goes to the processor's ADC, sampled at 1.5 MHz (10 samples a cycle) |
+| Storage | 16 MB SPI flash (the bootloader's drive). Not used by DipStick |
+
+Flash layout: bootloader `0x08000000` (64 KB), application `0x08010000`, stock
+firmware's settings `0x08048000` to `0x0807FFFF`, second bank `0x08080000` (512 KB).
+
+| Signal | Pin |
+|---|---|
+| Keys left / middle / right (pressed = high) | PC9 / PC8 / PC7 |
+| LCD data, control | FSMC: PD0, 1, 4, 5, 7, 8, 9, 10, 11, 14, 15 and PE7 to PE15 |
+| LCD reset / backlight (timer 1 channel 3) | PD13 / PA10 |
+| Touch SCK / MISO / MOSI / select | PB3 / PB4 / PB5 / PD6 |
+| SPI flash select | PE1 |
+| Battery, half its voltage (ADC channel 10) | PC0 |
+| Receiver output (ADC channel 6) | PA6 |
+| Si5351 I2C SCL / SDA | PB8 / PB9 |
+| Synthesizer 1 (test signal) SEN / SCK / SDI | PE2 / PE4 / PE3 |
+| Synthesizer 2 (local oscillator) SEN / SCK / SDI | PE6 / PE5 / PE3 |
+| Source select: Si5351 / synthesizers | PA7 = 1, PB1 = 0 / PA7 = 0, PB1 = 1 |
+| Receiver gain, two bits | PC1, PC2 |
+| Receiver input: reflection bridge / PORT 2 | PA5 = 1, PB0 = 0 / PA5 = 0, PB0 = 1 |
+| Bridge: reference / test port / internal standard | PC3, PC4 = 0, 1 / 0, 0 / 1, 0 |
+| Board version straps | PA1, PA3, PA4 |
+
+A reflection reading is the test-port reading divided by the reference reading,
+taken one after the other on the same receiver. The usual open / short / load
+correction does the rest.
+
+Still unknown: PA8 (the stock firmware raises it while sweeping), PB7, PC5, PC10
+and PC12 (set at start-up; DipStick holds them at the levels the stock firmware
+leaves), and a separate chip on SPI2 (select PB12, ready PD12, reset PA9) that
+DipStick does not use.
+
+GPL v3 or later, same as NanoVNA-D.
