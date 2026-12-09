@@ -23,13 +23,35 @@ turning the screen over.
 
 ## Installing, and going back
 
-The unit's own bootloader is never touched, so you can always go back.
+The download is called `NanoVNA-FV2_DipStick-Vx.xx.bin`, so you can tell versions
+apart. The F V2's built-in updater expects a file called **`update.bin`**, so
+the file has to be renamed before it is copied over. The updater itself is never
+touched, so you can always go back.
 
-1. Power on **holding the middle key**. The unit shows up on the PC as a small drive.
-2. Copy `NanoVNA-F_V2_DipStick.bin` onto it, **renamed `update.bin`**. Wait a few seconds.
-3. Power off and on.
+**Before you start:** download SYSJOINT's stock firmware for your unit from
+their website and keep it somewhere safe. That file is your way back.
 
-To go back to the stock firmware, do the same with SYSJOINT's `update.bin`.
+1. **Rename** the download to `update.bin`.
+   - Windows: right-click the file → Rename. If you can't see the `.bin` ending,
+     turn on View → File name extensions first, or you will end up with
+     `update.bin.bin`, which the unit will not pick up.
+   - Mac: click the file, press Return, type `update.bin`.
+2. Switch the F V2 **off**. **Hold the middle key** (the square one) and switch
+   it on, with the USB cable plugged into the computer. A small drive appears
+   on the computer.
+3. **Copy `update.bin` onto that drive.** If the computer asks whether to
+   replace a file, say yes. Wait until the copy has finished, give it a few
+   more seconds, then eject the drive.
+4. Switch the unit **off and on**. DipStick starts.
+
+**To go back to the stock firmware**, do exactly the same with SYSJOINT's file,
+renamed `update.bin`.
+
+Tested on one Rev.D unit (stock firmware v0.6.5, screen ID `004000`). Other
+revisions may use a different screen and have not been tried: if the screen
+stays blank or scrambled after installing, go back to stock the same way and
+please open an issue. As with any third-party firmware, you install it at your
+own risk.
 
 DipStick keeps its settings and calibrations in the second half of the
 processor's flash (from `0x08080000`). The stock firmware keeps its own in the
@@ -48,7 +70,7 @@ Needs only `arm-none-eabi-gcc` (with newlib-nano):
 
     make -C NANOVNA_F_V2
 
-The result is `NANOVNA_F_V2/build/NanoVNA-F_V2_DipStick.bin`.
+The result is `NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-V0.10.bin`.
 
 | File | What it is |
 |---|---|
