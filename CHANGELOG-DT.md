@@ -1,5 +1,12 @@
 # Dude Tested firmware changelog
 
+## DipStick Lite 0.9 (2.8" NanoVNA-H, test build, not released yet)
+- New: battery percentage at the right end of the title bar, on every screen
+  (issue #15, thanks Diaz-762). It turns white on red at 10% or less. Worked
+  out from the battery voltage, so treat it as a rough guide: it reads high
+  while the unit is charging. Boards that cannot measure the battery (older
+  NanoVNA-H boards without diode D2) show nothing, as before.
+
 ## DipStick Lite 0.8 (2.8" NanoVNA-H, test release)
 - New: MODE under TARGET in Antenna Check (BAND, CW, DIGITAL, SSB, AM, FM).
   Tap it or push the jog: TARGET moves to the middle of that part of the band

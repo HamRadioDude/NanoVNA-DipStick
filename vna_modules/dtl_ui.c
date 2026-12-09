@@ -234,12 +234,32 @@ static void l_textf(int x, int y, int align, int size, pixel_t fg, pixel_t bg, i
 
 static void l_fmt_mhz(char *b, int n, freq_t f) { plot_printf(b, n, "%.3f MHz", (float)f / 1e6f); }
 
+// Battery, at the right end of the title bar: percent from the cell voltage, on the
+// same scale as the H4 build (3.2 V = 0 %, 4.1 V = 100 %), white on red at 10 % or
+// less. Nothing is drawn on boards that cannot measure it (older NanoVNA-H boards
+// without diode D2: adc_vbat_read() gives -1). The reading is cached for 5 s.
+static int16_t l_bat_pct = -1;               // percent in the title bar now (-1: none)
+static int     l_bat_w;                      // width kept for it (0: none)
+static void l_battery(void) {
+  int v = adc_vbat_read(), p = -1;
+  if (v > 0) { p = (v - 3200) * 100 / 900; if (p < 0) p = 0; if (p > 100) p = 100; }
+  if (l_live && p == l_bat_pct) return;      // after a sweep: redraw only when it changed
+  l_bat_pct = p;
+  l_bat_w = p < 0 ? 0 : l_width_f(&dt_font_smallb, "100%");
+  if (p < 0) return;
+  char b[6];
+  plot_printf(b, sizeof b, "%d%c", p, '%');
+  l_textf(L_W - 4, 4, 2, 1, p <= 10 ? C_TEXT : C_BG, p <= 10 ? C_BAD : C_ACCENT, l_bat_w, b);
+}
+
 static void l_title(const char *t, const char *right) {
-  if (l_live) return;
-  l_fill(0, 0, L_W, L_BAR_H, C_ACCENT);
-  l_text(4, 4, 0, 1, C_BG, C_ACCENT, "DT");
-  l_text(24, 4, 0, 1, C_BG, C_ACCENT, t);
-  if (right) l_text(L_W - 4, 4, 2, 1, C_BG, C_ACCENT, right);
+  if (!l_live) {
+    l_fill(0, 0, L_W, L_BAR_H, C_ACCENT);
+    l_text(4, 4, 0, 1, C_BG, C_ACCENT, "DT");
+    l_text(24, 4, 0, 1, C_BG, C_ACCENT, t);
+  }
+  l_battery();
+  if (!l_live && right) l_text(L_W - 4 - (l_bat_w ? l_bat_w + 6 : 0), 4, 2, 1, C_BG, C_ACCENT, right);
 }
 
 static void l_keys(const char *a, const char *b, const char *c, const char *d) {

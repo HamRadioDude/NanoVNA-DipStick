@@ -159,7 +159,8 @@ static int caldata_save(int id) {
   slot_used[id] = true;
   return 0;
 }
-static int adc_vbat_read(void) { return 3950; }
+static int sim_vbat = 3950;
+static int adc_vbat_read(void) { return sim_vbat; }
 static int config_save(void) { config_saves++; return 0; }
 static void lcd_set_rotation(uint8_t r) { rotation = r; }
 static void lcd_set_flip(bool f) { rotation = f ? 2 : 0; }
@@ -292,7 +293,7 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
   for (;;) { px(x0, y0, foreground_color); if (x0 == x1 && y0 == y1) break; int e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
 }
 #define plot_printf snprintf
-#define DT_LITE_VERSION "Lite 0.8"
+#define DT_LITE_VERSION "Lite 0.9"
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
@@ -420,6 +421,35 @@ int main(void) {
   L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(120, 160);
   expect("DUDE APPROVED after 5 taps", L.about_taps == 5); screen("about");
   L.view = LV_BANDS; L.sel = 20; screen("bands");
+  printf("7. Battery in the title bar\n");
+  {
+    // room in the bar at 100 %: title, band (or range) name and battery must not touch
+    const dt_font_t *f = &dt_font_smallb;
+    int tight = 0, bw = l_width_f(f, "100%");
+    for (int b = 0; b < DT_BAND_COUNT; b++)
+      if (24 + l_width_f(f, "ANTENNA CHECK") + 4 > L_W - 4 - bw - 6 - l_width_f(f, dt_bands[b].name)) { tight++; printf("   too long: %s\n", dt_bands[b].name); }
+    for (int r = 0; r < L_CAL_PRESETS; r++)
+      if (24 + l_width_f(f, "CALIBRATE") + 4 > L_W - 4 - bw - 6 - l_width_f(f, l_cal_ranges[r].name)) tight++;
+    expect("title, band name and battery fit side by side", tight == 0);
+    sim_vbat = 3950; L.view = LV_MENU; L.sel = LM_CHECK; screen("menu_battery");
+    expect("3.95 V shows 83%", l_bat_pct == 83 && l_bat_w == bw);
+    sim_vbat = 4200; screen("menu_battery_full"); expect("4.2 V (charging) shows 100%", l_bat_pct == 100);
+    // Antenna Check on GMRS/FRS, the longest band name
+    int gm = -1; for (int b = 0; b < DT_BAND_COUNT; b++) if (!strcmp(dt_bands[b].name, "GMRS/FRS")) gm = b;
+    expect("GMRS/FRS band found", gm >= 0);
+    l_open_band(gm); l_go(LV_CHECK, 0); loop_once(); loop_once(); screen("check_battery_gmrs");
+    // it drops while a screen stays open: the next sweep redraws just the number
+    sim_vbat = 3740; live_check("battery change"); expect("3.74 V shows 60%", l_bat_pct == 60);
+    sim_vbat = 3260; live_check("battery low"); screen("check_battery_low");
+    int red = 0; for (int y = 0; y < L_BAR_H; y++) for (int x = L_W - 4 - bw; x < L_W - 4; x++) if (fb[y][x][0] > 200 && fb[y][x][1] < 110) red++;
+    expect("6% is shown white on red", l_bat_pct == 6 && red > 100);
+    sim_vbat = 3000; screen("check_battery_empty"); expect("below 3.2 V shows 0%", l_bat_pct == 0);
+    // a board that cannot measure the battery: nothing drawn, band name back at the edge
+    sim_vbat = -1; screen("check_no_battery_reading");
+    int ink = 0; for (int y = 0; y < L_BAR_H; y++) for (int x = L_W - 4; x < L_W; x++) if (fb[y][x][2] > 60 || fb[y][x][0] < 200) ink++;
+    expect("no reading: no battery field", l_bat_pct == -1 && l_bat_w == 0 && ink == 0);
+    sim_vbat = 3950;
+  }
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 }
