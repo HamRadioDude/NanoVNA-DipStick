@@ -42,6 +42,15 @@ jobs:
           ./dt_sim | tee sim.log
           grep -q "ALL PASSED" sim.log
 
+      - name: Run the simulator tests for the NanoVNA V2_2 port (DT_V2)
+        working-directory: tools/sim
+        run: |
+          gcc -O1 -w -DDT_V2 -I../.. -I../../vna_modules -o dt_sim_v2 dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+          mkdir -p out
+          ./dt_sim_v2 | tee sim_v2.log
+          grep -q "ALL PASSED" sim_v2.log
+
       - name: Run the DipStick Lite simulator tests
         working-directory: tools/sim
         run: |
