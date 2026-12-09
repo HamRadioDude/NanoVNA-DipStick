@@ -292,7 +292,7 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
   for (;;) { px(x0, y0, foreground_color); if (x0 == x1 && y0 == y1) break; int e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
 }
 #define plot_printf snprintf
-#define DT_LITE_VERSION "Lite 0.7"
+#define DT_LITE_VERSION "Lite 0.8"
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
@@ -355,6 +355,14 @@ int main(void) {
   attached = PART_NOTHING; loop_once(); screen("check_no_load");
   attached = PART_LOAD; loop_once(); screen("check_dummy_load");
   attached = PART_ANTENNA;
+  printf("2a. MODE under TARGET\n");
+  expect("MODE starts as BAND, target mid-band", dt_mode == DT_MODE_BAND && dt_target_freq == 14175000);
+  push(); expect("jog push -> CW, stays in Antenna Check", L.view == LV_CHECK && dt_mode == DT_MODE_CW && dt_target_freq == 14035000);
+  screen("check_mode_cw");
+  tap(120, 137); expect("tap MODE -> DIGITAL", dt_mode == DT_MODE_DIGI);
+  push(); expect("push -> SSB", dt_mode == DT_MODE_SSB && dt_target_freq == 14250000);
+  push(); expect("push -> AM", dt_mode == DT_MODE_AM);
+  push(); expect("20m has no FM: wraps to BAND", dt_mode == DT_MODE_BAND && dt_target_freq == 14175000);
   printf("3. SWR chart\n");
   long_push(); L.sel = LM_CHART; push(); loop_once();
   expect("chart open", L.view == LV_CHART); for (int i = 0; i < 5; i++) jog(1); res[0].fr = 14.10e6; live_check("chart"); screen("chart");

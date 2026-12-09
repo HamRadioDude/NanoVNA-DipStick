@@ -435,6 +435,9 @@ int main(void) {
   tap(160, DT_CHECK_MODE_Y + 10); dt_build_model();
   expect("tap MODE -> SSB", dt_mode == DT_MODE_SSB && dt_target_freq == 14250000 && M.mode && !strcmp(M.mode, "SSB"));
   tap(160, DT_CHECK_TARGET_Y + 10); expect("TARGET snaps back to SSB center", dt_target_freq == 14250000);
+  push(); dt_build_model();
+  expect("jog push -> AM, stays in Antenna Check", U.view == V_CHECK && dt_mode == DT_MODE_AM && M.mode && !strcmp(M.mode, "AM"));
+  shot("check_mode_am");
   dt_mode = DT_MODE_BAND; dt_mode_apply();
   dt_build_model(); expect("keys: down, BAND, up, SAVE, MENU", !strcmp(M.keys[0], DT_KEY_DOWN) && !strcmp(M.keys[1], "BAND") &&
          !strcmp(M.keys[2], DT_KEY_UP) && !strcmp(M.keys[3], "SAVE") && !strcmp(M.keys[4], "MENU"));

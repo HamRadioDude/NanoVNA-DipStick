@@ -35,6 +35,7 @@ FONTS = [
     ('dt_font_body',  400, 13, ASCII + '\x7f\x80\x81\x82\x83', False),
     ('dt_font_bodyb', 700, 13, ' %+-./0123456789:<>ABCDEFGHIJKLMNOPQRSTUVWXYZkmz\x7f\x80\x81', False),
     ('dt_font_small', 400, 11, ASCII + '\x7f\x80\x81\x82\x83', False),
+    ('dt_font_smallb', 700, 11, ASCII + '\x7f\x80\x81\x82\x83', False),  # DipStick Lite small text
     ('dt_font_star16', 700, 16, '\x84', False),          # rating stars in lists
     ('dt_font_star24', 700, 24, '\x84', False),          # rating stars in Antenna Check
 ]

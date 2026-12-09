@@ -1,5 +1,16 @@
 # Dude Tested firmware changelog
 
+## DipStick Lite 0.8 (2.8" NanoVNA-H, test release)
+- New: MODE under TARGET in Antenna Check (BAND, CW, DIGITAL, SSB, AM, FM).
+  Tap it or push the jog: TARGET moves to the middle of that part of the band
+  plan. Only the modes a band uses come up. From whelgeson (PR #12).
+- New: Menu → ITU region (Region 1, 2 or 3). Sets the MODE targets and the band
+  edges that differ by region. Region 2 (the Americas) is the default.
+- Jog push in Antenna Check now steps MODE. Hold the jog in, or press MENU, to
+  go back to the menu.
+- Easier to read: the small text is now bold, and labels are a lighter grey.
+  "Firmware update" in the menu is now "Firmware".
+
 ## DipStick Lite 0.7 (2.8" NanoVNA-H, test release)
 - Fixed: the first Coax Test screen (the length) had no way back to the menu
   except holding the jog in (issue #11, thanks qetuo). Keys are now MENU, -, +,
@@ -31,6 +42,16 @@
   blinks once a second.
 - Menu: Firmware update (press twice), Screen (turn it the other way up), Jog
   (reverse), Touch cal, Generator chip, About (tap five times).
+
+## DT-1.08
+- New: MODE under TARGET in Antenna Check (BAND, CW, DIGITAL, SSB, AM, FM).
+  Tap it or push the jog: TARGET moves to the middle of that part of the IARU
+  band plan. Only the modes a band uses come up. From whelgeson (PR #12).
+- New: Settings → ITU region (Region 1, 2 or 3). Sets the MODE targets and the
+  band edges that differ by region (160m, 80m, 40m, 6m, 2m, 70cm). Region 2
+  (the Americas) is the default; units updated from DT-0.4/0.5 stay on Region 2.
+- Jog push in Antenna Check now steps MODE. Hold the jog in, or press MENU, to
+  go back to the menu.
 
 ## DT-1.07
 - Fixed: the first Coax Test screen (the length) had no way back to the menu

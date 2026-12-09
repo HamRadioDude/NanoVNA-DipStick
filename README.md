@@ -52,7 +52,7 @@ velocity factor. Handy for odd or home-made transmission lines.
   The H's chip (STM32F072) is always 128 KB, so the H4's 128 KB caveat doesn't
   apply. Back up with size `0x20000` (128 KB) instead of `0x40000`. Never flash
   the H4 file onto an H, or the Lite file onto an H4.
-- **Update mode**: Menu → Firmware update (press twice), or hold the jog
+- **Update mode**: Menu → Firmware (press twice), or hold the jog
   button in while switching on.
 - **Calibrations** already saved on your H aren't erased. DipStick Lite uses
   calibration slots 0 (HF ALL, 1.5 to 31 MHz), 1 (VHF/UHF) and 2 (LoRa/33cm);

@@ -37,7 +37,7 @@ void lcd_set_rotation(uint8_t r);
 // Colours (RGB565)
 #define C_BG     RGB565(0, 0, 0)
 #define C_TEXT   RGB565(255, 255, 255)
-#define C_MUTED  RGB565(150, 150, 150)
+#define C_MUTED  RGB565(205, 205, 205)
 #define C_LINE   RGB565(70, 70, 70)
 #define C_ACCENT RGB565(255, 200, 0)
 #define C_GOOD   RGB565(40, 220, 90)
@@ -48,7 +48,7 @@ void lcd_set_rotation(uint8_t r);
 enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT };
 enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_ITU, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "ITU region", "Touch cal", "Firmware update", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "ITU region", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -137,7 +137,7 @@ static l_box_t l_font_box(const dt_font_t *f) {
   return r;
 }
 static const dt_font_t *l_font(int size, const char *s) {
-  if (size < 2) return &dt_font_small;
+  if (size < 2) return &dt_font_smallb;        // bold: thin 11px text is hard to read on the 2.8" screen
   if (size < 5) return &dt_font_big;
   for (const char *p = s; *p; p++) {             // huge has digits, '.', '-', H, I only
     const dt_glyph_t *g = l_glyph(&dt_font_huge, (uint8_t)*p);
@@ -148,7 +148,7 @@ static const dt_font_t *l_font(int size, const char *s) {
 static int l_font_h(int size) {
   static int8_t h[3];
   int i = size < 2 ? 0 : size < 5 ? 1 : 2;
-  if (!h[i]) h[i] = l_font_box(i == 0 ? &dt_font_small : i == 1 ? &dt_font_big : &dt_font_huge).h;
+  if (!h[i]) h[i] = l_font_box(i == 0 ? &dt_font_smallb : i == 1 ? &dt_font_big : &dt_font_huge).h;
   return h[i];
 }
 static int l_width_f(const dt_font_t *f, const char *s) {
@@ -547,9 +547,9 @@ static void l_check_screen(void) {
   } else y += 28;
   l_fmt_mhz(b, sizeof b, target);
   l_row(y, "TARGET", b, C_ACCENT); y += 14;
-  // MODE sits under TARGET; tap it to step the band-plan segment
-  l_text(16, y, 0, 1, C_MUTED, C_BG, "MODE");
-  l_textf(L_W - 8, y, 2, 1, C_ACCENT, C_BG, 120, dt_band >= 0 ? dt_mode_name(dt_mode) : "-");
+  // MODE sits under TARGET; tap it or push the jog to step the band-plan segment
+  { int lw = l_text(16, y, 0, 1, C_MUTED, C_BG, "MODE (TAP OR PUSH)");
+    l_textf(L_W - 8, y, 2, 1, C_ACCENT, C_BG, L_W - 32 - lw, dt_band >= 0 ? dt_mode_name(dt_mode) : "-"); }
   y += 16;
   // Trim advice
   const char *sub = "";
@@ -908,7 +908,8 @@ static void l_select(void) {
       else l_cal_measure();
       break;
     case LV_CAL_DONE: l_open_check(); break;
-    case LV_CHECK: case LV_CHART: case LV_ABOUT: l_back(); break;
+    case LV_CHECK: dt_mode_cycle(1); L.dirty = true; break;   // jog push: next MODE (long push or MENU: back)
+    case LV_CHART: case LV_ABOUT: l_back(); break;
     case LV_TUNE: L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; break;
     case LV_CABLE: l_cable_measure(); break;
     case LV_COAX:                                // jog push: the main key

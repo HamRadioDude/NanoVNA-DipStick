@@ -74,7 +74,7 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 #define DT_C_MPS      299792458.0f
 
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
-#define DT_VERSION "DT-1.07"      // shown on the About screen (H4 and V2 builds)
+#define DT_VERSION "DT-1.08"      // shown on the About screen (H4 and V2 builds)
 // Settings entries
 #ifdef DT_V2
 // V2_2: no dimmable backlight, no SD card, no H4 generator chip: those entries
@@ -374,7 +374,7 @@ static const char *dt_help_text(uint8_t view) {
   case V_MENU:     return "#GETTING AROUND\nRoll the jog to move (hold it to keep going), push it to open. Hold the push to go back. You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
                           "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then the built-in STARTER calibrations give rough readings.";
   case V_CHECK:    return "#ANTENNA CHECK\nThe big number is the SWR at your TARGET frequency, rated GOOD / OK / HIGH and in stars. BEST SWR shows the lowest point of the sweep and where it is.\n"
-                          "#TARGET AND MODE\nMODE picks what you want to do on this band (CW, DIGITAL, SSB, AM, FM). The target snaps to the middle of that slice of the IARU band plan for your ITU region (set in Settings). Tap MODE to step through the modes this band uses, tap TARGET to put it back on the mode's center, or roll the jog to nudge it.\n"
+                          "#TARGET AND MODE\nMODE picks what you want to do on this band (CW, DIGITAL, SSB, AM, FM). The target snaps to the middle of that slice of the IARU band plan for your ITU region (set in Settings). Push the jog or tap MODE to step through the modes this band uses, tap TARGET to put it back on the mode's center, or roll the jog to nudge it.\n"
                           "#TRIMMING\nSHORTEN means the dip is below your target: the antenna is too long. LENGTHEN means it is too short.\n"
                           "#KEYS\nThe arrows step to the next band, BAND opens the list, SAVE keeps the result to compare later.";
   case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
@@ -1918,7 +1918,7 @@ static void dt_ui_input(void) {
     uint16_t status = btn_check();
     if (status & EVT_BUTTON_SINGLE_CLICK) {
       if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) dt_back();
-      else if (U.view == V_CHECK) dt_go(V_MENU, M_CHECK);
+      else if (U.view == V_CHECK) { dt_mode_cycle(1); U.dirty = true; }   // jog push: next MODE (hold or MENU: back)
       else if (U.view == V_CAL_STEP && U.cal_warn == 4) dt_cal_redo_open();
       else if (U.view == V_CAL_STEP && U.cal_warn) dt_cal_measure();
       else dt_select();
