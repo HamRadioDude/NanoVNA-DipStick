@@ -18,7 +18,11 @@
 typedef uint32_t freq_t;
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 201
+#ifdef DT_V2
+#define SAVEAREA_MAX 5        // the NanoVNA V2_2 port's slots
+#else
 #define SAVEAREA_MAX 7
+#endif
 #define TRACES_MAX 4
 #define LCD_WIDTH 480
 #define LCD_HEIGHT 320
@@ -290,7 +294,52 @@ static void tap(int x, int y) {   // portrait coordinates -> landscape touch (de
 static void key(int k) { dt_build_model(); int x = -1; for (int px = 0; px < 320; px++) if (dt_key_at(&M, px) == k) { x = px + 10; break; } tap(x, 460); }
 static void row(int i, int row_h) { tap(160, DT_STATUS_H + i * row_h + row_h / 2); }
 
+#ifdef DT_V2
+//------------------------------------------------------------------------------
+// NanoVNA V2_2 port (build with -DDT_V2): what differs from the H4
+//------------------------------------------------------------------------------
+static int dt_sim_v2(void) {
+  printf("V2. NanoVNA V2_2 build\n");
+  dt_ui_start(); loop_once();
+  expect("no starter calibrations: every slot empty", !slot_used[0] && !slot_used[1] && !slot_used[2] && !slot_used[3] && !slot_used[4]);
+  expect_view(V_MENU, M_CAL);
+  dt_build_model(); expect("Calibrate says START HERE", !strcmp(M.items[M_CAL].value, "START HERE"));
+  expect("no spike repair (the V2 stores raw readings)", dt_cal_repair() == 0);
+
+  dt_go(V_CAL_SETUP, 0); dt_build_model(); shot("v2_cal_setup");
+  expect("four ranges, the fourth 1 to 3 GHz", M.n_items == 4 && !strcmp(M.items[3].label, "1 to 3 GHz"));
+  dt_go(V_CAL_SETUP, 3); dt_select();
+  expect("sweep set to 1-3 GHz, 201 points", frequency0 == 1000000000U && frequency1 == 3000000000U && sweep_points == 201);
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  expect_view(V_CAL_DONE, -1);
+  expect("saved to slot 3", slot_used[3] && slots[3]._cal_frequency0 == 1000000000U);
+
+  dt_select_band(5); dt_band = 5;
+  dt_go(V_CAL_SETUP, 0); dt_build_model();
+  expect("This band only is the fifth row", M.n_items == 5 && !strcmp(M.items[4].label, "This band only"));
+  dt_go(V_CAL_SETUP, 4); dt_select();
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  expect("band calibration saved to the last slot", slot_used[SAVEAREA_MAX - 1]);
+
+  dt_go(V_SETTINGS, 0); dt_build_model(); shot("v2_settings");
+  int h4_only = 0;
+  for (int i = 0; i < M.n_items; i++)
+    if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip")) h4_only++;
+  expect("seven settings, none for H4-only hardware", M.n_items == 7 && h4_only == 0);
+  DT_CFG_FLAGS |= DT_FLAG_ROT_ALT; dt_build_model();
+  expect("the alternative rotation is the V2's upright: Normal", !strcmp(M.items[S_SCREEN].value, "Normal"));
+  dt_go(V_ABOUT, 0); dt_build_model(); shot("v2_about");
+  expect("About names the V2 port", strstr(M.version, "V2_2") != NULL);
+
+  printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
+  return fails != 0;
+}
+#endif
+
 int main(void) {
+#ifdef DT_V2
+  return dt_sim_v2();
+#else
   printf("1. First power-on, nothing calibrated\n");
   dt_ui_start(); loop_once();
   expect("first start looks for stock-layout calibrations once", import_calls == 1 && (DT_CFG_FLAGS & DT_FLAG_IMPORTED));
@@ -911,4 +960,5 @@ int main(void) {
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
+#endif
 }
