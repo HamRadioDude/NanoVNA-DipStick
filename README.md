@@ -49,6 +49,7 @@ length or VF needed. Enter the real length first and it also works out the
 velocity factor. Handy for odd or home-made transmission lines.
 
 - **Install** the same way as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin`.
+  From the stock firmware, update (DFU) mode is under CONFIG → EXPERT SETTINGS → DFU.
   The H's chip (STM32F072) is always 128 KB, so the H4's 128 KB caveat doesn't
   apply. Back up with size `0x20000` (128 KB) instead of `0x40000`. Never flash
   the H4 file onto an H, or the Lite file onto an H4.
@@ -161,8 +162,16 @@ third-party firmware, you install it **at your own risk**.
    SHA-256 against the one on the release page, and make sure it is the **H4**
    file (the NanoVNA-H file gives an H4 a blank screen).
 2. Charge the H4 and use a good USB data cable. Don't unplug it while flashing.
-3. Put the H4 in update (DFU) mode: Settings → Firmware update (press twice),
-   or hold the jog button in while switching on. The screen stays dark.
+   Not sure the cable carries data? Plug the unit in while it is running
+   normally and look for a new serial port. Nothing new means a charge-only cable.
+   - Windows: a new COM port in Device Manager → Ports.
+   - Mac: `ls /dev/cu.usbmodem*`
+   - Linux: `ls /dev/ttyACM*`
+3. Put the H4 in update (DFU) mode. The screen stays dark.
+   - From DipStick: Settings → Firmware update (press twice).
+   - From the stock firmware, for a first install: CONFIG → EXPERT SETTINGS →
+     DFU → RESET AND ENTER DFU.
+   - Or hold the jog button in while switching on.
 
 **Windows, the easy way: STM32CubeProgrammer** (free from ST)
 
