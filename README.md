@@ -74,6 +74,12 @@ in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board
 installed through the unit's own update drive. Test builds only for now, no
 release yet. Its README has the install steps and what is known about the hardware.
 
+The F V2 ships with closed firmware. It most likely should have been open source
+from the start: the NanoVNA-F before it ran a FreeRTOS version of edy555's GPL
+NanoVNA firmware, and that source [was published](https://github.com/flyoob/NanoVNA-F).
+Anyway, now it has open firmware: this port, along with everything we learned
+about the board.
+
 ## Other hardware: NanoVNA V2_2 (unofficial port)
 
 Have a **NanoVNA V2_2** (for example the Zeenko SAA-2N, 4" screen, up to 3 GHz)?

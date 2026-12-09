@@ -5,6 +5,13 @@ DipStick as its own firmware for SYSJOINT's **NanoVNA-F V2** (4.3" touch screen,
 NanoVNA-H4 build uses (`vna_modules/dt_*.c`), drawn at one and a half times the
 size so they fill the 480 x 800 panel edge to edge.
 
+The F V2 ships with closed firmware. It most likely should have been open source
+from the start: the NanoVNA-F before it ran a FreeRTOS version of
+[edy555's GPL NanoVNA firmware](https://github.com/ttrftech/NanoVNA), and that
+source [was published](https://github.com/flyoob/NanoVNA-F). Anyway, now it has
+open firmware: this port is written from scratch for the board, and everything
+we learned about the hardware is in the notes below.
+
 **Status: experimental.** It runs on a Rev.D unit and in a simulator of the
 board. There is no release yet. Expect rough edges.
 
