@@ -507,6 +507,13 @@ static void ui_touch_cal_exec(void) {
   text(LCD_W / 2, 380, &dt_font_body, C_TEXT, C_BG, 1, "with a fingernail or stylus.");
   text(LCD_W / 2, 430, &dt_font_body, C_MUTED, C_BG, 1, "Any key: skip (keys still work everything)");
   while (buttons()) chThdSleepMilliseconds(10);
+  {
+    // Opened by a tap on its Settings row: wait for that finger to lift, or the
+    // first cross is taken from where the row was (a key still skips)
+    int rx, ry;
+    while (touch_raw(&rx, &ry) && !buttons()) chThdSleepMilliseconds(10);
+    chThdSleepMilliseconds(150);
+  }
   for (int s = 0; s < 3; s++) {
     cross(tx[s], ty[s], C_ACCENT);
     int held = 0, x = 0, y = 0;

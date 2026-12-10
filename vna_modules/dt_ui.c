@@ -74,8 +74,8 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 #define DT_C_MPS      299792458.0f
 
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
-#define DT_VERSION "DT-1.08"      // shown on the About screen (H4 and V2 builds)
-#define DT_FV2_VERSION "V0.10"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
+#define DT_VERSION "DT-1.09"      // shown on the About screen (H4 and V2 builds)
+#define DT_FV2_VERSION "V0.11"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 // Settings entries
 #if defined(DT_FV2)
 // NanoVNA-F V2: no SD card, no H4 generator chip, firmware goes in through its own
@@ -379,12 +379,24 @@ static const char *const dt_menu_notes[M_COUNT] = {
 // Help pages: '#' starts a heading line, '\n' a new paragraph
 static const char *dt_help_text(uint8_t view) {
   switch (view) {
-  case V_MENU:     return "#GETTING AROUND\nRoll the jog to move (hold it to keep going), push it to open. Hold the push to go back. You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
+  case V_MENU:     return
+#ifdef DT_FV2
+                          "#GETTING AROUND\nThe left and right keys move (hold one to keep going), the middle key opens. Hold the middle key to go back. Where a screen says jog, it means those keys.\n"
+                          "You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
+#else
+                          "#GETTING AROUND\nRoll the jog to move (hold it to keep going), push it to open. Hold the push to go back. You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
+#endif
+#ifdef DT_V2
+                          "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then no reading can be trusted.";
+#else
                           "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then the built-in STARTER calibrations give rough readings.";
-  case V_CHECK:    return "#ANTENNA CHECK\nThe big number is the SWR at your TARGET frequency, rated GOOD / OK / HIGH and in stars. BEST SWR shows the lowest point of the sweep and where it is.\n"
-                          "#TARGET AND MODE\nMODE picks what you want to do on this band (CW, DIGITAL, SSB, AM, FM). The target snaps to the middle of that slice of the IARU band plan for your ITU region (set in Settings). Push the jog or tap MODE to step through the modes this band uses, tap TARGET to put it back on the mode's center, or roll the jog to nudge it.\n"
-                          "#TRIMMING\nSHORTEN means the dip is below your target: the antenna is too long. LENGTHEN means it is too short.\n"
-                          "#KEYS\nThe arrows step to the next band, BAND opens the list, SAVE keeps the result to compare later.";
+#endif
+  // (a paragraph must stay under 200 characters, and a page must fit above the keys: the simulator checks both)
+  case V_CHECK:    return "#ANTENNA CHECK\nThe big number is the SWR at your TARGET, rated GOOD / OK / HIGH and in stars. BEST SWR is the lowest point of the sweep and where it is.\n"
+                          "#TARGET AND MODE\nMODE is what you'll use the band for (CW, DIGITAL, SSB, AM, FM). TARGET moves to the middle of that part of the band plan for your ITU region (Settings).\n"
+                          "Push the jog or tap MODE for the next mode. Tap TARGET to centre it again, or roll the jog to nudge it.\n"
+                          "#TRIMMING\nSHORTEN: the dip is below your target, so the antenna is too long. LENGTHEN: it is too short.\n"
+                          "#KEYS\nThe arrows step bands, BAND opens the list, SAVE keeps the result to compare later.";
   case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
   case V_COAXT:    return "#COAX TEST\nMeasures a cable's impedance (Z0) and, if you know its real length, its velocity factor (VF). Handy for unmarked coax and home-made lines.\n"
                           "Measure with the far end open, then shorted: Z0 = square root of (Z open x Z short), so it needs no length or VF. Needs the HF calibration (and VHF/UHF for short cables).\n"
@@ -392,14 +404,18 @@ static const char *dt_help_text(uint8_t view) {
   case V_TUNE:     return "#TUNE MODE\nOne frequency, measured live: for adjusting a tuner, a matching network or a whip while you watch.\n"
                           "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
   case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it). Press COAX, tap a cable or press CUSTOM, then press MEASURE.\n"
-                          "Length comes from the coax's velocity factor, so the right type matters. Loss is one way through the whole run: on the band you last used, and for every band under TABLE. The LoRa rows need a LoRa / 33cm calibration.\n"
+                          "Length comes from the coax's velocity factor, so the right type matters.\n"
+                          "Loss is one way through the whole run: on the band you last used, and for every band under TABLE. The LoRa rows need a LoRa / 33cm calibration.\n"
                           "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
   case V_CHART:    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
                           "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
   case V_SAVED:    return "#SAVED RESULTS\nResults you saved in Antenna Check. Select one to lay its curve under a live sweep and see what your last change did.";
   case V_SETTINGS: return "#SETTINGS\nReference 75 " OHM " is for TV coax and 75 " OHM " antennas: SWR and the Smith chart are worked out against 75 " OHM ". Calibrate with your normal 50 " OHM " LOAD as usual.\n"
                           "#ITU REGION\nPicks the IARU band plan for Antenna Check MODE targets and for band edges that differ by region (40m, 80m, 160m, 2m, 70cm). Region 2 is the Americas default.\n"
-                          "Back up to SD copies every calibration to the card's DIPSTICK folder.";
+#ifndef DT_V2
+                          "#SD CARD\nBack up to SD copies every calibration to the card's DIPSTICK folder."
+#endif
+                          ;
   }
   return NULL;
 }
@@ -1551,7 +1567,11 @@ static void dt_kp_enter(uint32_t unit) {
   freq_t f = dt_kp_value(unit);
   if (!U.kp[0]) { dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
   if (f < DT_KP_MIN || f > FREQUENCY_MAX) {
+#ifdef DT_V2
+    U.kp_err = f && f < DT_KP_MIN ? "Too low: 10 kHz or more" : "Too high for this unit";
+#else
     U.kp_err = f && f < DT_KP_MIN ? "Too low: 10 kHz or more" : "Too high for the H4";
+#endif
     U.dirty = true;
     return;
   }
@@ -1561,7 +1581,16 @@ static void dt_kp_enter(uint32_t unit) {
   dt_tune_apply();
 }
 
+// Wait until nothing touches the screen
+static void dt_touch_wait_up(void) {
+  while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10);
+}
+
 static void dt_touch_calibrate(void) {
+  // Started by a tap, the finger is still on the row: let it lift first, or the
+  // routine takes that same tap as its first point and shows only the second
+  // (issue #19)
+  dt_touch_wait_up();
   dt_restore_landscape();
   ui_touch_cal_exec();
   dt_apply_rotation();
@@ -1870,6 +1899,9 @@ static void dt_touch(int lx, int ly) {
   }
   int row_h = U.view == V_MENU ? DT_MENU_ROW_H : DT_LIST_ROW_H;
   if (dt_list_len() && y >= DT_STATUS_H) {
+    // A long list is drawn with tighter rows (build_list): use the same height
+    // here, or taps further down the list land on the row above
+    if (dt_list_len() * row_h > DT_KEYS_Y - DT_STATUS_H) row_h = (DT_KEYS_Y - DT_STATUS_H) / dt_list_len();
     int i = (y - DT_STATUS_H) / row_h;
     if (i < dt_list_len()) { U.sel = i; dt_select(); }
     return;
@@ -1960,7 +1992,7 @@ static void dt_ui_input(void) {
       int lx, ly;
       touch_position(&lx, &ly);
       dt_touch(lx, ly);
-      while (touch_check() != EVT_TOUCH_RELEASED) chThdSleepMilliseconds(10);
+      dt_touch_wait_up();   // (not "until RELEASED": a routine run by the tap may have seen the release already)
     }
   }
   if (U.dirty && U.active) dt_render();

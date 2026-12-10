@@ -133,8 +133,10 @@ const char *info_about[]={
   "2019-2024 Copyright @DiSlord (based on @edy555 source)",
   "Licensed under GPL.",
   "  https://github.com/DiSlord/NanoVNA-D",
-#ifdef __DT_ANALYZER__
-  "Dude Tested edition DT-1.08 (portrait screens)",
+#ifdef __DT_LITE__
+  "Dude Tested edition: DipStick " DT_LITE_VERSION,
+#elif defined(__DT_ANALYZER__)
+  "Dude Tested edition DT-1.09 (portrait screens)",
 #endif
   "Donate support:",
 //  "  https://paypal.me/DiSlord",

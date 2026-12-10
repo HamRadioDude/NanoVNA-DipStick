@@ -60,6 +60,8 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define EVT_BUTTON_DOWN_LONG    0x04
 #define EVT_UP   0x10
 #define EVT_DOWN 0x20
+#define EVT_TOUCH_NONE     0
+#define EVT_TOUCH_DOWN     1
 #define EVT_TOUCH_PRESSED  2
 #define EVT_TOUCH_RELEASED 3
 #define BUTTON_UP   1
@@ -174,7 +176,9 @@ static void lcd_set_rotation(uint8_t r) { rotation = r; }
 static void lcd_set_flip(bool f) { rotation = f ? 2 : 0; }
 static void lcd_setBrightness(int b) { brightness_set = b; }
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
-static void ui_touch_cal_exec(void) { touch_cal_runs++; }
+static int sim_finger_down(void);
+static int touch_cal_finger_down;   // times the routine was entered with a finger still on the screen
+static void ui_touch_cal_exec(void) { touch_cal_runs++; if (sim_finger_down()) touch_cal_finger_down++; }
 static void *plot_scratch_memory(uint32_t *size) { *size = sizeof scratch; return scratch; }
 static void lcd_bulk(int x, int y, int w, int h) {
   for (int r = 0; r < h; r++)
@@ -259,7 +263,14 @@ static int get_buttons(void) { return sim_now < hold_until ? hold_mask : 0; }
 static systime_t last_button_down_ticks;
 static uint16_t btn_check(void) { uint16_t v = q_btn; q_btn = 0; return v; }
 static uint16_t btn_wait_release(void) { return q_release; }
-static int touch_check(void) { if (q_touch_phase == 1) { q_touch_phase = 2; return EVT_TOUCH_PRESSED; } return EVT_TOUCH_RELEASED; }
+// A tap as the firmware sees it: PRESSED once, DOWN while the finger rests, RELEASED once, then NONE
+static int q_touch_hold;
+static int sim_finger_down(void) { return q_touch_phase == 2; }
+static int touch_check(void) {
+  if (q_touch_phase == 1) { q_touch_phase = 2; q_touch_hold = 3; return EVT_TOUCH_PRESSED; }
+  if (q_touch_phase == 2) { if (q_touch_hold-- > 0) return EVT_TOUCH_DOWN; q_touch_phase = 0; return EVT_TOUCH_RELEASED; }
+  return EVT_TOUCH_NONE;
+}
 static void touch_position(int *x, int *y) { *x = q_touch_x; *y = q_touch_y; }
 
 // Saved-results flash page: starts full of leftovers from an old calibration slot
@@ -307,6 +318,21 @@ static void tap(int x, int y) {   // portrait coordinates -> landscape touch (de
 }
 static void key(int k) { dt_build_model(); int x = -1; for (int px = 0; px < 320; px++) if (dt_key_at(&M, px) == k) { x = px + 10; break; } tap(x, 460); }
 static void row(int i, int row_h) { tap(160, DT_STATUS_H + i * row_h + row_h / 2); }
+static int list_row_h(void) {    // as build_list() lays a settings-style list out
+  dt_build_model();
+  return M.n_items * DT_LIST_ROW_H > DT_KEYS_Y - DT_STATUS_H ? (DT_KEYS_Y - DT_STATUS_H) / M.n_items : DT_LIST_ROW_H;
+}
+
+// Every help page: all of its text on the page, no paragraph cut for length
+static void help_pages(void) {
+  static const int hv[] = {V_MENU, V_CHECK, V_MULTI, V_COAXT, V_TUNE, V_CABLE, V_CHART, V_SAVED, V_SETTINGS};
+  for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++) {
+    U.help_from = hv[i]; U.view = V_HELP; dt_render();
+    char n[48]; snprintf(n, sizeof n, "help_%d", hv[i]); shot(n);
+    snprintf(n, sizeof n, "help page for %s: all of it shows", view_name[hv[i]]);
+    expect(n, !dt_gfx_overflow() && !dt_help_clipped);
+  }
+}
 
 #ifdef DT_V2
 //------------------------------------------------------------------------------
@@ -344,6 +370,7 @@ static int dt_sim_v2(void) {
   expect("the alternative rotation is the V2's upright: Normal", !strcmp(M.items[S_SCREEN].value, "Normal"));
   dt_go(V_ABOUT, 0); dt_build_model(); shot("v2_about");
   expect("About names the V2 port", strstr(M.version, "V2_2") != NULL);
+  help_pages();
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
@@ -474,6 +501,18 @@ static int dt_sim_fv2(void) {
   snap("fv2_settings");
   dt_go(V_ABOUT, 0); dt_build_model();
   expect("About names the F V2 port and its version", strstr(M.version, "NanoVNA-F V2 port") && strstr(M.version, DT_FV2_VERSION));
+  help_pages();
+  dt_go(V_MENU, 0); U.help_from = V_MENU; U.view = V_HELP; dt_build_model();
+  expect("main menu help talks about the keys, and no starter calibrations", M.note && strstr(M.note, "middle key") && !strstr(M.note, "STARTER"));
+  U.help_from = V_SETTINGS; dt_build_model();
+  expect("settings help does not mention an SD card", M.note && !strstr(M.note, "SD"));
+  dt_go(V_SETTINGS, S_TOUCH); dt_build_model();
+  { int runs = touch_cal_runs; row(S_TOUCH, list_row_h());
+    expect("touch calibration by a tap starts only once the finger is up", touch_cal_runs == runs + 1 && touch_cal_finger_down == 0); }
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_tune_open(); loop_once(); key(3);
+  strcpy(U.kp, "9000"); key(2); dt_build_model();
+  expect("too high a frequency: the message does not name the H4", U.view == V_KEYPAD && U.kp_err && !strstr(U.kp_err, "H4"));
+  key(0);
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
 
@@ -798,6 +837,18 @@ int main(void) {
   jog(1); expect("reversed jog moves up instead", U.sel == S_JOG - 1);
   jog(-1); push(); expect("jog normal again", !(DT_CFG_FLAGS & DT_FLAG_JOG_REV));
   jog(1); push(); expect("touch calibration ran and portrait restored", touch_cal_runs == 1 && rotation == DT_ROT_PORTRAIT);
+  // issue #19: started by tapping its row, it must wait for that finger to lift before it asks for its first point
+  row(S_TOUCH, list_row_h());
+  expect("touch calibration by a tap starts only once the finger is up", touch_cal_runs == 2 && touch_cal_finger_down == 0 && U.view == V_SETTINGS && U.sel == S_TOUCH);
+  jog(1); expect("the jog still works after it (nothing left waiting for a release)", U.sel == S_TOUCH + 1); jog(-1);
+  // a long list is drawn with tighter rows: a tap must land on the row it is over, all the way down
+  { int rh = list_row_h(), wrong = 0;
+    expect("the Settings list is long enough to be tightened", rh < DT_LIST_ROW_H);
+    row(S_ABOUT, rh); expect_view(V_ABOUT, -1); long_push(); expect_view(V_SETTINGS, S_ABOUT);
+    int itu0 = dt_itu; row(S_ITU, rh); if (U.sel != S_ITU || dt_itu == itu0) wrong++;
+    while (dt_itu != itu0) row(S_ITU, rh);
+    expect("tapping ITU region changes the ITU region, not the row above", !wrong && !(DT_CFG_FLAGS & DT_FLAG_Z75));
+    dt_go(V_SETTINGS, S_TOUCH); }
   jog(1); expect_view(V_SETTINGS, S_REF); dt_build_model(); expect("Reference 50 ohm", !strcmp(M.items[S_REF].value, "50 " OHM));
   push(); dt_build_model(); expect("Reference 75 ohm", (DT_CFG_FLAGS & DT_FLAG_Z75) && !strcmp(M.items[S_REF].value, "75 " OHM) && M.z75);
   push(); expect("back to 50 ohm", !(DT_CFG_FLAGS & DT_FLAG_Z75));
@@ -1037,13 +1088,8 @@ int main(void) {
   expect("help page for Antenna Check", M.note && strstr(M.note, "SHORTEN"));
   dt_render(); expect("help fits", !dt_gfx_overflow()); shot("help_check");
   key(0); expect_view(V_CHECK, -1);
-  { int hv[] = {V_MENU, V_CHECK, V_MULTI, V_TUNE, V_CABLE, V_CHART, V_SAVED, V_SETTINGS};
-    for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++) {
-      U.help_from = hv[i]; U.view = V_HELP; dt_render();
-      char n[20]; snprintf(n, sizeof n, "help_%d", hv[i]); shot(n);
-      expect("help page fits", !dt_gfx_overflow());
-    }
-    dt_go(V_CHECK, 0); }
+  help_pages();
+  dt_go(V_CHECK, 0);
   dt_tune_open(); loop_once(); tap(40, 8); expect_view(V_HELP, -1);
   push(); expect("back from help to Tune, still in Tune Mode", U.view == V_TUNE && sweep_points == SWEEP_POINTS_MIN);
   dt_build_model(); dt_render(); shot("tune_data");

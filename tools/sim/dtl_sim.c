@@ -56,12 +56,19 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define EVT_BUTTON_DOWN_LONG    0x04
 #define EVT_UP   0x10
 #define EVT_DOWN 0x20
+#define EVT_TOUCH_NONE     0
+#define EVT_TOUCH_DOWN     1
 #define EVT_TOUCH_PRESSED  2
 #define EVT_TOUCH_RELEASED 3
 #define BUTTON_UP   1
 #define BUTTON_DOWN 2
 #define BUTTON_PUSH 4
-#define VNA_MODE(x) 0
+// The stock USB / SERIAL connection flag (config._vna_mode bit) and its toggle
+enum { VNA_MODE_CONNECTION = 2 };
+enum { VNA_MODE_CLR = 0, VNA_MODE_SET, VNA_MODE_TOGGLE };
+static int sim_serial, sim_console_resets;
+#define VNA_MODE(x) ((x) == VNA_MODE_CONNECTION ? sim_serial : 0)
+static void apply_VNA_mode(int idx, int op) { if (idx == VNA_MODE_CONNECTION && op == VNA_MODE_TOGGLE) { sim_serial ^= 1; sim_console_resets++; } }
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #define DT_BAND_COUNT     24
@@ -166,7 +173,11 @@ static void lcd_set_rotation(uint8_t r) { rotation = r; }
 static void lcd_set_flip(bool f) { rotation = f ? 2 : 0; }
 static void lcd_setBrightness(int b) { brightness_set = b; }
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
-static void ui_touch_cal_exec(void) { touch_cal_runs++; }
+// The stock routine waits for a release and takes the point from it: started with
+// the finger still on the menu row, its first point would be that tap (issue #19)
+static int touch_cal_finger_down;
+static int sim_finger_down(void);
+static void ui_touch_cal_exec(void) { touch_cal_runs++; if (sim_finger_down()) touch_cal_finger_down++; }
 static void *plot_scratch_memory(uint32_t *size) { *size = sizeof scratch; return scratch; }
 static void px(int x, int y, uint16_t c);
 static void lcd_bulk(int x, int y, int w, int h) {
@@ -252,7 +263,14 @@ static int get_buttons(void) { return sim_now < hold_until ? hold_mask : 0; }
 static systime_t last_button_down_ticks;
 static uint16_t btn_check(void) { uint16_t v = q_btn; q_btn = 0; return v; }
 static uint16_t btn_wait_release(void) { return q_release; }
-static int touch_check(void) { if (q_touch_phase == 1) { q_touch_phase = 2; return EVT_TOUCH_PRESSED; } return EVT_TOUCH_RELEASED; }
+// As the panel reports a tap: PRESSED once, DOWN while the finger stays, RELEASED once, then NONE
+static int touch_check(void) {
+  if (q_touch_phase == 0) return EVT_TOUCH_NONE;
+  if (q_touch_phase == 1) { q_touch_phase = 2; return EVT_TOUCH_PRESSED; }
+  if (q_touch_phase < 5)  { q_touch_phase++; return EVT_TOUCH_DOWN; }
+  q_touch_phase = 0; return EVT_TOUCH_RELEASED;
+}
+static int sim_finger_down(void) { return q_touch_phase != 0; }
 static void touch_position(int *x, int *y) { *x = q_touch_x; *y = q_touch_y; }
 
 // Saved-results flash page: starts full of leftovers from an old calibration slot
@@ -418,6 +436,18 @@ int main(void) {
   L.sel = LM_DFU; push(); expect("firmware update asks first", L.dfu_armed && !dfu_entered); screen("menu_dfu_armed");
   jog(1); jog(-1); push(); expect("moving away cancels the ask", L.dfu_armed && !dfu_entered);
   push(); expect("second press enters firmware mode", dfu_entered == 1);
+  // issue #20: the stock USB / SERIAL connection flag, which DipStick had no way to change
+  L.sel = LM_LINK; { int sv = config_saves; screen("menu_link");
+    expect("PC link shown as USB", !strcmp(l_menu_label(LM_LINK), "PC link") && !strcmp(l_menu_value(LM_LINK), "USB"));
+    push(); expect("PC link -> serial port, console moved, saved", sim_serial == 1 && sim_console_resets == 1 && config_saves > sv && !strcmp(l_menu_value(LM_LINK), "serial port"));
+    screen("menu_link_serial");
+    push(); expect("PC link back to USB", sim_serial == 0 && !strcmp(l_menu_value(LM_LINK), "USB")); }
+  // issue #19: touch calibration started by tapping its row must wait for that finger to lift
+  L.sel = LM_TOUCH; { int runs = touch_cal_runs, sv = config_saves; push();
+    expect("touch calibration by the jog push runs, and is saved", touch_cal_runs == runs + 1 && rotation == L_ROT_PORTRAIT && config_saves == sv + 1);
+    loop_once(); tap(120, L_BAR_H + (LM_TOUCH - L.top) * L_ROW_H + L_ROW_H / 2);
+    expect("touch calibration by a tap starts only once the finger is up", L.sel == LM_TOUCH && touch_cal_runs == runs + 2 && touch_cal_finger_down == 0 && rotation == L_ROT_PORTRAIT);
+    jog(-1); expect("the jog still works after it (nothing left waiting for a release)", L.sel == LM_TOUCH - 1); }
   L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(120, 160);
   expect("DUDE APPROVED after 5 taps", L.about_taps == 5); screen("about");
   L.view = LV_BANDS; L.sel = 20; screen("bands");

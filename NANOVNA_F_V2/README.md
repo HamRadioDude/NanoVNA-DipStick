@@ -78,7 +78,7 @@ Needs only `arm-none-eabi-gcc` (with newlib-nano):
 
     make -C NANOVNA_F_V2
 
-The result is `NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-V0.10.bin`.
+The result is `NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-<version>.bin`.
 
 | File | What it is |
 |---|---|

@@ -1,5 +1,43 @@
 # Dude Tested firmware changelog
 
+## DT-1.09 (2.8" and 4" NanoVNA-H4, test build)
+- Fixed: Touch calibration started by tapping its Settings row took that same
+  tap as its first point. "TOUCH UPPER LEFT" was gone before you could read
+  it, and the routine then waited for one tap more than it asked for (issue
+  #19, thanks dtpoirot-git). It now waits for your finger to lift first.
+  Starting it with the jog push always worked. If taps have landed in the
+  wrong place since you calibrated by tap, run Touch calibration once more.
+- Fixed: in Settings, a tap on a row in the lower half of the list could act
+  on the row above it (a tap on About armed Firmware update). The list has
+  been drawn with tighter rows since DT-1.08 added a twelfth, and the tap code
+  still used the old row height. The jog was not affected.
+- Fixed: the Antenna Check help page split a word across two lines and its
+  last section ran off the bottom. Cable Check's help is easier to read. The
+  tests now open every help page and fail if any text does not fit.
+- `info` over USB reports DT-1.09.
+
+## DipStick Lite 0.10 (2.8" NanoVNA-H, test build)
+- Fixed: Touch cal started by tapping its row took that tap as its first
+  point, so only "TOUCH LOWER RIGHT" could be seen, more than once (issue #19,
+  thanks dtpoirot-git). It now waits for your finger to lift first.
+- Fixed: the touch calibration is now saved when it finishes. Before, it was
+  lost at power-off unless another setting was changed afterwards.
+- New: Menu → PC link (USB or serial port). This is the stock firmware's
+  CONNECTION setting, which DipStick Lite kept but gave no way to see or
+  change. A unit left on SERIAL answers nothing over USB, so PC programs and
+  USB bridges cannot find it; it should read USB. (The H4 build has no serial
+  console: its link is always USB.)
+- `info` over USB now says DipStick Lite and its own version.
+
+## DipStick for the NanoVNA-F V2, V0.11 (experimental)
+- Fixed: Touch calibration started by tapping its Settings row took the first
+  cross from that tap (the F V2's form of issue #19). It now waits for your
+  finger to lift. Starting it with the middle key always worked.
+- Fixed: typing too high a frequency in Tune Mode said "Too high for the H4".
+- Help pages: the main menu page now describes the three keys and no longer
+  mentions starter calibrations (this build has none); the Settings page no
+  longer mentions an SD card; the Antenna Check page fix from DT-1.09.
+
 ## DipStick for the NanoVNA-F V2, V0.10 (experimental, first pre-release)
 - New hardware: DipStick as its own firmware for SYSJOINT's NanoVNA-F V2,
   written from scratch for the board (`NANOVNA_F_V2/`). Antenna Check,

@@ -1141,20 +1141,31 @@ static void build_cable(const dt_model_t *m) {
 //------------------------------------------------------------------------------
 // Help: paragraphs of m->note, split at '\n'
 //------------------------------------------------------------------------------
+uint8_t dt_help_clipped;     // the last help page lost text: a paragraph too long for the buffer, or more than a page
+
 static void build_help(const dt_model_t *m) {
   int y = DT_STATUS_H + 14;
   const char *s = m->note ? m->note : "";
   static char para[200];                            // static: the UI thread stack is small
+  dt_help_clipped = 0;
   while (*s && y < DT_KEYS_Y - 20) {
     int n = 0;
     while (s[n] && s[n] != '\n' && n < (int)sizeof para - 1) n++;
+    if (s[n] && s[n] != '\n') {                       // longer than the buffer: stop at a space, never inside a word
+      dt_help_clipped = 1;
+      int k = n;
+      while (k > 0 && s[k] != ' ') k--;
+      if (k > 0) n = k;
+    }
     memcpy(para, s, n); para[n] = 0;
     bool head = para[0] == '#';                       // "#TITLE" lines are headings
     if (head) dt_text(18, y, &dt_font_bodyb, T->accent_text, DT_LEFT, dt_strdup(para + 1)), y += 22;
     else y += wrap(18, y, DT_W - 36, &dt_font_body, T->para, dt_strdup(para), 18) + 10;
     s += n;
+    while (*s == ' ') s++;
     if (*s == '\n') s++;
   }
+  if (*s || y > DT_KEYS_Y) dt_help_clipped = 1;      // text left over, or the last paragraph ran under the keys
   soft_keys(m);
 }
 

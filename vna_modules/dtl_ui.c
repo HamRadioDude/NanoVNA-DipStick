@@ -46,9 +46,12 @@ void lcd_set_rotation(uint8_t r);
 #define C_KEY    RGB565(40, 40, 40)
 
 enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT };
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_ITU, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+// PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
+// that had it on SERIAL before DipStick went in answers nothing over USB, and
+// the stock menu that changes it is gone (issue #20), so the menu lists it.
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "ITU region", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "ITU region", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -101,6 +104,9 @@ static struct {
 } L;
 
 bool dt_ui_active(void) { return L.active; }
+// Wait until nothing touches the screen
+static void l_touch_wait_up(void) { while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10); }
+
 static void l_rotate(void) { lcd_set_rotation((L_CFG_FLAGS & L_FLAG_ROT_ALT) ? L_ROT_PORTRAIT_ALT : L_ROT_PORTRAIT); }
 
 #include "dt_fonts.h"
@@ -494,6 +500,7 @@ static const char *l_menu_value(int i) {
   if (i == LM_ROT) return (L_CFG_FLAGS & L_FLAG_ROT_ALT) ? "turned" : "ports up";
   if (i == LM_JOG) return (L_CFG_FLAGS & L_FLAG_JOG_REV) ? "reversed" : "normal";
   if (i == LM_ITU) return dt_itu_name(dt_itu);
+  if (i == LM_LINK) return VNA_MODE(VNA_MODE_CONNECTION) ? "serial port" : "USB";
   if (i == LM_DFU) return L.dfu_armed ? "press again" : "DFU mode";
   return NULL;
 }
@@ -911,7 +918,15 @@ static void l_select(void) {
           L.dirty = true;
           break;
         }
-        case LM_TOUCH: lcd_set_rotation(0); ui_touch_cal_exec(); l_rotate(); L.dirty = true; break;   // touch cal runs in landscape
+        case LM_LINK:  apply_VNA_mode(VNA_MODE_CONNECTION, VNA_MODE_TOGGLE); config_save(); L.dirty = true; break;   // also moves the shell over
+        case LM_TOUCH:
+          // Started by a tap, the finger is still on the row: let it lift first, or the
+          // stock routine takes that same tap as its first point and shows only the
+          // second (issue #19). It runs in landscape.
+          l_touch_wait_up();
+          lcd_set_rotation(0); ui_touch_cal_exec(); l_rotate();
+          config_save();                             // (it was lost at power-off unless another setting was changed)
+          L.dirty = true; break;
         case LM_DFU:                                 // first press asks, second goes dark for a flash
           if (!L.dfu_armed) { L.dfu_armed = 1; L.dirty = true; break; }
 #ifdef __DFU_SOFTWARE_MODE__
@@ -1071,7 +1086,7 @@ static void dt_ui_input(void) {
       touch_position(&lx, &ly);                  // landscape panel coordinates
       if (L_CFG_FLAGS & L_FLAG_ROT_ALT) l_touch(ly, LCD_WIDTH - 1 - lx);
       else                              l_touch(LCD_HEIGHT - 1 - ly, lx);
-      while (touch_check() != EVT_TOUCH_RELEASED) chThdSleepMilliseconds(10);
+      l_touch_wait_up();   // (not "until RELEASED": a routine run by the tap may have seen the release already)
     }
   }
   if ((L.dirty || L.live) && L.active) l_render();
