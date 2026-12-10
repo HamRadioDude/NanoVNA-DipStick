@@ -605,7 +605,7 @@ static void cal_header(const dt_model_t *m, int y, const char *right) {
 }
 
 static void build_cal_step(const dt_model_t *m) {
-  char b[64], step[16];
+  char b[80], step[16];   // longest line: "Step 2 needs the SHORT. Check the part on PORT 1 and measure again." (68 with the NUL)
   port_arrow();
   char *p = cat(step, "STEP "); p = dt_fmt_uint(p, m->cal_step + 1); cat(p, " OF 3");
   cal_header(m, 92, dt_strdup(step));
