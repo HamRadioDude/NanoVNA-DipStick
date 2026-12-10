@@ -17,5 +17,6 @@ run chprintf
 run si5351 -DNANOVNA_F303 -Itools/sim/stub -I. -Ivna_modules
 run si5351 -Itools/sim/stub -I. -Ivna_modules
 run cal_repair
+run analyzer
 python3 tools/check_argf.py
 python3 tools/check_argf.py SMITH=1
