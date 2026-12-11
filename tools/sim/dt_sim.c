@@ -1000,8 +1000,16 @@ int main(int argc, char **argv) {
   push(); dt_build_model(); expect("ITU -> Region 3", dt_itu == DT_ITU_R3 && dt_band_hi(3) == 7200000 && !strcmp(M.items[S_ITU].value, "Region 3"));
   push(); dt_build_model(); expect("ITU -> Region 1", dt_itu == DT_ITU_R1 && dt_band_hi(1) == 3800000 && dt_band_lo(0) == 1810000);
   { dt_mode = DT_MODE_SSB; dt_select_band(5); expect("R1 20m SSB midpoint", dt_target_freq == 14231000); }
+  { int keep = dt_band, km = dt_mode;
+    expect("band 2 is 60m", !strcmp(dt_bands[2].name, "60m"));
+    expect("Region 1 60m: 5.2585-5.4065 MHz (the UK segments)", dt_band_lo(2) == 5258500 && dt_band_hi(2) == 5406500);
+    dt_select_band(2); dt_band = 2; dt_mode = DT_MODE_BAND; dt_mode_apply();
+    expect("...swept 5.1845-5.4805, BAND target its centre 5.3325", frequency0 == 5184500 && frequency1 == 5480500 && dt_target_freq == 5332500);
+    dt_mode = DT_MODE_CW; dt_mode_apply(); expect("...CW target unchanged at 5.3605", dt_target_freq == 5360500);
+    dt_select_band(keep); dt_band = keep; dt_mode = km; dt_mode_apply(); }
   push(); dt_build_model(); expect("ITU wraps to Region 2", dt_itu == DT_ITU_R2 && dt_band_hi(3) == 7300000);
   { dt_mode = DT_MODE_SSB; dt_select_band(5); expect("R2 20m SSB midpoint", dt_target_freq == 14250000); dt_mode = DT_MODE_BAND; dt_mode_apply(); }
+  expect("Region 2 60m keeps the US channels, 5.3305-5.4065", dt_band_lo(2) == 5330500 && dt_band_hi(2) == 5406500);
   jog(1); expect_view(V_SETTINGS, S_GEN); dt_build_model(); expect("generator chip shown", !strcmp(M.items[S_GEN].value, "Si5351"));
   push(); dt_build_model(); expect("generator chip MS5351, applied", config._band_mode == 1 && band_mode_set == 1 && !strcmp(M.items[S_GEN].value, "MS5351"));
   push(); push(); expect("cycles back to Si5351", config._band_mode == 0 && band_mode_set == 0);
