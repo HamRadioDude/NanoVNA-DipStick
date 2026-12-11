@@ -1,5 +1,29 @@
 # Dude Tested firmware changelog
 
+## DipStick Lite 0.13 (2.8" NanoVNA-H, experimental)
+- **Fixed: on a unit with a weak signal near 1 GHz, the LoRa/33cm range could
+  not be calibrated** (issue #72, found and measured by NickLD). The wrong-part
+  check added in 0.12 expects a correct OPEN and SHORT to read close to equal
+  and opposite. On his unit they are further apart than the limit allowed, so
+  the SHORT step always said "The OPEN step read a LOAD", and that warning had
+  no IGNORE key. The SHORT step now warns only when the parts are clearly
+  wrong. Where it is not clear, the LOAD step settles it: if the LOAD reads
+  the same as the OPEN step did, the screen says "OPEN and LOAD read alike"
+  and offers REDO.
+- Every calibration warning now has IGNORE, so a warning can never block a
+  range.
+- On some units, on the 800 to 1000 MHz range, a LOAD fitted at the OPEN step
+  is now caught at the LOAD step, one step later than in 0.12.
+- **Fixed: the `capture` command over USB could hang the unit** when it
+  arrived while a live screen was drawing (issue #80, reported by
+  raveofthewaves). The command now waits for the drawing to finish. The cause
+  was found by reading the code; the fix has not yet been confirmed on the
+  unit that showed the hang.
+- NickLD's readings are in the simulator tests as a second real unit, next to
+  the one measured for 0.12.
+- The Smith chart file is rebuilt with the same fixes:
+  `NanoVNA-H_DipStick-Lite-0.13-smith-experimental.bin`.
+
 ## DipStick for the NanoVNA-F V2, next version
 - New: your call sign on the main menu, above the keys, by olibob. Put a text
   file called `callsign.txt` (up to 50 characters) on the drive `update.bin`
