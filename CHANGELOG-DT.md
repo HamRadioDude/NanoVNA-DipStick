@@ -74,6 +74,32 @@
   out-of-bounds read in one test is fixed (raveofthewaves, pull request #38).
 - `info` over USB reports DT-1.11.
 
+## DipStick Lite 0.12 (2.8" NanoVNA-H, experimental)
+- **The wrong-part check during calibration now holds on every range**, as on the
+  H4 in DT-1.13. Lite judged by the size of the readings; on the 800 to 1000 MHz
+  range a LOAD fitted at the OPEN step was caught on some runs and missed on
+  others (41 of 101 points on a real H, where it needs more than half). It now
+  looks at the shape: a real OPEN and SHORT read close to equal and opposite, and
+  a real LOAD sits well away from both. Readings recorded on a real 2.8" H on all
+  three ranges are in the simulator tests.
+- Antenna Check: a flat reading now says "NO DIP" with "Broadband antenna, dummy
+  load or lossy coax." under it.
+- The `info` command over USB adds a DipStick support link.
+- **A second, experimental file with a Smith chart:**
+  `NanoVNA-H_DipStick-Lite-0.12-smith-experimental.bin` (`make TARGET=F072
+  SMITH=1`). It leaves out SD card support, which Lite's screens never used, and
+  that frees about 8 KB on a chip that had 3 KB left. Menu → Smith Chart shows
+  the band's trace on the chart with the 50 ohm circle and the SWR 2:1 circle, a
+  marker moved with the jog, and frequency, SWR and R ± jX at the marker. What
+  it loses: the `sd_list`, `sd_read` and `sd_delete` console commands and
+  running a `config.ini` from a card at power-on. If your H has a card slot,
+  take the card out for this build.
+- Tested on a real 2.8" H through the Smith file: it installs, keeps
+  calibrations, calibrates, catches a LOAD at the OPEN step on the 800 to
+  1000 MHz range, and the Smith chart reads correctly with a load, an open, a
+  short and an antenna. The standard 0.12 file is the same code without the
+  Smith screen and has not been run on hardware separately.
+
 ## DipStick Lite 0.11 (2.8" NanoVNA-H, experimental)
 - Fixed: on some units the OPEN calibration step always warned "That reads
   like a LOAD", whatever was fitted (issue #45, found and traced by

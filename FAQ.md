@@ -105,8 +105,11 @@ visible. Match the label anyway: it is what the firmware was designed around.
 It warns one step later than you might expect. The OPEN step cannot be judged
 alone, so a wrong part there is reported after you measure the SHORT, as "OPEN
 read like a LOAD", with a REDO OPEN key. A wrong part at the SHORT or LOAD step
-is reported at that step. From DT-1.13 this holds on all three ranges; before
-that, the 800 to 1000 MHz range could miss it.
+is reported at that step. From DT-1.13 on the H4 and Lite 0.12 on the H this
+holds on all three ranges; before that, the 800 to 1000 MHz range could miss it.
+
+Screw each part fully home before you measure. A part that is only resting on
+the connector reads like an open, and that looks like a wrong part.
 
 ## Antenna Check says "NO DIP" (or "dummy load") on my antenna
 
@@ -130,11 +133,27 @@ No. A NanoVNA measures antennas and cables by sending out its own small
 signal. Never connect a transmitter to it: that can damage it. For power you
 need an RF power meter, or a tinySA with enough attenuation in line.
 
-## Why is there no Smith chart on the 2.8" H? Why "Lite"?
+## Is there a Smith chart on the 2.8" H? Why "Lite"?
 
-The H's chip has about a third of the H4's room, and Lite 0.11 leaves about
-3 KB of it free. The H4 version has the Smith chart, Multi-band Scan, themes,
-help pages and SD backup. Lite keeps the antenna and cable tools.
+The H's chip has about a third of the H4's room, and the standard Lite file
+leaves about 3 KB of it free, so it has no Smith chart. The H4 version has the
+Smith chart, Multi-band Scan, themes, help pages and SD backup. Lite keeps the
+antenna and cable tools.
+
+From Lite 0.12 there is a second, experimental file for the H with a Smith
+chart: `NanoVNA-H_DipStick-Lite-0.12-smith-experimental.bin`. It makes room by
+leaving out SD card support, which Lite's screens never used. What you lose is
+the `sd_list`, `sd_read` and `sd_delete` console commands and running a
+`config.ini` from a card at power-on. If your H has a card slot, take the card
+out for this build. Pick one file or the other: both are DipStick Lite, and
+you can swap between them without losing calibrations.
+
+## What is "PC link" in Lite's menu?
+
+It chooses how a PC program such as NanoVNA-Saver or VNA Air reaches the H:
+**USB** (the default, and what you want with a USB cable) or **Serial** (the
+UART pins on the board, for add-ons). Leave it on USB unless you know you need
+the other. The H4 has no such setting.
 
 ## My F V2 is a Rev.C or a Rev.D. How do I tell, and does it matter?
 

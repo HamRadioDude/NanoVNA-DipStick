@@ -38,8 +38,12 @@ DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
 Check, Coax Test and the calibration wizard, in portrait with the ports on top,
 in DipStick's smooth fonts.
 
-**Current version: Lite 0.11** (experimental, pre-release on the Releases page; Lite 0.10 is the last build tested on hardware).
-New in 0.11: HF Overview (every HF band in one sweep), hold the jog to keep moving, a Power on setting, and a fix for units that warned "That reads like a LOAD" on every OPEN step.
+**Current version: Lite 0.12** (experimental, pre-release on the Releases page; tested on a real 2.8" H through the Smith file below).
+New in 0.12: the wrong-part check during calibration now holds on every range, and a flat reading says "NO DIP: broadband antenna, dummy load or lossy coax."
+
+**Want a Smith chart on the H?** There is a second, experimental file, `NanoVNA-H_DipStick-Lite-0.12-smith-experimental.bin`. It adds Menu → Smith Chart and leaves out SD card support (the SD console commands and `config.ini` at power-on) to make room. Lite's screens never used the card. Please report how it goes in [Issues](../../issues).
+
+<img src="doc/dt-lite/smith-chart.png" width="240" alt="Smith Chart on DipStick Lite">
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
 
