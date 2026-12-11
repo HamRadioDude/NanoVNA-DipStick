@@ -473,6 +473,22 @@ int main(void) {
   L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(120, 160);
   expect("DUDE APPROVED after 5 taps", L.about_taps == 5); screen("about");
   L.view = LV_BANDS; L.sel = 20; screen("bands");
+  printf("6b. Power on: last band (default) or menu\n");
+  {
+    l_open_band(5); L.view = LV_MENU;
+    expect("default is last band", !(L_CFG_BAND & L_BAND_PWR_MENU) && !strcmp(l_menu_value(LM_PWR), "last band"));
+    dt_ui_start(); expect("power on with last band: Antenna Check on 20m", L.view == LV_CHECK && dt_band == 5);
+    long_push(); L.sel = LM_PWR; { int sv = config_saves; push();
+      expect("Power on -> menu, saved", (L_CFG_BAND & L_BAND_PWR_MENU) && config_saves == sv + 1 && !strcmp(l_menu_value(LM_PWR), "menu")); }
+    screen("menu_power_on");
+    l_open_band(7); expect("saving another band keeps the setting", (L_CFG_BAND & L_BAND_PWR_MENU) && (L_CFG_BAND & 0x1F) == 8);
+    { int r = dt_itu; l_itu_store(DT_ITU_R1); l_itu_store(DT_ITU_R3); l_itu_store(r);
+      expect("changing ITU region keeps the setting", L_CFG_BAND & L_BAND_PWR_MENU); }
+    dt_ui_start(); expect("power on with menu: the menu, last band still kept", L.view == LV_MENU && L.sel == LM_CHECK && dt_band == 7);
+    push(); loop_once(); expect("Antenna Check from there opens the kept band", L.view == LV_CHECK && dt_band == 7);
+    long_push(); L.sel = LM_PWR; push(); expect("Power on back to last band", !(L_CFG_BAND & L_BAND_PWR_MENU));
+    dt_ui_start(); expect("power on: Antenna Check again", L.view == LV_CHECK && dt_band == 7);
+  }
   printf("7. Battery in the title bar\n");
   {
     // room in the bar at 100 %: title, band (or range) name and battery must not touch

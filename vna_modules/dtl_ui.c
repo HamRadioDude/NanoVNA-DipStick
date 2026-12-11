@@ -13,13 +13,14 @@
 
 // Settings kept in the config's spare bytes (same places as the H4 build)
 #define L_CFG_FLAGS  config._reserved[1]
-#define L_CFG_BAND   config._reserved[2]   // last band used + 1 (0 = none); bit7 ITU with FLAGS 0x04
+#define L_CFG_BAND   config._reserved[2]   // last band used + 1 (0 = none); bit5 power-on menu; bit7 ITU with FLAGS 0x04
 #define L_CFG_COAX   config._reserved[0]   // Cable Check coax type (the H4 keeps its theme here; Lite has none)
 #define L_FLAG_ROT_ALT 0x01                // the other portrait orientation
 #define L_FLAG_JOG_REV 0x02                // jog direction reversed
 #define L_FLAG_ITU0    0x04                // ITU region bit 0 (shared with H4)
 #define L_FLAG_METRES  0x20
 #define L_BAND_ITU1    0x80
+#define L_BAND_PWR_MENU 0x20               // power on to the menu, not the last band (free on Lite: the H4 keeps custom VF bits here)
 
 // Portrait: the panel is turned a quarter turn (MADCTL), so the screen is
 // LCD_HEIGHT wide and LCD_WIDTH tall. Same rotation values as the H4 build.
@@ -49,9 +50,9 @@ enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
 // that had it on SERIAL before DipStick went in answers nothing over USB, and
 // the stock menu that changes it is gone (issue #20), so the menu lists it.
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "ITU region", "PC link", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -501,6 +502,7 @@ static const char *l_menu_value(int i) {
   if (i == LM_GEN) return gen[config._band_mode % 3];
   if (i == LM_ROT) return (L_CFG_FLAGS & L_FLAG_ROT_ALT) ? "turned" : "ports up";
   if (i == LM_JOG) return (L_CFG_FLAGS & L_FLAG_JOG_REV) ? "reversed" : "normal";
+  if (i == LM_PWR) return (L_CFG_BAND & L_BAND_PWR_MENU) ? "menu" : "last band";
   if (i == LM_ITU) return dt_itu_name(dt_itu);
   if (i == LM_LINK) return VNA_MODE(VNA_MODE_CONNECTION) ? "serial port" : "USB";
   if (i == LM_DFU) return L.dfu_armed ? "press again" : "DFU mode";
@@ -911,6 +913,7 @@ static void l_select(void) {
         case LM_GEN:   config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); config_save(); L.dirty = true; break;
         case LM_ROT:   L_CFG_FLAGS ^= L_FLAG_ROT_ALT; config_save(); l_rotate(); L.dirty = true; break;
         case LM_JOG:   L_CFG_FLAGS ^= L_FLAG_JOG_REV; config_save(); L.dirty = true; break;
+        case LM_PWR:   L_CFG_BAND ^= L_BAND_PWR_MENU; config_save(); L.dirty = true; break;
         case LM_ITU: {
           int r = dt_itu >= DT_ITU_R3 ? DT_ITU_R1 : dt_itu + 1;
           l_itu_store(r);
@@ -1151,5 +1154,8 @@ void dt_ui_start(void) {
   dt_itu_apply(l_itu_load());
   dt_ui_enter();
   int b = (int)(L_CFG_BAND & 0x1F) - 1;
-  if (b >= 0 && b < DT_BAND_COUNT && dt_band_cal_slot(b) >= 0) { l_open_band(b); l_go(LV_CHECK, 0); }
+  if (b >= 0 && b < DT_BAND_COUNT && dt_band_cal_slot(b) >= 0) {
+    l_open_band(b);                              // the band is kept either way: Antenna Check opens on it
+    if (!(L_CFG_BAND & L_BAND_PWR_MENU)) l_go(LV_CHECK, 0);
+  }
 }
