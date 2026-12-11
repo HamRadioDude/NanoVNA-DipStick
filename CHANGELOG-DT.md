@@ -1,5 +1,51 @@
 # Dude Tested firmware changelog
 
+## DT-1.11 (4" NanoVNA-H4, experimental)
+- Fixed: on the calibration screen, fitting the wrong part at the SHORT step
+  wrote 4 bytes past the end of a text buffer (the "Step 2 needs the SHORT..."
+  line is 67 characters and the buffer held 63). Found by raveofthewaves by
+  running the simulators under AddressSanitizer (pull request #38).
+- Fixed: screenshots taken over USB (the `capture` command, used by PC programs
+  and VNA Mirror) came out scrambled, because the screen is drawn in portrait
+  and was read in landscape. By ruchirguitar (pull request #40). Tested by him
+  on the 2.8" H; not yet tried on an H4.
+- Tests: the simulators now run under AddressSanitizer and UBSan in CI, and an
+  out-of-bounds read in one test is fixed (raveofthewaves, pull request #38).
+- `info` over USB reports DT-1.11.
+
+## DipStick Lite 0.11 (2.8" NanoVNA-H, experimental)
+- Fixed: on some units the OPEN calibration step always warned "That reads
+  like a LOAD", whatever was fitted (issue #45, found and traced by
+  Damien0505). The OPEN step compared the raw reading with a fixed number, and
+  the raw signal is about ten times smaller on some units than on others. The
+  OPEN step is no longer judged on its own: the SHORT step compares the two,
+  and sends you back to OPEN if that step read a LOAD.
+- New: Menu → HF Overview. One sweep from 1.5 to 31 MHz with the SWR curve, the
+  HF bands marked, and the best SWR in each of the 10 HF bands. ZOOM opens
+  Antenna Check on the band at the marker. It uses the HF ALL calibration. For
+  multiband antennas such as an EFHW (related to issue #27). By ruchirguitar
+  (pull request #43).
+- New: hold the jog to keep moving, as on the H4: the menu, the SWR Chart
+  marker, Tune Mode and the Coax Test length. By ruchirguitar (pull request
+  #41).
+- New: Menu → Power on: start on the last band (as before, the default) or on
+  the menu. By ruchirguitar (pull request #42).
+- Fixed: on a list, a tap in the gap between the last row and the keys opened a
+  row that was not on screen (at the top of the menu it reversed the jog), and
+  that gap kept part of the previous screen. By ruchirguitar (pull request
+  #39).
+- Fixed: screenshots over USB (`capture`) came out scrambled (issue #26). By
+  ruchirguitar (pull request #40).
+- Changed: `info` over USB reports `Board: NanoVNA-H`, as the stock firmware
+  does, so NanoVNA-Saver allows sweeps up to 1.5 GHz. It was `NanoVNA`, which
+  NanoVNA-Saver limits to 300 MHz. By Specter242 (pull request #36).
+- About 3 KB of flash is left on the H.
+
+## DipStick for the NanoVNA-F V2, V0.13 (experimental)
+- Fixed: the 4-byte text buffer overrun on the calibration wrong-part screen
+  (see DT-1.11; the screens are shared).
+- Everything else is as in V0.12.
+
 ## DT-1.10 (4" NanoVNA-H4, experimental)
 - Fixed: PC programs such as NanoVNA-Saver connected but failed as soon as
   they asked for a sweep, scan or calibration, and the H4 froze until it was

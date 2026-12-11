@@ -74,8 +74,8 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 #define DT_C_MPS      299792458.0f
 
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
-#define DT_VERSION "DT-1.10"      // shown on the About screen (H4 and V2 builds)
-#define DT_FV2_VERSION "V0.12"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
+#define DT_VERSION "DT-1.11"      // shown on the About screen (H4 and V2 builds)
+#define DT_FV2_VERSION "V0.13"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
 // About line with the screen ID added, filled in by the port at start-up (dt_fv2_set_lcd). The ID
 // is what tells the F V2's different LCD panels apart, so it is the first thing to ask for in a report.

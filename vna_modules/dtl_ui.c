@@ -407,9 +407,11 @@ static uint8_t l_cal_check(uint8_t step) {
   for (int i = 0; i < n; i++) {
     const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
     if (step == 0) {
-      if (getFrequency(i) > 300000000U) continue;
-      judged++;
-      if (l_mag(o) < 0.25f) v_load++;
+      // Not judged alone. The raw size of an OPEN differs a lot from one unit to the next (0.09
+      // on one H, about 1 on others), so no fixed number tells an OPEN from a LOAD, and a unit
+      // with a small raw signal was warned "That reads like a LOAD" every time (issue #45). The
+      // SHORT step compares the two and says so if the OPEN step read a LOAD.
+      continue;
     } else if (step == 1) {
       judged++;
       if (l_mag(s) < 0.25f * l_mag(o)) v_load++;

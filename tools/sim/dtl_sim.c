@@ -226,9 +226,11 @@ static double complex part_gamma(int part, double f) {
 // Raw (uncalibrated) reading: 0.93 gain and the internal path delay rotate the phase
 // weak_uhf: like a real H4 above 900 MHz, where the generator runs on harmonics and the raw signal is far weaker
 static int weak_uhf;
+// raw_scale: the size of the raw signal differs from unit to unit; one H reads a full reflection as 0.09 (issue #45)
+static double raw_scale = 1.0;
 static double complex raw_reading(int part, double f) {
   double gain = weak_uhf && f > 900e6 ? 0.15 : 0.93;
-  return gain * part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9) + 0.02;
+  return raw_scale * (gain * part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9) + 0.02);
 }
 
 static int glitch;
@@ -360,9 +362,36 @@ int main(void) {
   printf("1. Calibrate HF ALL\n");
   L.sel = LM_CAL; push(); screen("cal_setup");
   push(); expect("calibration started", L.view == LV_CAL_STEP && L.cal_step == 0); screen("cal_open");
-  attached = PART_LOAD; push(); expect("a LOAD at the OPEN step is caught", L.cal_warn == 3); screen("cal_wrong_part");
-  attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); attached = PART_LOAD; key(3);
+  // The OPEN step is not judged alone (no fixed number tells an OPEN from a LOAD on every unit,
+  // issue #45): a LOAD fitted there is caught at the SHORT step, which sends you back to OPEN.
+  attached = PART_LOAD; push(); expect("a LOAD at the OPEN step: no warning yet, on to SHORT", L.cal_warn == 0 && L.cal_step == 1);
+  attached = PART_SHORT; key(3); expect("the SHORT step shows the OPEN step read a LOAD", L.cal_warn == 4 && L.cal_step == 1); screen("cal_redo_open");
+  key(3); expect("REDO goes back to the OPEN step", L.cal_step == 0 && L.cal_warn == 0);
+  attached = PART_OPEN; key(3); expect("OPEN measured, on to SHORT", L.cal_step == 1 && L.cal_warn == 0);
+  attached = PART_LOAD; key(3); expect("a LOAD at the SHORT step is caught", L.cal_warn == 3 && L.cal_step == 1); screen("cal_wrong_part");
+  attached = PART_OPEN; key(3); expect("an OPEN at the SHORT step is caught", L.cal_warn == 1 && L.cal_step == 1);
+  attached = PART_SHORT; key(3); attached = PART_LOAD; key(3);
   expect("calibrated and saved", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]); screen("cal_done");
+  printf("1b. A unit with a small raw signal (issue #45): the right parts give no warning\n");
+  {
+    bool keep = slot_used[0];
+    raw_scale = 0.094;
+    long_push(); L.sel = LM_CAL; push(); push();
+    expect("calibration started", L.view == LV_CAL_STEP && L.cal_step == 0);
+    attached = PART_OPEN; key(3); expect("OPEN: no warning", L.cal_warn == 0 && L.cal_step == 1);
+    attached = PART_SHORT; key(3); expect("SHORT: no warning", L.cal_warn == 0 && L.cal_step == 2);
+    attached = PART_LOAD; key(3); expect("LOAD: no warning, calibrated and saved", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]);
+    long_push(); L.sel = LM_CAL; push(); push();
+    attached = PART_OPEN; key(3); attached = PART_LOAD; key(3);
+    expect("a LOAD at the SHORT step is still caught on this unit", L.cal_warn == 3 && L.cal_step == 1);
+    attached = PART_SHORT; key(3); attached = PART_LOAD; key(3);
+    expect("calibrated again", L.view == LV_CAL_DONE && !L.cal_bad);
+    raw_scale = 1.0;
+    long_push(); L.sel = LM_CAL; push(); push();
+    attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); attached = PART_LOAD; key(3);
+    expect("back on a normal unit: calibrated and saved", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]);
+    (void)keep;
+  }
   printf("2. Antenna Check on 20m\n");
   attached = PART_ANTENNA; res[0].fr = 14.05e6; res[0].rr = 55; res[0].q = 12;
   L.view = LV_BANDS; L.sel = 5; push();

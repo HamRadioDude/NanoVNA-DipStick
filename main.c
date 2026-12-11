@@ -136,7 +136,7 @@ const char *info_about[]={
 #ifdef __DT_LITE__
   "Dude Tested edition: DipStick " DT_LITE_VERSION,
 #elif defined(__DT_ANALYZER__)
-  "Dude Tested edition DT-1.10 (portrait screens)",
+  "Dude Tested edition DT-1.11 (portrait screens)",
 #endif
   "Donate support:",
 //  "  https://paypal.me/DiSlord",

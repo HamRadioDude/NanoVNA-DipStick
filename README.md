@@ -14,7 +14,7 @@ forgotten, and others can see what's already reported or planned.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.10** (experimental; DT-1.09 is the last build tested on hardware). What's new in each version is in
+**Current version: DT-1.11** (experimental; DT-1.09 is the last build tested on hardware). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
@@ -35,8 +35,8 @@ DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
 Check, Coax Test and the calibration wizard, in portrait with the ports on top,
 in DipStick's smooth fonts.
 
-**Current version: Lite 0.10** (test release, pre-release on the Releases page).
-New in 0.10: touch calibration fixes, and Menu → PC link.
+**Current version: Lite 0.11** (experimental, pre-release on the Releases page; Lite 0.10 is the last build tested on hardware).
+New in 0.11: HF Overview (every HF band in one sweep), hold the jog to keep moving, a Power on setting, and a fix for units that warned "That reads like a LOAD" on every OPEN step.
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
 
@@ -65,7 +65,7 @@ velocity factor. Handy for odd or home-made transmission lines.
   Test, calibration), the same as stock firmware on the H; the H4 version uses
   201. Tune Mode measures one frequency over and over.
 - **Features:** DipStick Lite is essentially feature-complete. The H's chip is
-  nearly full (about 4 KB of its 96 KB left), so from here Lite gets bug fixes
+  nearly full (about 3 KB of its 96 KB left), so from here Lite gets bug fixes
   and small tweaks. New features go to the H4 version first and come to Lite
   only if they fit. The H4 still has room to grow.
 
@@ -74,8 +74,8 @@ velocity factor. Handy for odd or home-made transmission lines.
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
 in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board,
 installed through the unit's own update drive. The current experimental build,
-**V0.12**, is a pre-release on the Releases page: download
-`NanoVNA-FV2_DipStick-V0.12.bin`, rename it to `update.bin` and copy it to the
+**V0.13**, is a pre-release on the Releases page: download
+`NanoVNA-FV2_DipStick-V0.13.bin`, rename it to `update.bin` and copy it to the
 update drive. F V2 units are built with several different LCD panels: check the
 screen ID note in its README before you install. Its README has the full install steps, how to go back to the stock
 firmware, and what is known about the hardware.
