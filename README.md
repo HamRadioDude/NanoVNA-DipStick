@@ -59,7 +59,9 @@ velocity factor. Handy for odd or home-made transmission lines.
 - **Install** the same way as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin`.
   From the stock firmware, update (DFU) mode is under CONFIG → EXPERT SETTINGS → DFU.
   The H's chip (STM32F072) is always 128 KB, so the H4's 128 KB caveat doesn't
-  apply. Back up with size `0x20000` (128 KB) instead of `0x40000`. Never flash
+  apply. Back up 128 KB instead of 256 KB: in dfu-util `0x08000000:131072`
+  instead of `0x08000000:262144`, in STM32CubeProgrammer size `0x20000` instead
+  of `0x40000`. Never flash
   the H4 file onto an H, or the Lite file onto an H4.
 - **Update mode**: Menu → Firmware (press twice), or hold the jog
   button in while switching on.
@@ -195,7 +197,48 @@ third-party firmware, you install it **at your own risk**.
      DFU → RESET AND ENTER DFU.
    - Or hold the jog button in while switching on.
 
-**Windows, the easy way: STM32CubeProgrammer** (free from ST)
+**Choose a flashing tool**
+
+| | dfu-util | STM32CubeProgrammer |
+|---|---|---|
+| Runs on | Linux, Mac, Windows | Windows, Mac, Linux |
+| Works on | every H4 | only H4s that show **256 KB** (see step 2) |
+| How | three commands | point and click |
+
+Not sure? Use dfu-util: it works on every H4, and you don't need to know
+whether yours is a 128 KB or a 256 KB unit.
+
+**dfu-util**
+
+1. Install it:
+   - **Linux**: `sudo apt install dfu-util` (Debian, Ubuntu, Raspberry Pi OS),
+     `sudo dnf install dfu-util` (Fedora) or `sudo pacman -S dfu-util` (Arch).
+   - **Mac**: `brew install dfu-util`.
+   - **Windows**: unpack the
+     [dfu-util binaries](https://dfu-util.sourceforge.net/releases/dfu-util-0.11-binaries.tar.xz)
+     (7-Zip opens `.tar.xz`) and run the commands below in its `win64` folder.
+2. With the H4 in update mode, check that dfu-util sees it:
+   ```
+   dfu-util -l
+   ```
+   It should list a device `[0483:df11]`. If it doesn't:
+   - **Linux**: if it lists the device but can't open it (`LIBUSB_ERROR_ACCESS`
+     or a permission error), put `sudo` in front of this command and the two
+     below.
+   - **Windows**: install the WinUSB driver for "STM32 BOOTLOADER" with
+     [Zadig](https://zadig.akeo.ie/), then try again.
+   - **Any system**: check the cable carries data and the screen is dark
+     (update mode).
+3. Back up (firmware, settings and calibrations):
+   ```
+   dfu-util -d 0483:df11 -a 0 -s 0x08000000:262144 -U h4-backup.bin
+   ```
+4. Flash:
+   ```
+   dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H4_DT-x.y.bin
+   ```
+
+**STM32CubeProgrammer** (free from ST)
 
 1. Choose **USB**, then **Connect**.
 2. Look at **Target information → NVM size**:
@@ -209,22 +252,6 @@ third-party firmware, you install it **at your own risk**.
    **Start Programming**. Leave "Full chip erase" unticked (it wipes your
    calibrations), and never change the **Option bytes** (that can lock the chip).
 
-**Mac, Linux, or any H4 that shows 128 KB: dfu-util**
-
-1. Install it. **Windows**:
-   [dfu-util binaries](https://dfu-util.sourceforge.net/releases/dfu-util-0.11-binaries.tar.xz);
-   if `dfu-util -l` doesn't list the H4, install the WinUSB driver for
-   "STM32 BOOTLOADER" with [Zadig](https://zadig.akeo.ie/).
-   **Mac**: `brew install dfu-util`. **Linux**: your package manager.
-2. Back up (firmware, settings and calibrations):
-   ```
-   dfu-util -d 0483:df11 -a 0 -s 0x08000000:262144 -U h4-backup.bin
-   ```
-3. Flash:
-   ```
-   dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H4_DT-x.y.bin
-   ```
-
 **After flashing**: switch it off and on. Check Settings → Generator chip
 matches your H4's oscillator chip; updates can reset it. Most new units are
 MS5351; hardware version **4.4_ZK** (on the back label) is **SWC5351**.
@@ -235,6 +262,8 @@ The H4's chip comes in a 128 KB and a 256 KB version made from the same silicon;
 ST only guarantees the first 128 KB on the cheaper one. Every H4 build, stock
 NanoVNA-D included, uses the full 256 KB (settings and calibrations live at the
 top of it), so these units already rely on that memory, and they normally work.
+STM32CubeProgrammer shows which one you have, and it is the only tool that
+cares: dfu-util flashes both the same way, so with dfu-util you don't need to know.
 DipStick has been tested on 256 KB units; on a unit that reports 128 KB it is
 **at your own risk**. One 128 KB unit has been reported to lose its
 calibrations when switched off (issue #34): DipStick checks every save, and
