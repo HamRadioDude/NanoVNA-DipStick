@@ -298,9 +298,12 @@ static uint16_t btn_wait_release(void) { return q_release; }
 // A tap as the firmware sees it: PRESSED once, DOWN while the finger rests, RELEASED once, then NONE
 static int q_touch_hold;
 static int sim_finger_down(void) { return q_touch_phase == 2; }
+static int sim_console_waiting;                     // a console command is queued for the sweep thread
+static bool dt_console_waiting(void) { return sim_console_waiting != 0; }
+static int sim_touch_stuck;                          // a touch sent over USB: it stays down until `release`
 static int touch_check(void) {
   if (q_touch_phase == 1) { q_touch_phase = 2; q_touch_hold = 3; return EVT_TOUCH_PRESSED; }
-  if (q_touch_phase == 2) { if (q_touch_hold-- > 0) return EVT_TOUCH_DOWN; q_touch_phase = 0; return EVT_TOUCH_RELEASED; }
+  if (q_touch_phase == 2) { if (sim_touch_stuck || q_touch_hold-- > 0) return EVT_TOUCH_DOWN; q_touch_phase = 0; return EVT_TOUCH_RELEASED; }
   return EVT_TOUCH_NONE;
 }
 static void touch_position(int *x, int *y) { *x = q_touch_x; *y = q_touch_y; }
@@ -1319,6 +1322,16 @@ int main(int argc, char **argv) {
   dt_go(V_CABLE, 0); { int c = DT_COAX_IDX; jog_hold(1, 2000); expect("Cable Check coax: no repeat (each step is saved)", DT_COAX_IDX == (c + 1) % DT_COAX_COUNT); }
   DT_CFG_THEME &= 0x0F;
 
+  printf("11z. A touch held over USB does not block a console command (issue #93)\n");
+  dt_go(V_MENU, M_CHECK); loop_once();
+  sim_touch_stuck = 1; sim_console_waiting = 1;    // `touch` held, and a command queued behind it for this thread
+  tap(160, DT_STATUS_H + M_SETTINGS * DT_MENU_ROW_H + 10);   // would spin for ever if the wait ignored the command
+  expect("the tap was handled, and the wait for it to lift ended for the command", U.view == V_SETTINGS && sim_finger_down());
+  operation_requested |= OP_TOUCH; dt_ui_input();
+  expect("a touch that is still down does nothing more", U.view == V_SETTINGS);
+  sim_touch_stuck = 0; sim_console_waiting = 0; operation_requested |= OP_TOUCH; dt_ui_input(); dt_ui_input(); dt_ui_input(); dt_ui_input(); dt_ui_input();
+  expect("`release`: lifted, nothing else happened", U.view == V_SETTINGS && !sim_finger_down());
+  dt_go(V_MENU, 0);
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();
   row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);

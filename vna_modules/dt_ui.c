@@ -1645,6 +1645,12 @@ static void dt_kp_enter(uint32_t unit) {
 static void dt_touch_wait_up(void) {
   while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10);
 }
+// After a tap has been handled. A console command waiting for this thread ends the wait: with a
+// touch sent over USB, the `release` that lifts it may be queued behind that command (issue #93).
+// Nothing acts on a touch that is still down, only on a new press, so leaving early is safe.
+static void dt_touch_wait_up_or_cmd(void) {
+  while (touch_check() != EVT_TOUCH_NONE && !dt_console_waiting()) chThdSleepMilliseconds(10);
+}
 
 static void dt_touch_calibrate(void) {
   // Started by a tap, the finger is still on the row: let it lift first, or the
@@ -2055,7 +2061,7 @@ static void dt_ui_input(void) {
       int lx, ly;
       touch_position(&lx, &ly);
       dt_touch(lx, ly);
-      dt_touch_wait_up();   // (not "until RELEASED": a routine run by the tap may have seen the release already)
+      dt_touch_wait_up_or_cmd();   // (not "until RELEASED": a routine run by the tap may have seen the release already)
     }
   }
   if (U.dirty && U.active) dt_render();

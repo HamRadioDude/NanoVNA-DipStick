@@ -313,9 +313,13 @@ static systime_t last_button_down_ticks;
 static uint16_t btn_check(void) { uint16_t v = q_btn; q_btn = 0; return v; }
 static uint16_t btn_wait_release(void) { return q_release; }
 // As the panel reports a tap: PRESSED once, DOWN while the finger stays, RELEASED once, then NONE
+static int sim_console_waiting;                     // a console command is queued for the sweep thread
+static bool dt_console_waiting(void) { return sim_console_waiting != 0; }
+static int sim_touch_stuck;                          // a touch sent over USB: it stays down until `release`
 static int touch_check(void) {
   if (q_touch_phase == 0) return EVT_TOUCH_NONE;
   if (q_touch_phase == 1) { q_touch_phase = 2; return EVT_TOUCH_PRESSED; }
+  if (sim_touch_stuck)    return EVT_TOUCH_DOWN;
   if (q_touch_phase < 5)  { q_touch_phase++; return EVT_TOUCH_DOWN; }
   q_touch_phase = 0; return EVT_TOUCH_RELEASED;
 }
@@ -672,6 +676,18 @@ int main(int argc, char **argv) {
     loop_once(); tap(120, L_BAR_H + (LM_TOUCH - L.top) * L_ROW_H + L_ROW_H / 2);
     expect("touch calibration by a tap starts only once the finger is up", L.sel == LM_TOUCH && touch_cal_runs == runs + 2 && touch_cal_finger_down == 0 && rotation == L_ROT_PORTRAIT);
     jog(-1); expect("the jog still works after it (nothing left waiting for a release)", L.sel == LM_TOUCH - 1); }
+  printf("6a. A touch held over USB does not block a console command (issue #93)\n");
+  { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push();
+    L.top = 0; L.sel = 0; L.dirty = true; loop_once();
+    sim_touch_stuck = 1; sim_console_waiting = 1;  // `touch` held, and a command queued behind it for this thread
+    tap(120, L_BAR_H + (LM_TUNE - L.top) * L_ROW_H + L_ROW_H / 2);   // would spin for ever if the wait ignored the command
+    expect("the tap was handled, and the wait for it to lift ended for the command", L.view == LV_TUNE && sim_finger_down());
+    operation_requested |= OP_TOUCH; dt_ui_input();
+    expect("a touch that is still down does nothing more", L.view == LV_TUNE);
+    sim_touch_stuck = 0; sim_console_waiting = 0;
+    for (int g = 0; g < 6; g++) { operation_requested |= OP_TOUCH; dt_ui_input(); }
+    expect("`release`: lifted, nothing else happened", L.view == LV_TUNE && !sim_finger_down());
+    for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); }
   L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(120, 160);
   expect("DUDE APPROVED after 5 taps", L.about_taps == 5); screen("about");
   L.view = LV_BANDS; L.sel = 20; screen("bands");

@@ -1016,6 +1016,7 @@ enum {
   MEASURE_END
 };
 #ifdef __DT_ANALYZER__
+bool dt_console_waiting(void);   // a console command is waiting for the sweep thread (main.c)
 typedef struct {
   freq_t lo, hi;
   const char *name;

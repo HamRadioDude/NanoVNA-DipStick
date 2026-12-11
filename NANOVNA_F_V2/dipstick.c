@@ -478,6 +478,7 @@ static int touch_sample(void) {
   touch_py = TC_Y0 + (b - config.touch[3]) * (TC_Y1 - TC_Y0) / config.touch[4];
   return 1;
 }
+static bool dt_console_waiting(void) { return false; }   // this port has no console
 static int touch_check(void) {
   int now = touch_sample();
   if (now && !touch_down) {                 // two readings that agree, so a glitch is not a tap

@@ -60,6 +60,11 @@ static char shell_line[VNA_SHELL_MAX_LENGTH];
 static char *shell_args[VNA_SHELL_MAX_ARGUMENTS + 1];
 static uint16_t shell_nargs;
 static volatile vna_shellcmd_t  shell_function = 0;
+#ifdef __DT_ANALYZER__
+// A console command is waiting for the sweep thread. DipStick's wait for a touch to lift ends on
+// this: a remote `touch` is lifted only by `release`, which can be queued behind that command.
+bool dt_console_waiting(void) { return shell_function != 0; }
+#endif
 
 #define ENABLED_DUMP_COMMAND
 // Allow get threads debug info
@@ -2969,6 +2974,13 @@ typedef struct {
 #define CMD_RUN_IN_UI   4
 // Command can run in load script
 #define CMD_RUN_IN_LOAD 8
+// Command uses the screen's bus (the LCD, or the SD card on the same bus). DipStick draws its
+// screens while the sweep thread is in ui_process(), so these must not run beside it (issue #80).
+#ifdef __DT_ONLY__
+#define CMD_USE_BUS     16
+#else
+#define CMD_USE_BUS     0
+#endif
 
 #ifdef DT_DEBUG
 VNA_SHELL_FUNCTION(cmd_dtlog);
@@ -2999,9 +3011,9 @@ static const VNAShellCommand commands[] =
     {"time"        , cmd_time        , CMD_RUN_IN_UI},
 #endif
 #ifdef ENABLE_SD_CARD_COMMAND
-    {"sd_list"     , cmd_sd_list     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"sd_read"     , cmd_sd_read     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"sd_delete"   , cmd_sd_delete   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"sd_list"     , cmd_sd_list     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_USE_BUS},
+    {"sd_read"     , cmd_sd_read     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_USE_BUS},
+    {"sd_delete"   , cmd_sd_delete   , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_USE_BUS},
 #endif
 #ifdef __VNA_ENABLE_DAC__
     {"dac"         , cmd_dac         , CMD_RUN_IN_LOAD},
@@ -3040,7 +3052,7 @@ static const VNAShellCommand commands[] =
     {"marker"      , cmd_marker      , CMD_RUN_IN_LOAD},
     {"edelay"      , cmd_edelay      , CMD_RUN_IN_LOAD},
     {"s21offset"   , cmd_s21offset   , CMD_RUN_IN_LOAD},
-    {"capture"     , cmd_capture     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"capture"     , cmd_capture     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_USE_BUS},
 #ifdef __VNA_MEASURE_MODULE__
     {"measure"     , cmd_measure     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
 #endif
@@ -3288,14 +3300,14 @@ static void VNAShell_executeLine(char *line)
   if (scp) {
     uint16_t cmd_flag = scp->flags;
     // Skip wait mutex if process UI
-    // Not with DipStick's screens. Stock sets SWEEP_UI_MODE while a menu waits for input
-    // and draws nothing, so a command may run beside it. DipStick draws its screens in
-    // that same call: `capture` run from the shell thread then turned the panel and used
-    // the screen bus and its buffer under the drawing, and the unit could hang (issue #80).
-    // The command waits for the sweep thread instead, as it does at any other moment.
-#ifndef __DT_ONLY__
-    if ((cmd_flag & CMD_RUN_IN_UI) && (sweep_mode&SWEEP_UI_MODE)) cmd_flag&=~CMD_WAIT_MUTEX;
-#endif
+    // Not for a command that uses the screen's bus, with DipStick's screens. Stock sets
+    // SWEEP_UI_MODE while a menu waits for input and draws nothing, so a command may run beside
+    // it. DipStick draws its screens in that same call: `capture` run from the shell thread then
+    // turned the panel and used the screen bus and its buffer under the drawing, and the unit
+    // could hang (issue #80). Those commands wait for the sweep thread, as at any other moment.
+    // Every other command still runs straight away. `touch` and `release` have to: the UI waits
+    // for the touch to lift inside the sweep thread, so a queued `release` never ran (issue #93).
+    if ((cmd_flag & CMD_RUN_IN_UI) && !(cmd_flag & CMD_USE_BUS) && (sweep_mode&SWEEP_UI_MODE)) cmd_flag&=~CMD_WAIT_MUTEX;
     // Break current sweep operation
     if (scp->flags & CMD_BREAK_SWEEP) operation_requested|=OP_CONSOLE;
     // Add function for run on sweep end or on break sweep

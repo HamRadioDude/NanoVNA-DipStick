@@ -115,6 +115,9 @@ static struct {
 bool dt_ui_active(void) { return L.active; }
 // Wait until nothing touches the screen
 static void l_touch_wait_up(void) { while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10); }
+// After a tap has been handled. A console command waiting for this thread ends the wait: with a
+// touch sent over USB, the `release` that lifts it may be queued behind that command (issue #93).
+static void l_touch_wait_up_or_cmd(void) { while (touch_check() != EVT_TOUCH_NONE && !dt_console_waiting()) chThdSleepMilliseconds(10); }
 
 static void l_rotate(void) { lcd_set_rotation((L_CFG_FLAGS & L_FLAG_ROT_ALT) ? L_ROT_PORTRAIT_ALT : L_ROT_PORTRAIT); }
 
@@ -1388,7 +1391,7 @@ static void dt_ui_input(void) {
       touch_position(&lx, &ly);                  // landscape panel coordinates
       if (L_CFG_FLAGS & L_FLAG_ROT_ALT) l_touch(ly, LCD_WIDTH - 1 - lx);
       else                              l_touch(LCD_HEIGHT - 1 - ly, lx);
-      l_touch_wait_up();   // (not "until RELEASED": a routine run by the tap may have seen the release already)
+      l_touch_wait_up_or_cmd();   // (not "until RELEASED": a routine run by the tap may have seen the release already)
     }
   }
   if ((L.dirty || L.live) && L.active) l_render();
