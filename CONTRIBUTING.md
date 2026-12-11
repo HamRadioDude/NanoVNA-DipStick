@@ -59,6 +59,14 @@ mixed one has to wait until every part of it can be checked.
   usually has to free the space it uses.
 - **Keep the screens simple.** DipStick answers "is my antenna (or cable)
   good, and what do I change?" Features that help with that fit best.
+- **One feature, every model that can hold it.** The H4, the F V2 and the
+  F V3 share their screens (`vna_modules/dt_ui.c` and `dt_screens.c`), so a
+  feature written for the H4 should also work on the F V2: build both and run
+  both simulators. DipStick Lite has its own screens and very little room, so
+  a feature goes there only if it fits. Fixes go to every model they apply
+  to. If something cannot go to a model, say why in the pull request. One
+  example: the call sign line is F V2 only, because the H4's RAM is nearly
+  full.
 - **Don't break saved data.** Calibrations, settings and saved results must
   survive an update. If you need a setting, look at how existing ones are
   stored in `config._reserved` before adding one.
