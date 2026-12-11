@@ -337,6 +337,7 @@ static void act(void) { operation_requested |= OP_LEVER; dt_ui_input(); loop_onc
 static void push(void)      { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_SINGLE_CLICK; act(); }
 static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_DOWN_LONG; act(); }
 static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
+static void jog_hold(int d, int ms) { hold_mask = d > 0 ? BUTTON_UP : BUTTON_DOWN; hold_until = sim_now + ms; jog(d); hold_until = 0; }
 static void tap(int x, int y) { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; /* portrait -> landscape panel */ q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once(); }
 static void key(int k) { tap(k * 60 + 30, 300); }
 static uint8_t fb_live[320][240][3];
@@ -389,6 +390,27 @@ int main(void) {
   long_push(); L.sel = LM_TUNE; push(); loop_once(); loop_once();
   expect("tune open", L.view == LV_TUNE && L.tune_f > 14000000 && L.tune_f < 14400000); live_check("tune");
   jog(1); live_check("tune after a step"); screen("tune");
+  printf("4b. Jog held: keeps going\n");
+  {
+    long_push(); L.sel = 0;
+    jog_hold(1, 300); expect("held 0.3 s: one step", L.sel == 1);
+    jog_hold(1, 1400); printf("     menu held 1.4 s: %d rows\n", L.sel - 1);
+    expect("menu held 1.4 s: about 9 rows, one at a time", L.sel - 1 >= 6 && L.sel - 1 <= 11);
+    jog(-1); expect("a plain jog still works after a hold", L.sel >= 6 && L.sel <= 11);
+    L.sel = LM_CHART; push(); loop_once();
+    { int m = L.marker; jog_hold(-1, 1400); printf("     chart marker held 1.4 s: %d points\n", m - L.marker);
+      expect("SWR Chart marker keeps moving when held", m - L.marker >= 12); }
+    long_push(); L.sel = LM_TUNE; push(); loop_once();
+    { freq_t f0 = L.tune_f; jog_hold(1, 5000); int n = (int)((L.tune_f - f0) / l_tune_steps[L.tune_step]);
+      printf("     Tune held 5 s: %d steps\n", n);
+      expect("held 5 s in Tune: speeds up (more than 50 steps)", n > 50); }
+    long_push(); L.sel = LM_CHECK; push(); loop_once();
+    { int b = dt_band, sv = config_saves; jog_hold(1, 2000);
+      expect("Antenna Check band: no repeat (each band is saved)", dt_band == (b + 1) % DT_BAND_COUNT && config_saves <= sv + 1); }
+    long_push(); L.sel = LM_CABLE; push();
+    { int c = L_CFG_COAX; jog_hold(1, 2000); expect("Cable Check coax: no repeat (each step is saved)", L_CFG_COAX == (c + 1) % L_COAX_COUNT); }
+    l_open_band(5);
+  }
   printf("5. Cable Check\n");
   long_push(); L.sel = LM_CABLE; push(); screen("cable_start");
   attached = PART_CABLE; cab_len = 15.39; cab_vf = 0.66; cab_k = 0.173; cab_end = 1;
