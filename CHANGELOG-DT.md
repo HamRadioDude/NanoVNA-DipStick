@@ -1,5 +1,27 @@
 # Dude Tested firmware changelog
 
+## DT-1.13 (4" NanoVNA-H4, experimental)
+
+- **The wrong-part check during calibration now holds on every band.** Until now
+  it judged by the size of the readings, and on the 800 to 1000 MHz range a LOAD
+  fitted at the OPEN step was only just caught on the unit measured (by one point
+  out of 201); other units would miss it. The check now looks at the shape: a real
+  OPEN and SHORT read close to equal and opposite, and a real LOAD sits well away
+  from both. The limits come from readings recorded on a real H4 (hardware 4.3_MS)
+  on all three ranges, and those readings are now part of the simulator tests.
+- A wrong OPEN is reported at the SHORT step, as "OPEN read like a LOAD". The OPEN
+  step itself cannot be judged alone. The calibration screen's tip now says so.
+- When a calibration warning appears on a range that goes above 300 MHz, it also
+  points to **Settings, Generator chip**. With the wrong chip selected, HF reads
+  fine and everything above 300 MHz reads wrong, which shows up as these warnings.
+- Antenna Check: "No dip: dummy load or lossy feedline?" now reads "NO DIP:
+  Broadband antenna, dummy load or lossy coax." Broadband antennas with a lossy
+  matching unit (the Comet CHA-250B type) really do read flat.
+- The `info` command over USB adds a DipStick support link, and marks the existing
+  donation line as NanoVNA-D's (DiSlord's).
+- DT-1.12 was run on a real H4 (4.3_MS) before this: it installs, keeps
+  calibrations, calibrates on all three ranges, and works over USB.
+
 ## DipStick for the NanoVNA-F V3, V0.1 (untested)
 
 - A first build for SYSJOINT's NanoVNA-F V3: `NanoVNA-FV3_DipStick-V0.1-untested.bin`

@@ -431,7 +431,8 @@ static void build_check(const dt_model_t *m) {
       dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, dir < 0 ? "below target" : "above target");
     }
   } else if (ok) {
-    dt_text(18, y + (ah - dt_font_body.height) / 2, &dt_font_body, T->para, DT_LEFT, "No dip: dummy load or lossy feedline?");
+    dt_text(18, y + 5, &dt_font_bodyb, T->para, DT_LEFT, "NO DIP");
+    dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, "Broadband antenna, dummy load or lossy coax.");
   }
   dt_hline(0, y + ah - 1, DT_W, 2, T->border);
   // Graph
@@ -650,15 +651,17 @@ static void build_cal_step(const dt_model_t *m) {
     dt_rect(35, y + 21, 2, 8, T->bg);
     dt_rect(35, y + 31, 2, 2, T->bg);
     const char *msg = NULL;
-    if (m->cal_warn == 4) {
+    int warn = m->cal_warn & 0x7F;
+    if (warn == 4) {
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, "OPEN read like a LOAD");
       msg = "Put the OPEN back on PORT 1 and press REDO OPEN.";
     } else {
       p = cat(b, "That reads like ");
-      p = cat(p, m->cal_warn == 1 ? "an OPEN" : m->cal_warn == 2 ? "a SHORT" : "a LOAD");
+      p = cat(p, warn == 1 ? "an OPEN" : warn == 2 ? "a SHORT" : "a LOAD");
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, dt_strdup(b));
       p = cat(b, "Step "); p = dt_fmt_uint(p, m->cal_step + 1); p = cat(p, " needs the ");
       p = cat(p, cal_part[m->cal_step]); cat(p, ". Check the part on PORT 1 and measure again.");
+      if (m->cal_warn & 0x80) msg = "Wrong part on PORT 1? If not, check Settings: Generator chip.";
     }
     wrap(60, y + 40, DT_W - 88, &dt_font_body, T->para, msg ? msg : dt_strdup(b), 17);
   } else {
@@ -666,7 +669,7 @@ static void build_cal_step(const dt_model_t *m) {
     dt_rect(27, y + 6, 2, 2, T->muted);
     dt_rect(27, y + 10, 2, 8, T->muted);
     wrap(50, y, DT_W - 68, &dt_font_body, T->muted,
-         "The parts are usually stamped O, S and L. Grab the wrong one and the check will catch it.", 18);
+         "The parts are usually stamped O, S and L. A wrong part is caught at the next step.", 18);
   }
   soft_keys(m);
 }

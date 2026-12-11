@@ -136,9 +136,11 @@ const char *info_about[]={
 #ifdef __DT_LITE__
   "Dude Tested edition: DipStick " DT_LITE_VERSION,
 #elif defined(__DT_ANALYZER__)
-  "Dude Tested edition DT-1.12 (portrait screens)",
+  // one entry, two lines: every entry of this table costs fixed RAM, and the H4 has none to spare
+  "Dude Tested edition DT-1.13 (portrait screens)" VNA_SHELL_NEWLINE_STR
+  "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #endif
-  "Donate support:",
+  "Donate support (NanoVNA-D, DiSlord):",
 //  "  https://paypal.me/DiSlord",
   "  WebMoney: Z313822869119",
   "Version: " VERSION " ["\

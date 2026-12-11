@@ -83,6 +83,40 @@ file. These units normally work, but one has been reported to lose its
 calibrations at power-off ([issue #34](../../issues/34)). See *128 KB units*
 in the [README](README.md#128-kb-units).
 
+## HF reads fine, but everything above 300 MHz is wrong, or calibration keeps warning on VHF/UHF and LoRa
+
+Check **Settings, Generator chip** on the H4 (and the H). Above 300 MHz the unit
+works from harmonics of its oscillator chip, and DipStick has to know which chip
+is fitted. With the wrong one selected, HF is unaffected and everything higher
+reads wrong: a good LOAD can read 8:1, and the calibration warns that a part
+"reads like" something else. The label on the back tells you which to pick:
+
+| Back label | Setting |
+|---|---|
+| 4.3_MS, 4.4_MS, 3.6_MS | MS5351 |
+| 4.4_ZK | SWC5351 |
+| No suffix (older units) | Si5351 |
+
+Change the setting, then calibrate that range again.
+
+## I put the wrong part on during calibration and it did not warn me
+
+It warns one step later than you might expect. The OPEN step cannot be judged
+alone, so a wrong part there is reported after you measure the SHORT, as "OPEN
+read like a LOAD", with a REDO OPEN key. A wrong part at the SHORT or LOAD step
+is reported at that step. From DT-1.13 this holds on all three ranges; before
+that, the 800 to 1000 MHz range could miss it.
+
+## Antenna Check says "NO DIP" (or "dummy load") on my antenna
+
+That message means the SWR barely changes across the sweep. For broadband
+antennas that use a lossy matching unit to stay low on every band, such as the
+Comet CHA-250B, that is the true picture: they are built to look like that. On a
+tuned antenna (a coil-loaded whip, a screwdriver, a hamstick) it is not normal
+and points to a calibration done with something connected, or very lossy coax.
+Quick check: with nothing connected the same setup should read a very high SWR,
+and with the 50 ohm load about 1.0.
+
 ## Does NanoVNA-Saver still work?
 
 Yes, over USB, as with the stock firmware. On the H4, builds before DT-1.10

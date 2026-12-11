@@ -74,7 +74,7 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 #define DT_C_MPS      299792458.0f
 
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
-#define DT_VERSION "DT-1.12"      // shown on the About screen (H4 and V2 builds)
+#define DT_VERSION "DT-1.13"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.14"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
 #ifdef DT_FV3                     // NanoVNA-F V3: its own version number (the same number is in NANOVNA_F_V2/Makefile)
@@ -584,6 +584,10 @@ static void dt_build_model(void) {
   case V_CAL_STEP:
     M.screen = DT_SCR_CAL_STEP; M.cal_name = dt_cal_name;
     M.cal_step = U.cal_step; M.cal_done_mask = U.cal_done; M.cal_warn = U.cal_warn; M.cal_busy = U.cal_busy;
+#if !defined(DT_V2)
+    // Above 300 MHz the H4 runs on harmonics: a wrong Generator chip setting makes every part read wrong
+    if (U.cal_warn && U.cal_warn != 4 && get_sweep_frequency(ST_STOP) > 300000000U) M.cal_warn |= 0x80;
+#endif
     M.key_wide_last = 1;
     if (U.cal_busy)      dt_set_keys("BACK", "MEASURING", NULL, NULL);
     else if (U.cal_warn == 4) dt_set_keys("BACK", "IGNORE", "REDO OPEN", NULL);
@@ -992,7 +996,6 @@ static void dt_cal_begin(uint8_t range) {
   dt_go(V_CAL_STEP, 0);
 }
 
-static float dt_mag(const float *v) { return vna_sqrtf(v[0] * v[0] + v[1] * v[1]); }
 
 // What the part just measured on PORT 1 looks like, 0 if it looks right;
 // 4 = the SHORT step shows the earlier OPEN was really a LOAD.
@@ -1002,25 +1005,32 @@ static float dt_mag(const float *v) { return vna_sqrtf(v[0] * v[0] + v[1] * v[1]
 // 300 MHz (the generator runs on harmonics), so an OPEN on one unit can read as
 // small as a LOAD does on another. With nothing to compare against yet, the
 // OPEN step is never judged alone: the SHORT step compares the two (issue #45).
+// Did the right part go on? Judged from the raw readings, by shape and not by size, so it holds on
+// every band and on units with a weak signal (issue #45 showed that size alone does not):
+//  - a real OPEN and SHORT are close to equal and opposite, so |o + s| is small next to |o - s|
+//    (0.05 to 0.2 measured on an H4 from 1.5 MHz to 1 GHz; 0.8 or more with a LOAD in either place);
+//  - a real LOAD sits well away from both (0.4 to 0.5 of the distance between them, measured).
+// The OPEN step cannot be judged alone; a wrong part there shows up at the SHORT step.
 static uint8_t dt_cal_check(uint8_t step) {
   int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, judged = 0;
+  if (step == 0) return 0;
   for (int i = 0; i < n; i++) {
     const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
-    if (step == 0) {
-      continue;
-    } else if (step == 1) {
-      judged++;
-      if (dt_mag(s) < 0.25f * dt_mag(o)) votes_load++;
-      else if (dt_mag(o) < 0.25f * dt_mag(s)) votes_open_load++;     // the OPEN step read far smaller
-      else if (s[0] * o[0] + s[1] * o[1] > 0) votes_open++;          // same direction as the open
+    judged++;
+    if (step == 1) {
+      float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
+      float dif2 = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
+      if (sum2 <= 0.16f * dif2) continue;                              // |o + s| <= 0.4 |o - s|: a proper pair
+      float mo2 = o[0] * o[0] + o[1] * o[1], ms2 = s[0] * s[0] + s[1] * s[1];
+      if (s[0] * o[0] + s[1] * o[1] > 0 && mo2 < 4 * ms2 && ms2 < 4 * mo2) votes_open++;   // the same part twice
+      else if (ms2 < mo2) votes_load++;                                // this step read far smaller: a load
+      else votes_open_load++;                                          // the OPEN step read far smaller
     } else {
-      judged++;
-      float mo = dt_mag(o), ms = dt_mag(s), ml = dt_mag(l);
-      if (ml > 0.25f * (mo + ms)) {                                   // a load reads far below both
-        float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
-        float dshort = (l[0] - s[0]) * (l[0] - s[0]) + (l[1] - s[1]) * (l[1] - s[1]);
-        if (dopen < dshort) votes_open++; else votes_short++;
-      }
+      float span2 = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
+      float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
+      float dshort = (l[0] - s[0]) * (l[0] - s[0]) + (l[1] - s[1]) * (l[1] - s[1]);
+      if (dopen < dshort) { if (dopen < 0.0625f * span2) votes_open++; }     // within a quarter of the way: that part again
+      else if (dshort < 0.0625f * span2) votes_short++;
     }
   }
   int half = judged / 2;

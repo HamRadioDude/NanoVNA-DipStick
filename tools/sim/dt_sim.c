@@ -227,7 +227,37 @@ static double complex part_gamma(int part, double f) {
 // weak_uhf: like a real H4 above 900 MHz, where the generator runs on harmonics and the raw signal is far weaker
 // weak_all: a unit whose raw signal is small on every band (an OPEN reads about 0.09)
 static int weak_uhf, weak_all;
+// real_h4: raw readings recorded from a real NanoVNA-H4 (hardware 4.3_MS, DT-1.12) over USB, at the
+// OPEN, SHORT and LOAD steps of the three calibration ranges. Between the listed points: straight lines.
+// load_scale makes the LOAD read that much larger, for a unit with a worse bridge than the one measured.
+static int real_h4; static double load_scale = 1.0;
+static const double h4_raw[][7] = {   // Hz, open re im, short re im, load re im
+  {1.5e6, 0.6606, -0.0001, -0.8798, -0.0051, 0.0088, -0.0012},
+  {31e6, 0.6589, -0.0609, -0.8747, 0.0874, 0.0087, -0.0052},
+  {45e6, 0.6564, -0.0884, -0.8697, 0.1262, 0.0146, -0.0083},
+  {152.5e6, 0.5961, -0.2726, -0.7656, 0.3772, 0.0070, -0.0268},
+  {260e6, 0.4918, -0.4483, -0.5944, 0.5897, -0.0086, -0.0416},
+  {367.5e6, 0.3243, -0.5658, -0.3425, 0.6930, -0.0288, -0.0480},
+  {475e6, 0.1641, -0.6363, -0.1328, 0.7086, -0.0507, -0.0490},
+  {800e6, -0.3129, -0.5914, 0.2461, 0.4881, -0.1092, -0.0102},
+  {850e6, -0.3685, -0.5612, 0.2674, 0.4497, -0.1161, -0.0032},
+  {900e6, -0.4159, -0.5338, 0.2809, 0.4175, -0.1223, 0.0032},
+  {901e6, -0.4454, -0.4631, 0.2982, 0.3621, -0.1181, 0.0128},
+  {950e6, -0.4763, -0.4105, 0.3013, 0.3210, -0.1199, 0.0214},
+  {1000e6, -0.4975, -0.3659, 0.3004, 0.2858, -0.1206, 0.0286},
+};
+static double complex h4_reading(int col, double f) {
+  int n = (int)(sizeof h4_raw / sizeof h4_raw[0]), k = 0;
+  while (k < n - 2 && f > h4_raw[k + 1][0]) k++;
+  double t = (f - h4_raw[k][0]) / (h4_raw[k + 1][0] - h4_raw[k][0]);
+  if (t < 0) t = 0;
+  if (t > 1) t = 1;
+  return (h4_raw[k][col] + t * (h4_raw[k + 1][col] - h4_raw[k][col])) + I * (h4_raw[k][col + 1] + t * (h4_raw[k + 1][col + 1] - h4_raw[k][col + 1]));
+}
 static double complex raw_reading(int part, double f) {
+  if (real_h4 && part == PART_OPEN) return h4_reading(1, f);
+  if (real_h4 && part == PART_SHORT) return h4_reading(3, f);
+  if (real_h4 && part == PART_LOAD) return load_scale * h4_reading(5, f);
   double gain = weak_all ? 0.09 : weak_uhf && f > 900e6 ? 0.15 : 0.93;
   return gain * part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9) + 0.02;
 }
@@ -606,6 +636,41 @@ int main(void) {
   key(0);
   dt_go(V_CAL_SETUP, 1); dt_select(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
   expect("slot 1 saved", slot_used[1]);
+
+  printf("3c. The wrong-part check against readings recorded from a real H4, all three ranges\n");
+  real_h4 = 1;
+  for (int r = 0; r < 3; r++) {
+    static const char *const rn[3] = {"HF ALL", "VHF/UHF", "LoRa"};
+    char t[96];
+    for (int worse = 0; worse < 2; worse++) {
+      load_scale = worse ? 1.3 : 1.0;                // a unit whose LOAD reads 30% larger than the one measured
+#define CALSTART() (dt_go(V_CAL_SETUP, r), dt_select())
+#define T(x) (snprintf(t, sizeof t, "%s%s: %s", rn[r], worse ? " (worse unit)" : "", x), t)
+      CALSTART(); attached = PART_OPEN; push(); attached = PART_SHORT; push();
+      expect(T("OPEN then SHORT accepted"), U.cal_step == 2 && !U.cal_warn);
+      attached = PART_LOAD; push(); expect(T("LOAD accepted, calibration done"), U.view == V_CAL_DONE);
+      CALSTART(); attached = PART_LOAD; push(); expect(T("LOAD at the OPEN step passes for now"), U.cal_step == 1 && !U.cal_warn);
+      attached = PART_SHORT; push(); expect(T("...and is caught at the SHORT step"), U.cal_warn == 4);
+      key(0);
+      CALSTART(); attached = PART_OPEN; push(); attached = PART_LOAD; push(); dt_build_model();
+      expect(T("LOAD at the SHORT step caught"), U.cal_warn == 3);
+      expect(T("Generator chip hint only above 300 MHz"), ((M.cal_warn & 0x80) != 0) == (r > 0));
+      if (!worse && r == 2) shot("cal_warn_generator_hint");
+      key(0);
+      CALSTART(); attached = PART_OPEN; push(); push(); expect(T("OPEN left on at the SHORT step caught"), U.cal_warn == 1);
+      key(0);
+      CALSTART(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); push();
+      expect(T("SHORT left on at the LOAD step caught"), U.cal_warn == 2);
+      attached = PART_OPEN; push(); expect(T("OPEN at the LOAD step caught"), U.cal_warn == 1);
+      key(0);
+#undef T
+#undef CALSTART
+    }
+  }
+  real_h4 = 0; load_scale = 1.0;
+  dt_go(V_CAL_SETUP, 1); dt_select(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  dt_go(V_CAL_SETUP, 0); dt_select(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  dt_go(V_CAL_SETUP, 2); dt_select(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
 
   printf("4. Antenna Check: 20m dipole resonant at 14.050 MHz\n");
   attached = PART_ANTENNA;
