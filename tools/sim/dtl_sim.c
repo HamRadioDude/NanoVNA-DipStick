@@ -385,6 +385,52 @@ int main(void) {
   printf("3. SWR chart\n");
   long_push(); L.sel = LM_CHART; push(); loop_once();
   expect("chart open", L.view == LV_CHART); for (int i = 0; i < 5; i++) jog(1); res[0].fr = 14.10e6; live_check("chart"); screen("chart");
+  printf("3b. HF Overview (an EFHW for 40/20/15/10 m)\n");
+  {
+    typeof(res[0]) keep = res[0];
+    // An end-fed half-wave through its transformer: near 50 ohm on the fundamental
+    // and each harmonic, the harmonics a little high, as real ones run
+    res[0].fr = 7.10e6; res[0].rr = 52; res[0].q = 14;
+    res[1].fr = 14.25e6; res[1].rr = 58; res[1].q = 16;
+    res[2].fr = 21.45e6; res[2].rr = 64; res[2].q = 18;
+    res[3].fr = 28.70e6; res[3].rr = 72; res[3].q = 20;
+    n_res = 4;
+    long_push(); L.sel = LM_HF;
+    { bool u = slot_used[0]; slot_used[0] = false; push();
+      expect("no HF calibration: says so, sweep left alone", L.view == LV_HF && !L.hf_ok); screen("hf_no_cal");
+      key(0); expect("CAL goes to Calibrate", L.view == LV_CAL_SETUP); slot_used[0] = u; }
+    long_push(); L.sel = LM_HF; push(); loop_once();
+    expect("HF Overview sweeps 1.5-31 MHz", L.view == LV_HF && L.hf_ok && frequency0 == 1500000 && frequency1 == 31000000 && L.have);
+    // As on the device: opened with no sweep yet, then only sweep redraws. The band
+    // names in the table must still be there (they were drawn on a full redraw only)
+    { int ink = 0; for (int y = 198; y < 276; y++) for (int x = 8; x < 48; x++) if (fb[y][x][0] > 100) ink++;
+      expect("band names in the table after the first sweeps", ink > 200); }
+    printf("   best SWR:");
+    for (int k = 0; k < L_HF_BANDS; k++) printf(" %s %.2f", dt_bands[k].name, l_hf_best(k));
+    printf("\n");
+    expect("40m good", l_hf_best(3) < 1.5f);
+    expect("20m and 15m under 2", l_hf_best(5) < 2.0f && l_hf_best(7) < 2.0f);
+    expect("10m under 2.5", l_hf_best(9) < 2.5f);
+    expect("30m and 17m high (no harmonic there)", l_hf_best(4) > 3.0f && l_hf_best(6) > 3.0f);
+    { int nan = 0; for (int k = 0; k < L_HF_BANDS; k++) if (l_hf_best(k) != l_hf_best(k)) nan++;
+      expect("no band reads NaN (160m and 80m are off the scale here)", nan == 0 && l_hf_best(0) > 10.0f && l_hf_best(1) > 10.0f); }
+    screen("hf_overview");
+    live_check("hf overview");
+    // Marker: jog, and a tap on the chart (not on the band table)
+    { int m = L.marker; jog(1); expect("jog moves the marker", L.marker == m + 2); }
+    { int m = L.marker; tap(120, 240); expect("a tap on the band table leaves the marker", L.marker == m); }
+    tap(L_CHART_X + (int)((21.3e6 - 1.5e6) / 29.5e6 * (L_CHART_W - 1)), 100);
+    expect("a tap on the chart moves the marker to 15m", l_hf_band_at(getFrequency(L.marker)) == 7);
+    screen("hf_marker_15m");
+    key(0); loop_once();
+    expect("ZOOM opens Antenna Check on 15m", L.view == LV_CHECK && dt_band == 7 && frequency0 < 21000000 && frequency1 > 21450000);
+    screen("hf_zoom_15m");
+    // Back out of HF Overview restores the band's own sweep
+    long_push(); L.sel = LM_HF; push(); loop_once();
+    long_push(); expect("leaving restores the band sweep", L.view == LV_MENU && L.sel == LM_HF && frequency1 < 31000000 && dt_band == 7);
+    n_res = 1; res[0] = keep;
+    l_open_band(5);
+  }
   printf("4. Tune Mode\n");
   long_push(); L.sel = LM_TUNE; push(); loop_once(); loop_once();
   expect("tune open", L.view == LV_TUNE && L.tune_f > 14000000 && L.tune_f < 14400000); live_check("tune");
