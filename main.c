@@ -2969,6 +2969,9 @@ typedef struct {
 #define CMD_RUN_IN_UI   4
 // Command can run in load script
 #define CMD_RUN_IN_LOAD 8
+// Remote input (touch / release): never draws, so with DipStick's screens it may still
+// run in the shell thread while the sweep thread is in the UI (see VNAShell_executeLine)
+#define CMD_UI_INPUT    16
 
 #ifdef DT_DEBUG
 VNA_SHELL_FUNCTION(cmd_dtlog);
@@ -3046,8 +3049,8 @@ static const VNAShellCommand commands[] =
 #endif
 #ifdef __REMOTE_DESKTOP__
     {"refresh"     , cmd_refresh     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"touch"       , cmd_touch       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-    {"release"     , cmd_release     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
+    {"touch"       , cmd_touch       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_UI_INPUT},
+    {"release"     , cmd_release     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_UI_INPUT},
 #endif
     {"vbat"        , cmd_vbat        , CMD_RUN_IN_LOAD},
     {"tcxo"        , cmd_tcxo        , CMD_RUN_IN_LOAD},
@@ -3295,6 +3298,12 @@ static void VNAShell_executeLine(char *line)
     // The command waits for the sweep thread instead, as it does at any other moment.
 #ifndef __DT_ONLY__
     if ((cmd_flag & CMD_RUN_IN_UI) && (sweep_mode&SWEEP_UI_MODE)) cmd_flag&=~CMD_WAIT_MUTEX;
+#else
+    // Except remote input. After a `touch`, the UI waits in ui_process() for the touch to
+    // end, and only `release` ends it: queued for the sweep thread, `release` would never
+    // run and both threads would wait for good (issue #93). `touch` and `release` only set
+    // the touch state and draw nothing, so they run at once, as before #80's fix.
+    if ((cmd_flag & CMD_UI_INPUT) && (sweep_mode&SWEEP_UI_MODE)) cmd_flag&=~CMD_WAIT_MUTEX;
 #endif
     // Break current sweep operation
     if (scp->flags & CMD_BREAK_SWEEP) operation_requested|=OP_CONSOLE;
