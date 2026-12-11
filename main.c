@@ -138,7 +138,7 @@ const char *info_about[]={
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #elif defined(__DT_ANALYZER__)
   // one entry, two lines: every entry of this table costs fixed RAM, and the H4 has none to spare
-  "Dude Tested edition DT-1.13 (portrait screens)" VNA_SHELL_NEWLINE_STR
+  "Dude Tested edition DT-1.14 (portrait screens)" VNA_SHELL_NEWLINE_STR   // keep in step with DT_VERSION in dt_ui.c
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #endif
   "Donate support (NanoVNA-D, DiSlord):",

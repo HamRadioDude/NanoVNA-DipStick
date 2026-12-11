@@ -1,5 +1,33 @@
 # Dude Tested firmware changelog
 
+## DT-1.14 (4" NanoVNA-H4, experimental)
+- **The main menu is shorter.** It had grown to 11 entries. It now has 8:
+  Antenna Check, Multi-band Scan, Tune Mode, Cable Check, Saved Results,
+  Calibrate, Settings and Advanced. The SWR, Smith and R + jX charts and Coax
+  Test moved under **Advanced**, one press further away. Hold the push in a
+  chart or in Coax Test to return to Advanced, and again for the main menu.
+  New technical screens will go under Advanced, so the first screen stays
+  short.
+- The help line under the main menu shows again. With 11 rows there was no
+  room for it. Each entry also has the right line: a missing Coax Test line
+  had shifted the ones after it (found and fixed by tanganyika).
+- **Fixed: the wrong-part check during calibration could reject a correct
+  kit** on a unit with a weak signal near 1 GHz (issue #72, found and measured
+  by NickLD on a 2.8" H; the H4 uses the same rule). The SHORT step now warns
+  only when the parts are clearly wrong. Where it is not clear, the LOAD step
+  settles it: a LOAD that reads the same as the OPEN step did shows "OPEN and
+  LOAD match" and offers REDO OPEN. On some units, on the 800 to 1000 MHz
+  range, a LOAD at the OPEN step is caught one step later than in DT-1.13.
+- **Fixed: the `capture` command over USB could hang the unit** when it
+  arrived while a live screen was drawing (issue #80, reported on Lite by
+  raveofthewaves; the H4 has the same code). Found by reading the code; not
+  yet confirmed on hardware.
+- ITU Region 1: 60m now spans the UK allocation, 5.2585 to 5.4065 MHz, which
+  also covers the 5.3515 to 5.3665 MHz most of Region 1 has (by tanganyika).
+  Regions 2 and 3 are unchanged.
+- Experimental: not yet run on a real H4. DT-1.13 stays the tested version
+  until this one is confirmed.
+
 ## DipStick Lite 0.13 (2.8" NanoVNA-H, experimental)
 - **Fixed: on a unit with a weak signal near 1 GHz, the LoRa/33cm range could
   not be calibrated** (issue #72, found and measured by NickLD). The wrong-part
