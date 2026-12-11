@@ -10,11 +10,16 @@
  *   Touch    XPT2046 type, SCK PB3, MISO PB4, MOSI PB5, CS PD6
  *   Battery  PC0 (ADC channel 10), half the battery voltage
  *   Flash    1 MB in two banks; the second bank (0x08080000) is free for us
+ *
+ * Rev.C (DT_FV2_REVC): GigaDevice Cortex-M3 (very likely a GD32F103VE) at 84 MHz, 512 KB flash,
+ * 64 KB RAM, another screen (ID 008000). The Artery-only register bits must not be used there.
  */
 #include <string.h>
 #include "hw.h"
+#ifndef DT_FV2_REVC
 #include "otm8009a_init.h"
 #include "lcd_panels.h"
+#endif
 
 #define RCC_CR      REG(0x40021000)
 #define RCC_CFGR    REG(0x40021004)
@@ -83,6 +88,16 @@ int hw_clock_init(void) {
   FLASH_ACR = 0x12;
   RCC_CR |= 1u << 16;                           /* crystal on */
   if (wait_set(&RCC_CR, 1u << 17, 1u << 17, 3000000)) {
+#ifdef DT_FV2_REVC
+    /* 12 MHz x 7 = 84 MHz, APB1 /2, APB2 /1, ADC = APB2 /8 = 10.5 MHz */
+    RCC_CFGR = (5u << 18) | (1u << 16) | (4u << 8) | (3u << 14);
+    RCC_CR |= 1u << 24;
+    if (wait_set(&RCC_CR, 1u << 25, 1u << 25, 3000000)) {
+      RCC_CFGR |= 2;
+      if (wait_set(&RCC_CFGR, 0xC, 8, 3000000)) { systick(84000000); return 1; }
+      RCC_CFGR &= ~3u;
+    }
+#else
     /* 12 MHz x 14 = 168 MHz (bit 31 = PLL range above 72 MHz), APB1 /2, APB2 /2, ADC = APB2 /4 = 21 MHz */
     RCC_CFGR = (1u << 31) | (0xCu << 18) | (1u << 16) | (4u << 8) | (4u << 11) | (1u << 14);
     RCC_CR |= 1u << 24;
@@ -98,6 +113,7 @@ int hw_clock_init(void) {
       RCC_CFGR &= ~3u;
       RCC_MISC2 &= ~0x30u;
     }
+#endif
     RCC_CR &= ~(1u << 24);
     wait_set(&RCC_CR, 1u << 25, 0, 2000000);
   }
@@ -145,6 +161,7 @@ static void lcd_reg(uint16_t r, uint16_t v) { LCD_CMD = r; LCD_DAT = v; }
 uint8_t lcd_id[3];
 uint8_t lcd_alt;                                     /* 1 = the right key was held at power-on: second set for ID 00 80 00 */
 
+#ifndef DT_FV2_REVC
 static void lcd_send_otm(void) {
   unsigned n = sizeof otm_init / sizeof otm_init[0] - 2;   /* last two words are an end marker */
   for (unsigned i = 0; i < n;) {
@@ -167,6 +184,7 @@ static void lcd_send(const uint16_t *t, unsigned words) {
   }
 }
 #define LCD_SEND(t) lcd_send(t, sizeof t / sizeof t[0])
+#endif
 
 static void lcd_read_id(void) {
   LCD_CMD = 0x0400; lcd_id[0] = (uint8_t)LCD_DAT;
@@ -176,6 +194,7 @@ static void lcd_read_id(void) {
 
 void lcd_init(void) {
   lcd_read_id();
+#ifndef DT_FV2_REVC            /* Rev.C: the bootloader has set the panel up, and that is left as it is */
   lcd_alt = (G_IDR(GPIOC) >> 7) & 1;
   if (lcd_id[0] == 0x00 && lcd_id[1] == 0x40 && lcd_id[2] == 0x00) {
     /* The panel this port was written on. The bootloader has already reset it; send the full
@@ -196,6 +215,7 @@ void lcd_init(void) {
     else if (a == 0x00 && b == 0x80 && c == 0x00) { if (lcd_alt) LCD_SEND(lcd_nt_alt); else LCD_SEND(lcd_nt_default); }
     else                                          lcd_send_otm();
   }
+#endif
   /* DipStick's orientation: native portrait 480 x 800, ports on top. */
   lcd_reg(0x3600, 0x00);
   lcd_reg(0x3A00, 0x55);                              /* 16-bit colour */
@@ -232,7 +252,19 @@ int text_width(const dt_font_t *f, const char *s) {
   return w;
 }
 
-static uint8_t tbuf[LCD_W * 48];     /* alpha line buffer, so glyphs can overlap without erasing */
+/* alpha line buffer, so glyphs can overlap without erasing */
+#define TBUF_PX (LCD_W * 48)
+#ifdef DT_FV2_REVC                   /* short of RAM: two pixels a byte */
+static uint8_t tbuf[TBUF_PX / 2];
+#define TB_GET(i) tb_get(i)
+static int  tb_get(int i) { return (tbuf[i >> 1] >> ((i & 1) * 4)) & 15; }
+static void tb_max(int i, int a) {
+  if (a > tb_get(i)) tbuf[i >> 1] = (uint8_t)(i & 1 ? (tbuf[i >> 1] & 0x0F) | (a << 4) : (tbuf[i >> 1] & 0xF0) | a);
+}
+#else
+static uint8_t tbuf[TBUF_PX];
+#define TB_GET(i) tbuf[i]
+#endif
 void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align, const char *s) {
   if (align == 1) x -= text_width(f, s) / 2;
   if (align == 2) x -= text_width(f, s);
@@ -256,8 +288,12 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
   if (rgt > LCD_W) rgt = LCD_W;
   if (bot > LCD_H) bot = LCD_H;
   int bw = rgt - lft, bh = bot - top;
-  if (bw <= 0 || bh <= 0 || bw * bh > (int)sizeof tbuf) return;
+  if (bw <= 0 || bh <= 0 || bw * bh > TBUF_PX) return;
+#ifdef DT_FV2_REVC
+  memset(tbuf, 0, (size_t)(bw * bh + 1) / 2);
+#else
   memset(tbuf, 0, (size_t)(bw * bh));
+#endif
   for (; *s; s++) {
     uint8_t ch = *s;
     if (ch < f->first || ch > f->last) continue;
@@ -272,14 +308,18 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
       for (int k = 0; k < run && pos < n; k++, pos++) {
         int px = gx + pos % w, py = gy + pos / w;
         if (px >= 0 && px < bw && py >= 0 && py < bh) {
+#ifdef DT_FV2_REVC
+          tb_max(py * bw + px, a);
+#else
           uint8_t *t = &tbuf[py * bw + px];
           if (a > *t) *t = (uint8_t)a;
+#endif
         }
       }
     }
   }
   lcd_window(lft, top, bw, bh);
-  for (int i = 0; i < bw * bh; i++) LCD_DAT = ramp[tbuf[i]];
+  for (int i = 0; i < bw * bh; i++) LCD_DAT = ramp[TB_GET(i)];
 }
 
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px) {
@@ -350,12 +390,22 @@ int touch_raw(int *x, int *y) {
   return 1;
 }
 
-/* ---- second flash bank ---- */
+/* ---- flash for settings and calibrations: the second bank's registers, on Rev.C the only bank's ---- */
+#ifdef DT_FV2_REVC
+#define FL_UNLOCK2 REG(0x40022004)
+#define FL_STS2    REG(0x4002200C)
+#define FL_CTRL2   REG(0x40022010)
+#define FL_ADDR2   REG(0x40022014)
+#else
 #define FL_UNLOCK2 REG(0x40022044)
 #define FL_STS2    REG(0x4002204C)
 #define FL_CTRL2   REG(0x40022050)
 #define FL_ADDR2   REG(0x40022054)
+#endif
 static int fl_wait(void) {
+#ifdef DT_FV2_REVC
+  __asm volatile ("dsb"); spin(40);               /* the busy flag may come up late */
+#endif
   for (uint32_t n = 0; n < 4000000u; n++) {
     uint32_t st = FL_STS2;
     if (!(st & 1)) {                              /* not busy */
@@ -370,7 +420,7 @@ static void fl_unlock(void) {
   if (FL_CTRL2 & 0x80) { FL_UNLOCK2 = 0x45670123; FL_UNLOCK2 = 0xCDEF89AB; }
 }
 static int fl_inside(uint32_t addr, uint32_t len) {
-  return addr >= FLASH2_BASE && len <= 0x80000u && addr + len <= FLASH2_BASE + 0x80000u;
+  return addr >= FLASH2_BASE && len <= FLASH2_SIZE && addr + len <= FLASH2_BASE + FLASH2_SIZE;
 }
 int flash2_erase(uint32_t addr, uint32_t len) {
   if (!fl_inside(addr, len) || (addr & (FLASH2_SECTOR - 1))) return 0;

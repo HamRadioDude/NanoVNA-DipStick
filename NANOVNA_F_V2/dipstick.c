@@ -123,7 +123,7 @@ typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo
 float dt_port_z(void);
 
 //------------------------------------------------------------------------------
-// What is kept in flash (second bank; the stock firmware's own data is in the first)
+// What is kept in flash (addresses in hw.h, clear of the stock firmware's own data)
 //------------------------------------------------------------------------------
 #define FV2_MAGIC      0x44543246u                  // "F2TD"
 #define CONFIG_ADDR    (FLASH2_BASE)                // 1 sector
@@ -225,8 +225,13 @@ static void chThdSleepMilliseconds(int ms) {
 //------------------------------------------------------------------------------
 // Sweep and calibration
 //------------------------------------------------------------------------------
-#define NSAMP_SWEEP 900u                    // 0.6 ms a reading
-#define NSAMP_CAL   3000u                   // 2 ms a reading while calibrating
+#ifdef DT_FV2_REVC                          // half the sample rate
+#define NSAMP_SWEEP 450u                    // 0.6 ms a reading
+#define NSAMP_CAL   1500u                   // 2 ms a reading while calibrating
+#else
+#define NSAMP_SWEEP 900u
+#define NSAMP_CAL   3000u
+#endif
 static uint32_t sweep_nsamp = NSAMP_SWEEP;
 static void input_poll(void);
 
@@ -581,6 +586,18 @@ static void stop(const char *a, const char *b) {
   for (;;) delay_ms(100);
 }
 
+#ifdef DT_FV2_REVC
+// The processor hit a fault (startup.c comes here on a fresh stack): show where, to be photographed
+__attribute__((noreturn)) void fault_show(const uint32_t *frame) {
+  char b[32] = "at ", *p = b + 3;
+  if ((uint32_t)frame >= 0x20000000u && (uint32_t)frame <= 0x2000FFE0u) p = fmt_hex(p, frame[6], 8);
+  memcpy(p, "  cause ", 8);
+  fmt_hex(p + 8, REG(0xE000ED28), 8);
+  stop("DipStick crashed", b);
+  for (;;) {}
+}
+#endif
+
 int main(void) {
   __asm volatile ("cpsid i");
   for (int n = 0; n < 3; n++) { NVIC_ICER(n) = 0xFFFFFFFF; NVIC_ICPR(n) = 0xFFFFFFFF; }
@@ -598,6 +615,12 @@ int main(void) {
   text(LCD_W / 2, 380, &dt_font_big, C_ACCENT, C_BG, 1, "DipStick");
   int rf = rf_init();
   if (!(rf & RF_ADC_RUNNING)) stop("Receiver sampling did not start", "Please report this.");
+#ifdef DT_FV2_REVC
+  if (!(rf & RF_SI5351_FOUND)) {            // carry on: the screens can still be tried
+    text(LCD_W / 2, 440, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
+    delay_ms(3000);
+  }
+#endif
 
   config_load();
   if (load_properties(0)) {                 // like NanoVNA-D: start on the first saved calibration, if there is one

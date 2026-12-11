@@ -77,13 +77,18 @@ enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX
 #define DT_VERSION "DT-1.12"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.13"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
+#ifdef DT_FV2_REVC
+#define DT_FV2_NAME "NanoVNA-F V2 Rev.C "
+#else
+#define DT_FV2_NAME "NanoVNA-F V2 port "
+#endif
 // About line with the screen ID added, filled in by the port at start-up (dt_fv2_set_lcd). The ID
 // is what tells the F V2's different LCD panels apart, so it is the first thing to ask for in a report.
 static char dt_fv2_about[56];
 static void dt_fv2_set_lcd(const uint8_t id[3]) {
   static const char base[] = DT_FV2_VERSION " \x80 LCD ", hex[] = "0123456789ABCDEF";
   char *q = dt_fv2_about;
-  for (const char *b = "NanoVNA-F V2 port "; *b;) *q++ = *b++;
+  for (const char *b = DT_FV2_NAME; *b;) *q++ = *b++;
   for (const char *b = base; *b;) *q++ = *b++;
   for (int k = 0; k < 3; k++) { *q++ = hex[id[k] >> 4]; *q++ = hex[id[k] & 15]; }
   *q = 0;
@@ -654,7 +659,7 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
     M.stamp = U.about_taps >= 5;                     // easter egg: tap the About screen 5 times
 #if defined(DT_FV2)
-    M.version = dt_fv2_about[0] ? dt_fv2_about : DT_VERSION " \x80 NanoVNA-F V2 port " DT_FV2_VERSION;
+    M.version = dt_fv2_about[0] ? dt_fv2_about : DT_VERSION " \x80 " DT_FV2_NAME DT_FV2_VERSION;
 #elif defined(DT_V2)
     M.version = DT_VERSION " \x80 V2_2 / SAA-2N port";
 #else

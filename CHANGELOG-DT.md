@@ -1,5 +1,11 @@
 # Dude Tested firmware changelog
 
+## DipStick for the NanoVNA-F V2, next version (experimental)
+- New: a build for Rev.C units (`make -C NANOVNA_F_V2 REVC=1`). Their processor
+  has less memory, so the standard file stops at `Running APP...`. Rev.C also
+  has other signal generator chips above 135 MHz. Tested on one unit, with
+  screen ID `008000`.
+
 ## DT-1.12 (4" NanoVNA-H4, experimental)
 - Fixed: the OPEN calibration step could warn "That reads like a LOAD" with an
   OPEN fitted, on a unit whose raw signal is small. This is the same fault
