@@ -14,7 +14,9 @@ forgotten, and others can see what's already reported or planned.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.13** (tested on a real H4, hardware 4.3_MS). What's new in each version is in
+**Current version: DT-1.13** (tested on a real H4, hardware 4.3_MS). Newer
+test builds that haven't run on hardware yet are on the Releases page as
+pre-releases. What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
@@ -38,7 +40,7 @@ DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
 Check, Coax Test and the calibration wizard, in portrait with the ports on top,
 in DipStick's smooth fonts.
 
-**Current version: Lite 0.12** (experimental, pre-release on the Releases page; tested on a real 2.8" H through the Smith file below).
+**Current version: Lite 0.12** (experimental, pre-release on the Releases page). The Smith file below is the one that has run on a real 2.8" H. Newer test builds are on the Releases page as pre-releases.
 New in 0.12: the wrong-part check during calibration now holds on every range, and a flat reading says "NO DIP: broadband antenna, dummy load or lossy coax."
 
 **Want a Smith chart on the H?** There is a second, experimental file, `NanoVNA-H_DipStick-Lite-0.12-smith-experimental.bin`. It adds Menu → Smith Chart and leaves out SD card support (the SD console commands and `config.ini` at power-on) to make room. Lite's screens never used the card. Please report how it goes in [Issues](../../issues).
@@ -352,13 +354,15 @@ on a chart, tap to put the marker there. Tap a title with a **?** for help.
 ## Building
 
 ```
-git clone --recurse-submodules https://github.com/hamradiodude/<this-repo>.git
-cd <this-repo>
+git clone https://github.com/HamRadioDude/NanoVNA-DipStick.git
+cd NanoVNA-DipStick
 make TARGET=F303          # build/H4.bin  (DipStick, NanoVNA-H4)
 make TARGET=F072          # build/H.bin   (DipStick Lite, 2.8" NanoVNA-H)
 ```
 Needs `arm-none-eabi-gcc` (tested with 13.2). Run `make clean` between the two
 targets.
+With the unit in update mode, `make TARGET=F303 flash` (or `TARGET=F072`) writes
+the build with dfu-util.
 
 ### Source map
 
