@@ -360,6 +360,10 @@
 
 - Add simulator coverage for text placed exactly at the right edge, where
   clipping must return safely when no drawable area remains.
+## DipStick Lite themes (contribution)
+
+- Add selectable display palettes, saved in Lite settings and restored on the
+  next start while preserving the other settings.
 
 ## DT-1.13 (4" NanoVNA-H4, experimental)
 
