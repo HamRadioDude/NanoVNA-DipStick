@@ -480,6 +480,22 @@ int main(void) {
     expect("no reading: no battery field", l_bat_pct == -1 && l_bat_w == 0 && ink == 0);
     sim_vbat = 3950;
   }
+  printf("9. The strip between a list and the keys\n");
+  {
+    int y0 = L_BAR_H + L_ROWS * L_ROW_H;
+    l_open_band(5); l_go(LV_CHECK, 0); loop_once(); loop_once();   // its SWR graph reaches into that strip
+    long_push(); expect("back on the menu", L.view == LV_MENU);
+    int ink = 0; for (int y = y0; y < L_KEYS_Y; y++) for (int x = 0; x < L_W; x++) if (fb[y][x][0] | fb[y][x][1] | fb[y][x][2]) ink++;
+    expect("nothing left over from Antenna Check under the list", ink == 0);
+    screen("menu_strip_clear");
+    L.sel = 0; L.top = 0; L.dirty = true; l_render();
+    uint8_t fl = L_CFG_FLAGS, bd = L_CFG_BAND;
+    tap(120, y0 + (L_KEYS_Y - y0) / 2);
+    expect("a tap under the last row opens nothing (it was the hidden next row)", L.view == LV_MENU && L.sel == 0 && L_CFG_FLAGS == fl && L_CFG_BAND == bd);
+    L.view = LV_BANDS; L.sel = 0; L.top = 0; L.dirty = true; l_render();
+    tap(120, y0 + 4); expect("same on the band list", L.view == LV_BANDS && L.sel == 0);
+    tap(120, y0 - 4); expect("the last row on screen still opens", L.view == LV_CHECK && dt_band == L_ROWS - 1);
+  }
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 }
