@@ -4,29 +4,48 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Thanks for testing DipStick! The more of this you fill in, the faster it gets fixed.
+      value: >
+        Thanks for testing DipStick! The more of this you fill in, the faster it
+        gets fixed. Please leave out personal details such as addresses, phone
+        numbers and serial numbers.
+  - type: dropdown
+    id: model
+    attributes:
+      label: Which NanoVNA?
+      options:
+        - 4" NanoVNA-H4 (DipStick)
+        - 2.8" NanoVNA-H (DipStick Lite)
+        - NanoVNA-F V2 (DipStick for the F V2)
+        - Another model
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
       label: DipStick version
-      description: Settings → About (for example DT-1.04)
+      description: From the About screen (for example DT-1.12, Lite 0.11 or V0.13)
     validations:
       required: true
   - type: input
     id: hardware
     attributes:
-      label: H4 hardware version
-      description: On the back label (for example 4.3_MS or 4.4_ZK)
+      label: Hardware version
+      description: On the back label or the board (for example 4.3_MS or 4.4_ZK on an H4, Rev.D on an F V2)
+  - type: input
+    id: lcd
+    attributes:
+      label: Screen ID (NanoVNA-F V2 only)
+      description: Switch on holding the middle key. The top line of the update screen ends in LCD and six digits (for example LCD:004000). About shows it too.
   - type: input
     id: nvm
     attributes:
-      label: Flash size (NVM size)
-      description: If you used STM32CubeProgrammer, Target information → NVM size (256 KB or 128 KB)
+      label: Flash size (H4 flashing problems only)
+      description: In STM32CubeProgrammer, Target information → NVM size (256 KB or 128 KB)
   - type: dropdown
     id: gen
     attributes:
-      label: Settings → Generator chip
-      options: [Si5351, MS5351, SWC5351, "Not sure"]
+      label: Generator chip setting (H4 and H)
+      options: [Si5351, MS5351, SWC5351, "Not sure", "Does not apply"]
   - type: textarea
     id: what
     attributes:
@@ -37,5 +56,5 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Flashing log (if it's a flashing problem)
+      label: Flashing log or PC program messages (if it's a flashing or USB problem)
       render: text

@@ -7,6 +7,16 @@ body:
       value: >
         DipStick is close to full (flash and RAM), so new features need to earn
         their place: does it help someone check or tune an antenna or a cable?
+  - type: dropdown
+    id: model
+    attributes:
+      label: Which NanoVNA is it for?
+      options:
+        - 4" NanoVNA-H4 (DipStick)
+        - 2.8" NanoVNA-H (DipStick Lite)
+        - NanoVNA-F V2
+        - All of them
+        - A model DipStick does not run on yet
   - type: textarea
     id: idea
     attributes:
