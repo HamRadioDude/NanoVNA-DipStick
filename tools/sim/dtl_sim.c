@@ -425,6 +425,7 @@ int main(int argc, char **argv) {
     (void)keep;
   }
   printf("1c. The wrong-part check against readings recorded from a real 2.8\" H, all three ranges\n");
+  bool keep1 = slot_used[1], keep2 = slot_used[2];   // the tests after this expect only what was calibrated before it
   real_h = 1;
   for (int r = 0; r < 3; r++) {
     static const char *const rn[3] = {"HF ALL", "VHF/UHF", "LoRa"};
@@ -451,6 +452,7 @@ int main(int argc, char **argv) {
   }
   real_h = 0; load_scale = 1.0;
   for (int r = 2; r >= 0; r--) { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); L.sel = LM_CAL; push(); L.sel = r; push(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); attached = PART_LOAD; key(3); }
+  slot_used[1] = keep1; slot_used[2] = keep2;
   for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push();
 
   printf("2. Antenna Check on 20m\n");

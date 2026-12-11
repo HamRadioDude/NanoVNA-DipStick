@@ -7,7 +7,7 @@
 07_check_20m 3f18efa01efcc76b
 08_check_on_target 8a70ae9105edea15
 09_check_no_load 9e97941c3a48a34b
-10_check_dummy_load 59297a6b43cdadf1
+10_check_dummy_load 113464dba83f0ab8
 11_check_mode_cw 52f47fdf412fe999
 12_chart ef5230ce0cb7e0e3
 13_hf_no_cal 377a37efc85ba40e
