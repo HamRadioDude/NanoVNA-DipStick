@@ -734,6 +734,14 @@ int main(int argc, char **argv) {
   dt_go(V_CAL_SETUP, 0); dt_select(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
   dt_go(V_CAL_SETUP, 2); dt_select(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
 
+  printf("3d. Main menu notes line up with their entries\n");
+  for (int i = 0; i < M_COUNT; i++) {
+    dt_go(V_MENU, i); dt_build_model();
+    if (!M.note) { expect("every menu entry has a note", 0); break; }
+  }
+  dt_go(V_MENU, M_COAXT); dt_build_model(); expect("Coax Test's note is about Z0", M.note && strstr(M.note, "Z0"));
+  dt_go(V_MENU, M_SETTINGS); dt_build_model(); expect("Settings' note is about settings", M.note && strstr(M.note, "Theme"));
+
   printf("4. Antenna Check: 20m dipole resonant at 14.050 MHz\n");
   attached = PART_ANTENNA;
   dt_go(V_MENU, M_CHECK); dt_band = -1; push(); expect_view(V_GROUPS, 0);
