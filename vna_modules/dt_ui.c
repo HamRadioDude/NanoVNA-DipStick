@@ -1016,6 +1016,10 @@ static void dt_cal_begin(uint8_t range) {
 //    (0.05 to 0.2 measured on an H4 from 1.5 MHz to 1 GHz; 0.8 or more with a LOAD in either place);
 //  - a real LOAD sits well away from both (0.4 to 0.5 of the distance between them, measured).
 // The OPEN step cannot be judged alone; a wrong part there shows up at the SHORT step.
+// Between a clear pair (0.4 or less) and a clear wrong part (over 0.9) the SHORT step says nothing:
+// a weak 2.8" H near 1 GHz read a correct pair as high as 0.58 (issue #72, measured on Lite, same
+// rule), while another unit reads a LOAD at the OPEN step as low as 0.59. The LOAD step settles it:
+// a LOAD that reads the same as the OPEN step did means one of the two was the wrong part.
 static uint8_t dt_cal_check(uint8_t step) {
   int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, judged = 0;
   if (step == 0) return 0;
@@ -1025,7 +1029,7 @@ static uint8_t dt_cal_check(uint8_t step) {
     if (step == 1) {
       float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
       float dif2 = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
-      if (sum2 <= 0.16f * dif2) continue;                              // |o + s| <= 0.4 |o - s|: a proper pair
+      if (sum2 <= 0.81f * dif2) continue;                              // |o + s| <= 0.9 |o - s|: not clearly wrong
       float mo2 = o[0] * o[0] + o[1] * o[1], ms2 = s[0] * s[0] + s[1] * s[1];
       if (s[0] * o[0] + s[1] * o[1] > 0 && mo2 < 4 * ms2 && ms2 < 4 * mo2) votes_open++;   // the same part twice
       else if (ms2 < mo2) votes_load++;                                // this step read far smaller: a load
@@ -1034,12 +1038,19 @@ static uint8_t dt_cal_check(uint8_t step) {
       float span2 = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
       float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
       float dshort = (l[0] - s[0]) * (l[0] - s[0]) + (l[1] - s[1]) * (l[1] - s[1]);
-      if (dopen < dshort) { if (dopen < 0.0625f * span2) votes_open++; }     // within a quarter of the way: that part again
+      if (dopen < dshort) {                                            // within a quarter of the way: that part again
+        if (dopen < 0.0625f * span2) {
+          float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
+          if (sum2 <= 0.16f * span2) votes_open++;                     // OPEN and SHORT were a clear pair: this is the OPEN again
+          else votes_open_load++;                                      // not clear which of the two was wrong
+        }
+      }
       else if (dshort < 0.0625f * span2) votes_short++;
     }
   }
   int half = judged / 2;
   if (!judged) return 0;
+  if (step == 2 && votes_open + votes_open_load > half) return votes_open_load > votes_open ? 4 : 1;
   if (votes_open_load > half) return 4;
   if (votes_load > half) return 3;
   if (votes_open > half) return 1;

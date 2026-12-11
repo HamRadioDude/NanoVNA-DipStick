@@ -714,7 +714,13 @@ int main(int argc, char **argv) {
       expect(T("OPEN then SHORT accepted"), U.cal_step == 2 && !U.cal_warn);
       attached = PART_LOAD; push(); expect(T("LOAD accepted, calibration done"), U.view == V_CAL_DONE);
       CALSTART(); attached = PART_LOAD; push(); expect(T("LOAD at the OPEN step passes for now"), U.cal_step == 1 && !U.cal_warn);
-      attached = PART_SHORT; push(); expect(T("...and is caught at the SHORT step"), U.cal_warn == 4);
+      attached = PART_SHORT; push();
+      if (U.cal_warn == 4) expect(T("...and is caught at the SHORT step"), 1);
+      else {                                         // not clear yet on this range: the LOAD step settles it
+        expect(T("...SHORT step says nothing where it is not clear"), U.cal_step == 2 && !U.cal_warn);
+        attached = PART_LOAD; push(); expect(T("...and is caught at the LOAD step"), U.cal_step == 2 && U.cal_warn == 4);
+        dt_build_model(); expect(T("...with REDO OPEN offered"), !strcmp(M.keys[2], "REDO OPEN"));
+      }
       key(0);
       CALSTART(); attached = PART_OPEN; push(); attached = PART_LOAD; push(); dt_build_model();
       expect(T("LOAD at the SHORT step caught"), U.cal_warn == 3);

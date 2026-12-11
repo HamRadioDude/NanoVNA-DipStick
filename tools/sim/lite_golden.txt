@@ -1,7 +1,7 @@
 01_menu 6227477f6222be15
 02_cal_setup 66754630c3a25e49
 03_cal_open 5d983e331139279a
-04_cal_redo_open 2bf17afc856283e0
+04_cal_redo_open 26b3779ba71d133f
 05_cal_wrong_part 08234c09a5ef9465
 06_cal_done a4b25fb03617a735
 07_check_20m 3f18efa01efcc76b

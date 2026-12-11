@@ -248,13 +248,29 @@ static const double h_raw[][7] = {   // Hz, open re im, short re im, load re im
   {950e6, 0.2030, -0.3795, -0.2094, 0.3178, -0.0352, -0.0995},
   {1000e6, 0.1746, -0.3858, -0.1798, 0.3106, -0.0393, -0.0990},
 };
+// A second 2.8" H, far weaker near 1 GHz (a full reflection reads 0.06) and with leakage a third of that:
+// raw readings from issue #72, 800 to 1000 MHz, uncalibrated. real_h = 2 replays this one.
+static const double h_raw72[][7] = {
+  {800e6, -0.0174, -0.0480, -0.0215, 0.0574, -0.0195, 0.0052},
+  {820e6, -0.0184, -0.0486, -0.0212, 0.0571, -0.0207, 0.0048},
+  {840e6, -0.0203, -0.0485, -0.0219, 0.0575, -0.0214, 0.0054},
+  {860e6, -0.0215, -0.0477, -0.0224, 0.0562, -0.0220, 0.0044},
+  {880e6, -0.0224, -0.0485, -0.0219, 0.0549, -0.0223, 0.0045},
+  {900e6, -0.0234, -0.0486, -0.0224, 0.0542, -0.0226, 0.0032},
+  {920e6, -0.0313, -0.0449, -0.0181, 0.0618, -0.0232, 0.0050},
+  {940e6, -0.0380, -0.0451, -0.0173, 0.0604, -0.0249, 0.0051},
+  {960e6, -0.0312, -0.0482, -0.0170, 0.0639, -0.0267, 0.0054},
+  {980e6, -0.0369, -0.0489, -0.0171, 0.0640, -0.0261, 0.0037},
+  {1000e6, -0.0383, -0.0530, -0.0177, 0.0656, -0.0259, 0.0090},
+};
 static double complex h_reading(int col, double f) {
-  int n = (int)(sizeof h_raw / sizeof h_raw[0]), k = 0;
-  while (k < n - 2 && f > h_raw[k + 1][0]) k++;
-  double t = (f - h_raw[k][0]) / (h_raw[k + 1][0] - h_raw[k][0]);
+  const double (*h)[7] = real_h == 2 ? h_raw72 : h_raw;
+  int n = real_h == 2 ? (int)(sizeof h_raw72 / sizeof h_raw72[0]) : (int)(sizeof h_raw / sizeof h_raw[0]), k = 0;
+  while (k < n - 2 && f > h[k + 1][0]) k++;
+  double t = (f - h[k][0]) / (h[k + 1][0] - h[k][0]);
   if (t < 0) t = 0;
   if (t > 1) t = 1;
-  return (h_raw[k][col] + t * (h_raw[k + 1][col] - h_raw[k][col])) + I * (h_raw[k][col + 1] + t * (h_raw[k + 1][col + 1] - h_raw[k][col + 1]));
+  return (h[k][col] + t * (h[k + 1][col] - h[k][col])) + I * (h[k][col + 1] + t * (h[k + 1][col + 1] - h[k][col + 1]));
 }
 static double complex raw_reading(int part, double f) {
   if (real_h && part == PART_OPEN) return h_reading(1, f);
@@ -439,7 +455,13 @@ int main(int argc, char **argv) {
       expect(T("OPEN then SHORT accepted"), L.cal_step == 2 && !L.cal_warn);
       attached = PART_LOAD; key(3); expect(T("LOAD accepted, calibration done"), L.view == LV_CAL_DONE);
       CALSTART(); attached = PART_LOAD; key(3); expect(T("LOAD at the OPEN step passes for now"), L.cal_step == 1 && !L.cal_warn);
-      attached = PART_SHORT; key(3); expect(T("...and is caught at the SHORT step"), L.cal_warn == 4);
+      attached = PART_SHORT; key(3);
+      if (L.cal_warn == 4) expect(T("...and is caught at the SHORT step"), 1);
+      else {                                         // not clear yet on this range: the LOAD step settles it
+        expect(T("...SHORT step says nothing where it is not clear"), L.cal_step == 2 && !L.cal_warn);
+        attached = PART_LOAD; key(3); expect(T("...and is caught at the LOAD step"), L.cal_step == 2 && L.cal_warn == 4);
+        key(3); expect(T("...REDO goes back to OPEN"), L.cal_step == 0 && !L.cal_warn);
+      }
       CALSTART(); attached = PART_OPEN; key(3); attached = PART_LOAD; key(3);
       expect(T("LOAD at the SHORT step caught"), L.cal_warn == 3);
       CALSTART(); attached = PART_OPEN; key(3); key(3); expect(T("OPEN left on at the SHORT step caught"), L.cal_warn == 1);
@@ -450,6 +472,23 @@ int main(int argc, char **argv) {
 #undef CALSTART
     }
   }
+  printf("1d. A weak unit near 1 GHz (issue #72): a correct kit calibrates, wrong parts are still caught\n");
+  real_h = 2; load_scale = 1.0;
+#define CALSTART() do { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); L.sel = LM_CAL; push(); L.sel = 2; push(); } while (0)
+  CALSTART(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3);
+  expect("weak unit: OPEN then SHORT accepted", L.cal_step == 2 && !L.cal_warn);
+  attached = PART_LOAD; key(3); expect("weak unit: LOAD accepted, calibration done", L.view == LV_CAL_DONE);
+  CALSTART(); attached = PART_LOAD; key(3); attached = PART_SHORT; key(3);
+  expect("weak unit: LOAD at the OPEN step caught at the SHORT step", L.cal_warn == 4);
+  key(1); expect("...and that warning can be ignored", L.cal_step == 2 && !L.cal_warn);
+  CALSTART(); attached = PART_OPEN; key(3); attached = PART_LOAD; key(3);
+  expect("weak unit: LOAD at the SHORT step caught", L.cal_warn == 3);
+  CALSTART(); attached = PART_OPEN; key(3); key(3); expect("weak unit: OPEN left on at the SHORT step caught", L.cal_warn == 1);
+  CALSTART(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); key(3);
+  expect("weak unit: SHORT left on at the LOAD step caught", L.cal_warn == 2);
+  attached = PART_OPEN; key(3); expect("weak unit: OPEN at the LOAD step caught, as OPEN and LOAD alike", L.cal_step == 2 && L.cal_warn == 4);
+  key(1); expect("...IGNORE finishes the calibration all the same", L.view == LV_CAL_DONE);
+#undef CALSTART
   real_h = 0; load_scale = 1.0;
   for (int r = 2; r >= 0; r--) { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); L.sel = LM_CAL; push(); L.sel = r; push(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); attached = PART_LOAD; key(3); }
   slot_used[1] = keep1; slot_used[2] = keep2;

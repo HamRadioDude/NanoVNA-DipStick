@@ -413,6 +413,12 @@ static void l_hf_zoom(void) {
 // small next to |o - s| (0.05 to 0.14 measured on a 2.8" H from 1.5 MHz to 1 GHz; 0.7 or more with a
 // LOAD in either place), and a real LOAD sits well away from both. The OPEN step cannot be judged
 // alone: a wrong part there shows up at the SHORT step.
+// Between a clear pair (0.4 or less) and a clear wrong part (over 0.9) the SHORT step says nothing:
+// a weak unit near 1 GHz reads a correct pair as high as 0.58, because its own leakage is no longer
+// small next to the signal (issue #72, measured), while another unit reads a LOAD at the OPEN step
+// as low as 0.59. No one limit separates the two. The LOAD step settles it: a LOAD that reads the
+// same as the OPEN step did means one of the two was the wrong part.
+// Every warning can be ignored, so no unit is ever locked out of a range.
 static uint8_t l_cal_check(uint8_t step) {
   int n = sweep_points, v_load = 0, v_open = 0, v_short = 0, v_openload = 0;
   if (step == 0) return 0;
@@ -421,7 +427,7 @@ static uint8_t l_cal_check(uint8_t step) {
     float span2 = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
     if (step == 1) {
       float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
-      if (sum2 <= 0.16f * span2) continue;                             // |o + s| <= 0.4 |o - s|: a proper pair
+      if (sum2 <= 0.81f * span2) continue;                             // |o + s| <= 0.9 |o - s|: not clearly wrong
       float mo2 = o[0] * o[0] + o[1] * o[1], ms2 = s[0] * s[0] + s[1] * s[1];
       if (s[0] * o[0] + s[1] * o[1] > 0 && mo2 < 4 * ms2 && ms2 < 4 * mo2) v_open++;   // the same part twice
       else if (ms2 < mo2) v_load++;                                    // this step read far smaller: a load
@@ -429,11 +435,18 @@ static uint8_t l_cal_check(uint8_t step) {
     } else {
       float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
       float dshort = (l[0] - s[0]) * (l[0] - s[0]) + (l[1] - s[1]) * (l[1] - s[1]);
-      if (dopen < dshort) { if (dopen < 0.0625f * span2) v_open++; }   // within a quarter of the way: that part again
+      if (dopen < dshort) {                                            // within a quarter of the way: that part again
+        if (dopen < 0.0625f * span2) {
+          float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
+          if (sum2 <= 0.16f * span2) v_open++;                         // OPEN and SHORT were a clear pair: this is the OPEN again
+          else v_openload++;                                           // not clear which of the two was wrong
+        }
+      }
       else if (dshort < 0.0625f * span2) v_short++;
     }
   }
   int half = n / 2;
+  if (step == 2 && v_open + v_openload > half) return v_openload > v_open ? 4 : 1;
   if (v_openload > half) return 4;
   if (v_load > half) return 3;
   if (v_open > half) return 1;
@@ -1051,14 +1064,14 @@ static void l_cal_step_screen(void) {
   if (L.cal_warn) {
     static const char *const looks[5] = {"", "an OPEN", "a SHORT", "a LOAD", "a LOAD"};
     if (L.cal_warn == 4) {
-      l_text(8, 232, 0, 1, C_WARN, C_BG, "The OPEN step read a LOAD:");
+      l_text(8, 232, 0, 1, C_WARN, C_BG, L.cal_step == 2 ? "OPEN and LOAD read alike:" : "The OPEN step read a LOAD:");
       l_text(8, 244, 0, 1, C_WARN, C_BG, "redo OPEN.");
     } else {
       plot_printf(b, sizeof b, "That reads like %s.", looks[L.cal_warn]);
       l_text(8, 232, 0, 1, C_WARN, C_BG, b);
       l_text(8, 244, 0, 1, C_WARN, C_BG, "Check the part.");
     }
-    l_keys("BACK", L.cal_warn == 4 ? NULL : "IGNORE", NULL, L.cal_warn == 4 ? "REDO" : "MEASURE");
+    l_keys("BACK", "IGNORE", NULL, L.cal_warn == 4 ? "REDO" : "MEASURE");
   } else l_keys("BACK", NULL, NULL, "MEASURE");
 }
 
@@ -1291,7 +1304,7 @@ static void l_key(int k) {
       break;
     case LV_CAL_STEP:
       if (k == 0) l_back();
-      if (k == 1 && L.cal_warn && L.cal_warn != 4) l_cal_advance();
+      if (k == 1 && L.cal_warn) l_cal_advance();
       if (k == 3) l_select();
       break;
     case LV_CAL_DONE:

@@ -675,8 +675,10 @@ static void build_cal_step(const dt_model_t *m) {
     const char *msg = NULL;
     int warn = m->cal_warn;
     if (warn == 4) {
-      dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, "OPEN read like a LOAD");
-      msg = "Put the OPEN back on PORT 1 and press REDO OPEN.";
+      bool alike = m->cal_step == 2;                 // found at the LOAD step: which of the two was wrong is not known
+      dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, alike ? "OPEN and LOAD match" : "OPEN read like a LOAD");
+      msg = alike ? "One of them was the wrong part. Put the OPEN on PORT 1 and press REDO OPEN."
+                  : "Put the OPEN back on PORT 1 and press REDO OPEN.";
     } else {
       p = cat(b, "That reads like ");
       p = cat(p, warn == 1 ? "an OPEN" : warn == 2 ? "a SHORT" : "a LOAD");
