@@ -610,7 +610,28 @@ int main(void) {
   printf("   1 m jumper: Z0 %.2f, VF %.3f\n", L.cx_z0, 2 * l_cx_len_m() / (299792458.0 * L.cx.delay));
   expect("1 m jumper: Z0 within 5% of 50", fabsf(L.cx_z0 - 50) < 2.5f);
   cab_z0 = 50; attached = PART_ANTENNA; key(3);
-  printf("6. Menu, About, easter egg\n");
+  printf("5e. SWR zones behind the charts\n");
+  {
+    typeof(res[0]) keep = res[0]; int keepn = n_res;
+    n_res = 1; res[0].fr = 7.15e6; res[0].rr = 50; res[0].q = 10;   // a dipole on 40m
+    l_open_band(3); l_go(LV_CHART, 0); loop_once(); loop_once();
+    screen("chart_zones");
+    live_check("chart with zones");
+    // Down one column of the chart: the red shade, then yellow, then green (found by
+    // colour, so it holds whatever the chart's height)
+    { int yr = -1, yy = -1, yg = -1;
+      for (int y = L_BAR_H; y < L_KEYS_Y; y++) {
+        uint8_t *c = fb[y][30];
+        if (yr < 0 && c[0] > 80 && c[1] < 40 && c[2] < 40) yr = y;
+        if (yy < 0 && c[0] > 80 && c[1] > 70 && c[1] < 120 && c[2] < 20) yy = y;
+        if (yg < 0 && c[0] < 20 && c[1] > 70 && c[1] < 120) yg = y;
+      }
+      printf("   zones start at y %d (red), %d (yellow), %d (green)\n", yr, yy, yg);
+      expect("zones: red above 2, yellow 1.5 to 2, green below 1.5", yr >= 0 && yr < yy && yy < yg); }
+    l_go(LV_CHECK, 0); loop_once(); screen("check_zones"); live_check("check with zones");
+    res[0] = keep; n_res = keepn; l_open_band(5);
+  }
+
   long_push(); L.sel = LM_GEN; screen("menu_gen");
   expect("portrait rotation set", rotation == L_ROT_PORTRAIT);
   for (int i = 0; i < 3; i++) jog(1); screen("menu_scrolled");

@@ -45,6 +45,9 @@ void lcd_set_rotation(uint8_t r);
 #define C_WARN   RGB565(255, 140, 0)
 #define C_BAD    RGB565(255, 60, 60)
 #define C_KEY    RGB565(40, 40, 40)
+#define C_Z_GOOD RGB565(0, 95, 35)                // SWR zones behind the charts: to 1.5,
+#define C_Z_OK   RGB565(105, 90, 0)               // 1.5 to 2,
+#define C_Z_BAD  RGB565(105, 20, 20)              // above 2
 
 enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH };
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
@@ -594,10 +597,14 @@ static void l_row(int y, const char *label, const char *value, pixel_t vc) {
 // strip by strip instead of the whole graph blinking
 static void l_curve(int gx, int gy, int gw, int gh, float top, const int16_t *grid, const pixel_t *gcol, int ng, int mark) {
   int n = sweep_points, py = -1;
+  // Rows where SWR is 2 and 1.5: shaded red above 2, yellow to 1.5, green below
+  int y2 = gy + gh - 2 - (int)(1.0f / (top - 1.0f) * (gh - 3)), y15 = gy + gh - 2 - (int)(0.5f / (top - 1.0f) * (gh - 3));
   for (int i = 0; i < n; i++) {
     int x = gx + i * (gw - 2) / (n - 1);
     int xe = i + 1 < n ? gx + (i + 1) * (gw - 2) / (n - 1) : gx + gw;
-    l_fill(x, gy, xe - x, gh, C_BG);
+    l_fill(x, gy, xe - x, y2 - gy, C_Z_BAD);
+    l_fill(x, y2, xe - x, y15 - y2, C_Z_OK);
+    l_fill(x, y15, xe - x, gy + gh - y15, C_Z_GOOD);
     for (int k = 0; k < ng; k++) l_fill(x, grid[k], xe - x, 1, gcol[k]);
     if (mark >= x && mark < xe) l_fill(mark, gy, 1, gh, C_TEXT);
     float v = dt_swr_point(i);
