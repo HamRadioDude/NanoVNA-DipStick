@@ -10,7 +10,7 @@ body:
         **Some requests belong somewhere else:**
         - NanoVNA V2, V2_2, SAA-2N, V2 Plus or Plus4: that port is [ukbodypilot's project](https://github.com/ukbodypilot/NanoVNA-V2-DipStick). Please ask there.
         - tinySA or tinySA Ultra: that is [SpecStik](https://github.com/HamRadioDude/SpecStik).
-        - A model nobody has ported yet: a port needs someone who owns the unit and can test. Say below whether that is you.
+        - A model DipStick does not run on yet: use the **Support for a model DipStick does not run on yet** form instead. It asks for what a port needs.
   - type: checkboxes
     id: checked
     attributes:

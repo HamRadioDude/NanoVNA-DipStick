@@ -1,0 +1,81 @@
+name: Support for a model DipStick does not run on yet
+description: Ask for a port to another NanoVNA, and tell us what we need to know about it
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A port to a new model is possible when two things exist: the maker's own firmware file to study, and an owner who can test. This form collects both. The more of it you can fill in, the sooner anyone can say whether a port is realistic.
+
+        **Please do not post serial numbers or anything personal.** Only share firmware files the maker gives out publicly.
+
+        **These already have a home:**
+        - NanoVNA V2, V2_2, SAA-2N, V2 Plus or Plus4: [ukbodypilot's project](https://github.com/ukbodypilot/NanoVNA-V2-DipStick).
+        - tinySA or tinySA Ultra: [SpecStik](https://github.com/HamRadioDude/SpecStik).
+        - NanoVNA-F V3: there is an untested build. See the "Testers wanted" issue.
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before you post
+      options:
+        - label: I looked at the [FAQ](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/FAQ.md) and the [open issues](https://github.com/HamRadioDude/NanoVNA-DipStick/issues), and nobody has asked for this model already.
+          required: true
+  - type: input
+    id: model
+    attributes:
+      label: Exact model and maker
+      description: The full name on the case or the box, and who makes or sells it.
+    validations:
+      required: true
+  - type: textarea
+    id: about
+    attributes:
+      label: What its own About or Version screen says
+      description: Copy the Hardware and Firmware lines from the stock firmware's About screen, and anything on the label on the back. If it has a USB console, the output of the `info` command is ideal. Leave out the serial number.
+    validations:
+      required: true
+  - type: input
+    id: range
+    attributes:
+      label: Frequency range and screen as sold
+      description: For example "50 kHz to 3 GHz, 4.3 inch touch screen".
+    validations:
+      required: true
+  - type: dropdown
+    id: own
+    attributes:
+      label: Do you own it, and will you test?
+      options:
+        - "Yes, I own it and will install untested builds"
+        - "I own it and can answer questions, but will not install untested builds"
+        - "No, I don't own it"
+    validations:
+      required: true
+  - type: textarea
+    id: firmware
+    attributes:
+      label: Where the maker's firmware can be downloaded
+      description: A link to the maker's own update file or download page. This is the most useful thing on the form. If the maker publishes source code or a schematic, link that too.
+    validations:
+      required: true
+  - type: textarea
+    id: update
+    attributes:
+      label: How it is updated, and how you get back
+      description: How you put it in update mode (which key, a drive that appears, DFU), what the update file is called, and whether you have gone back to the stock firmware before.
+    validations:
+      required: true
+  - type: textarea
+    id: board
+    attributes:
+      label: Photos of the circuit board (optional)
+      description: Only if you are comfortable opening the unit. Clear photos of both sides, close enough to read the markings on the larger chips. Cover any serial number sticker.
+  - type: textarea
+    id: test
+    attributes:
+      label: What you have for testing
+      description: Calibration standards (open, short, load), a dummy load, an antenna you know well, another analyzer to compare with.
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else
