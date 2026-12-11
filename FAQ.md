@@ -11,7 +11,8 @@ manuals go deeper: [H4](doc/DipStick-User-Manual.pdf),
 |---|---|---|
 | 4" **NanoVNA-H4** | DipStick (`NanoVNA-H4_DT-x.y.bin`) | The main version |
 | 2.8" **NanoVNA-H** | DipStick Lite (`NanoVNA-H_DipStick-Lite-x.y.bin`) | Feature-complete; the chip is nearly full |
-| SYSJOINT **NanoVNA-F V2** | DipStick for the F V2 (`NanoVNA-FV2_DipStick-Vx.y.bin`) | Experimental |
+| SYSJOINT **NanoVNA-F V2**, Rev.D board | DipStick for the F V2 (`NanoVNA-FV2_DipStick-Vx.y.bin`) | Experimental |
+| SYSJOINT **NanoVNA-F V2**, Rev.C board | Its own file (`NanoVNA-FV2-RevC_DipStick-Vx.y.bin`) | Experimental; tested on one unit |
 | **NanoVNA V2_2**, such as the Zeenko **SAA-2N** | [ukbodypilot's port](https://github.com/ukbodypilot/NanoVNA-V2-DipStick) | Unofficial; report its bugs there |
 
 The files are on the [Releases](../../releases) page. The H4 file gives an H a
@@ -98,6 +99,20 @@ need an RF power meter, or a tinySA with enough attenuation in line.
 The H's chip has about a third of the H4's room, and Lite 0.11 leaves about
 3 KB of it free. The H4 version has the Smith chart, Multi-band Scan, themes,
 help pages and SD backup. Lite keeps the antenna and cable tools.
+
+## My F V2 is a Rev.C or a Rev.D. How do I tell, and does it matter?
+
+It matters: the two boards have different processors and need different
+files. Before installing, open the **stock** firmware's About screen and read
+the Hardware line: it says `Rev.C` or `Rev.D`. Rev.D takes
+`NanoVNA-FV2_DipStick-Vx.y.bin`; Rev.C takes
+`NanoVNA-FV2-RevC_DipStick-Vx.y.bin`. The Rev.D file on a Rev.C board stops at
+`Running APP...`. If you get that, go back to stock the usual way and use the
+other file.
+
+On a Rev.C, going from stock to DipStick (or back) loses the touch calibration
+and the calibrations, so redo them once. Updating DipStick keeps them. The
+Rev.C build is by olibob and has been tested on one unit.
 
 ## My F V2 screen is blank or scrambled after installing
 

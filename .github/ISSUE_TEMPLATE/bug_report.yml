@@ -23,14 +23,14 @@ body:
     id: version
     attributes:
       label: DipStick version
-      description: From the About screen (for example DT-1.12, Lite 0.11 or V0.13)
+      description: From the About screen (for example DT-1.12, Lite 0.11 or V0.14)
     validations:
       required: true
   - type: input
     id: hardware
     attributes:
       label: Hardware version
-      description: On the back label or the board (for example 4.3_MS or 4.4_ZK on an H4, Rev.D on an F V2)
+      description: On the back label for an H4 (for example 4.3_MS or 4.4_ZK). For an F V2, the Hardware line on the stock firmware's About screen (Rev.C or Rev.D)
   - type: input
     id: lcd
     attributes:

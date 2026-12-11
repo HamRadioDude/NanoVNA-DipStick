@@ -13,7 +13,7 @@ open firmware: this port is written from scratch for the board, and everything
 we learned about the hardware is in the notes below.
 
 **Status: experimental.** It runs on a Rev.D unit and in a simulator of the
-board. The current build, **V0.13**, is a pre-release on the
+board. The current build, **V0.14**, is a pre-release on the
 [Releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases).
 Expect rough edges.
 

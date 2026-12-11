@@ -1,10 +1,22 @@
 # Dude Tested firmware changelog
 
-## DipStick for the NanoVNA-F V2, next version (experimental)
-- New: a build for Rev.C units (`make -C NANOVNA_F_V2 REVC=1`). Their processor
-  has less memory, so the standard file stops at `Running APP...`. Rev.C also
-  has other signal generator chips above 135 MHz. Tested on one unit, with
-  screen ID `008000`.
+## DipStick for the NanoVNA-F V2, V0.14 (experimental)
+- New: a build for Rev.C units, by olibob (pull request #47), in its own file:
+  `NanoVNA-FV2-RevC_DipStick-V0.14.bin` (`make -C NANOVNA_F_V2 REVC=1`). Their
+  processor has less memory, so the standard file stops at `Running APP...`.
+  Rev.C also has other signal generator chips above 135 MHz. Tested by him on
+  one Rev.C unit, with screen ID `008000`: against the stock firmware on the
+  same unit it read SWR 1.07 where stock read 1.1.
+- Which one do you have? Look at the stock firmware's About screen before
+  installing: the Hardware line says `Rev.C` or `Rev.D`. The two files are
+  not interchangeable.
+- Rev.C keeps its settings and calibrations just after the firmware, where the
+  stock file also reaches. So going from stock to DipStick, or back, loses
+  them: redo the touch calibration and the calibrations. Updating DipStick
+  keeps both.
+- Rev.D: no change to how it works. The file differs from V0.13 only through
+  the shared calibration code changed in DT-1.12 (which the F V2 already
+  behaved like) and the version number.
 
 ## DT-1.12 (4" NanoVNA-H4, experimental)
 - Fixed: the OPEN calibration step could warn "That reads like a LOAD" with an

@@ -77,8 +77,10 @@ velocity factor. Handy for odd or home-made transmission lines.
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
 in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board,
 installed through the unit's own update drive. The current experimental build,
-**V0.13**, is a pre-release on the Releases page: download
-`NanoVNA-FV2_DipStick-V0.13.bin`, rename it to `update.bin` and copy it to the
+**V0.14**, is a pre-release on the Releases page. There are two files: Rev.D
+boards take `NanoVNA-FV2_DipStick-V0.14.bin`, Rev.C boards take
+`NanoVNA-FV2-RevC_DipStick-V0.14.bin` (the stock firmware's About screen shows
+which you have on its Hardware line). Rename the file to `update.bin` and copy it to the
 update drive. F V2 units are built with several different LCD panels: check the
 screen ID note in its README before you install. Its README has the full install steps, how to go back to the stock
 firmware, and what is known about the hardware.

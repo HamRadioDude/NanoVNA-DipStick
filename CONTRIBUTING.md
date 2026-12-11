@@ -27,7 +27,7 @@ report.
 1. Fork the repository and make a branch.
 2. Build (needs `arm-none-eabi-gcc`, tested with 13.2): `make TARGET=F303` for
    the H4, `make TARGET=F072` for DipStick Lite on the 2.8" H, or
-   `make -C NANOVNA_F_V2` for the F V2.
+   `make -C NANOVNA_F_V2` for the F V2 (add `REVC=1` for Rev.C boards).
 3. Test on a PC with the simulator. It runs the real DipStick code against a
    simulated antenna, calibration parts, jog, touch and screen:
    ```

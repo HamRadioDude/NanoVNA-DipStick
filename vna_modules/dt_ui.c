@@ -75,7 +75,7 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
 #define DT_VERSION "DT-1.12"      // shown on the About screen (H4 and V2 builds)
-#define DT_FV2_VERSION "V0.13"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
+#define DT_FV2_VERSION "V0.14"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
 #ifdef DT_FV2_REVC
 #define DT_FV2_NAME "NanoVNA-F V2 Rev.C "
