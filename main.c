@@ -134,7 +134,8 @@ const char *info_about[]={
   "Licensed under GPL.",
   "  https://github.com/DiSlord/NanoVNA-D",
 #ifdef __DT_LITE__
-  "Dude Tested edition: DipStick " DT_LITE_VERSION,
+  "Dude Tested edition: DipStick " DT_LITE_VERSION VNA_SHELL_NEWLINE_STR
+  "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #elif defined(__DT_ANALYZER__)
   // one entry, two lines: every entry of this table costs fixed RAM, and the H4 has none to spare
   "Dude Tested edition DT-1.13 (portrait screens)" VNA_SHELL_NEWLINE_STR

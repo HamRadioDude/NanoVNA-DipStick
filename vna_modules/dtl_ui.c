@@ -46,13 +46,21 @@ void lcd_set_rotation(uint8_t r);
 #define C_BAD    RGB565(255, 60, 60)
 #define C_KEY    RGB565(40, 40, 40)
 
-enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF };
+enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH };
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
 // that had it on SERIAL before DipStick went in answers nothing over USB, and
 // the stock menu that changes it is gone (issue #20), so the menu lists it.
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+#ifdef DT_LITE_SMITH   // experimental: a Smith chart, in the flash freed by leaving SD card support out
+#define LM_SMITH_E LM_SMITH,
+#define LM_SMITH_S "Smith Chart",
+#else
+#define LM_SMITH (-1)
+#define LM_SMITH_E
+#define LM_SMITH_S
+#endif
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -400,35 +408,32 @@ static void l_hf_zoom(void) {
 //------------------------------------------------------------------------------
 // Calibration wizard (same part checks as the H4)
 //------------------------------------------------------------------------------
-static float l_mag(const float *v) { return vna_sqrtf(v[0] * v[0] + v[1] * v[1]); }
-
+// Did the right part go on? Judged by shape, not size, so it holds on every band and on units with a
+// weak signal (issue #45): a real OPEN and SHORT read close to equal and opposite, so |o + s| is
+// small next to |o - s| (0.05 to 0.14 measured on a 2.8" H from 1.5 MHz to 1 GHz; 0.7 or more with a
+// LOAD in either place), and a real LOAD sits well away from both. The OPEN step cannot be judged
+// alone: a wrong part there shows up at the SHORT step.
 static uint8_t l_cal_check(uint8_t step) {
-  int n = sweep_points, judged = 0, v_load = 0, v_open = 0, v_short = 0, v_openload = 0;
+  int n = sweep_points, v_load = 0, v_open = 0, v_short = 0, v_openload = 0;
+  if (step == 0) return 0;
   for (int i = 0; i < n; i++) {
     const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
-    if (step == 0) {
-      // Not judged alone. The raw size of an OPEN differs a lot from one unit to the next (0.09
-      // on one H, about 1 on others), so no fixed number tells an OPEN from a LOAD, and a unit
-      // with a small raw signal was warned "That reads like a LOAD" every time (issue #45). The
-      // SHORT step compares the two and says so if the OPEN step read a LOAD.
-      continue;
-    } else if (step == 1) {
-      judged++;
-      if (l_mag(s) < 0.25f * l_mag(o)) v_load++;
-      else if (l_mag(o) < 0.25f * l_mag(s)) v_openload++;
-      else if (s[0] * o[0] + s[1] * o[1] > 0) v_open++;
+    float span2 = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
+    if (step == 1) {
+      float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
+      if (sum2 <= 0.16f * span2) continue;                             // |o + s| <= 0.4 |o - s|: a proper pair
+      float mo2 = o[0] * o[0] + o[1] * o[1], ms2 = s[0] * s[0] + s[1] * s[1];
+      if (s[0] * o[0] + s[1] * o[1] > 0 && mo2 < 4 * ms2 && ms2 < 4 * mo2) v_open++;   // the same part twice
+      else if (ms2 < mo2) v_load++;                                    // this step read far smaller: a load
+      else v_openload++;                                               // the OPEN step read far smaller
     } else {
-      judged++;
-      float mo = l_mag(o), ms = l_mag(s), ml = l_mag(l);
-      if (ml > 0.25f * (mo + ms)) {
-        float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
-        float dshort = (l[0] - s[0]) * (l[0] - s[0]) + (l[1] - s[1]) * (l[1] - s[1]);
-        if (dopen < dshort) v_open++; else v_short++;
-      }
+      float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
+      float dshort = (l[0] - s[0]) * (l[0] - s[0]) + (l[1] - s[1]) * (l[1] - s[1]);
+      if (dopen < dshort) { if (dopen < 0.0625f * span2) v_open++; }   // within a quarter of the way: that part again
+      else if (dshort < 0.0625f * span2) v_short++;
     }
   }
-  int half = judged / 2;
-  if (!judged) return 0;
+  int half = n / 2;
   if (v_openload > half) return 4;
   if (v_load > half) return 3;
   if (v_open > half) return 1;
@@ -656,7 +661,7 @@ static void l_check_screen(void) {
     else plot_printf(b, sizeof b, "%s %.1f%%", ratio < 1.0f ? "SHORTEN" : "LENGTHEN", pct);
     ac = pct < 0.3f && !(L.res.flags & 0x03) ? C_GOOD : C_ACCENT;
     if (L.res.flags & 0x03) sub = "The dip is outside the sweep.";
-  } else if (ok) strcpy(b, "NO DIP: dummy load?");
+  } else if (ok) { strcpy(b, "NO DIP"); sub = "Broadband antenna, dummy load or lossy coax."; }
   l_textf(8, y, 0, 2, ac, C_BG, L_W - 16, b);
   l_textf(8, y + 24, 0, 1, C_MUTED, C_BG, L_W - 16, sub);
   // SWR across the band, 1:1 to 3:1, with the target marked
@@ -742,6 +747,69 @@ static void l_chart_screen(void) {
   } else for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]);
   l_keys("BAND-", "BANDS", "BAND+", "MENU");
 }
+
+#ifdef DT_LITE_SMITH
+// One point of a circle outline, drawn only where it falls inside the chart
+#define L_SM_CX (L_W / 2)
+#define L_SM_CY 166
+#define L_SM_R  100
+static void l_sm_dot(int x, int y, pixel_t c) {
+  int dx = x - L_SM_CX, dy = y - L_SM_CY;
+  if (dx * dx + dy * dy <= L_SM_R * L_SM_R + L_SM_R) l_fill(x, y, 1, 1, c);
+}
+static void l_sm_circle(int cx, int cy, int r, pixel_t c) {
+  for (int x = r, y = 0, e = 1 - r; x >= y; y++) {
+    l_sm_dot(cx + x, cy + y, c); l_sm_dot(cx - x, cy + y, c); l_sm_dot(cx + x, cy - y, c); l_sm_dot(cx - x, cy - y, c);
+    l_sm_dot(cx + y, cy + x, c); l_sm_dot(cx - y, cy + x, c); l_sm_dot(cx + y, cy - x, c); l_sm_dot(cx - y, cy - x, c);
+    if (e < 0) e += 2 * y + 3; else { e += 2 * (y - x) + 5; x--; }
+  }
+}
+// Where a reflection lands on the chart (kept inside the rim)
+static void l_sm_xy(int i, int *x, int *y) {
+  float re = measured[0][i][0], im = measured[0][i][1], m2 = re * re + im * im;
+  if (m2 > 1.0f) { float k = 1.0f / vna_sqrtf(m2); re *= k; im *= k; }
+  *x = L_SM_CX + (int)(re * (L_SM_R - 1)); *y = L_SM_CY - (int)(im * (L_SM_R - 1));
+}
+static void l_smith_screen(void) {
+  char b[40];
+  int n = sweep_points;
+  l_title("SMITH CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  // Grid: the rim, the 50 ohm circle, the X = +-50 arcs, the resistance axis, and SWR 2:1
+  l_sm_circle(L_SM_CX, L_SM_CY, L_SM_R, C_MUTED);
+  l_sm_circle(L_SM_CX + L_SM_R / 2, L_SM_CY, L_SM_R / 2, C_LINE);
+  l_sm_circle(L_SM_CX + L_SM_R, L_SM_CY - L_SM_R, L_SM_R, C_LINE);
+  l_sm_circle(L_SM_CX + L_SM_R, L_SM_CY + L_SM_R, L_SM_R, C_LINE);
+  l_sm_circle(L_SM_CX, L_SM_CY, L_SM_R / 3, C_GOOD);
+  l_fill(L_SM_CX - L_SM_R, L_SM_CY, 2 * L_SM_R, 1, C_LINE);
+  if (L.marker < 0) L.marker = 0;
+  if (L.marker >= n) L.marker = n - 1;
+  if (L.have && n > 1) {
+    int x0, y0, x1, y1;
+    l_sm_xy(0, &x0, &y0);
+    for (int i = 1; i < n; i++, x0 = x1, y0 = y1) {                         // the trace, two pixels thick
+      l_sm_xy(i, &x1, &y1);
+      int dx = x1 - x0, dy = y1 - y0, st = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy) ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy);
+      for (int k = 0; k <= st; k++) l_fill(x0 + (st ? dx * k / st : 0), y0 + (st ? dy * k / st : 0), 2, 2, C_ACCENT);
+    }
+    l_sm_xy(0, &x0, &y0); l_fill(x0 - 1, y0 - 1, 3, 3, C_MUTED);            // where the sweep starts
+    l_sm_xy(L.marker, &x0, &y0); l_fill(x0 - 2, y0 - 2, 5, 5, C_TEXT);      // the marker
+    float re = measured[0][L.marker][0], im = measured[0][L.marker][1];
+    float d = (1.0f - re) * (1.0f - re) + im * im, v = dt_swr_point(L.marker);
+    plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);
+    l_text(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, b);
+    if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", v); else strcpy(b, "SWR HIGH");
+    l_text(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, b);
+    if (d > 1e-6f) {
+      float r = 50.0f * (1.0f - re * re - im * im) / d, x = 100.0f * im / d;
+      plot_printf(b, sizeof b, "%.1f %c j%.1f ohm", r, x < 0 ? '-' : '+', x < 0 ? -x : x);
+      l_text(8, L_BAR_H + 26, 0, 1, C_TEXT, C_BG, b);
+      l_text(L_W - 8, L_BAR_H + 26, 2, 1, C_MUTED, C_BG, x < 0 ? "capacitive" : "inductive");
+    }
+  }
+  l_keys("BAND-", "BANDS", "BAND+", "MENU");
+}
+#endif
 
 static void l_hf_screen(void) {
   char b[24];
@@ -975,6 +1043,9 @@ static void l_render(void) {
     case LV_CHECK:     l_check_screen(); break;
     case LV_TUNE:      l_tune_screen(); break;
     case LV_CHART:     l_chart_screen(); break;
+#ifdef DT_LITE_SMITH
+    case LV_SMITH:     l_smith_screen(); break;
+#endif
     case LV_CABLE:     l_cable_screen(); break;
     case LV_COAX:      l_coax_screen(); break;
     case LV_CAL_STEP:  l_cal_step_screen(); break;
@@ -1005,8 +1076,8 @@ static void l_back(void) {
     case LV_COAX:
       if (L.cx_step == 1 || L.cx_step == 2) { L.cx_step--; L.cx_err = 0; L.dirty = true; break; }
       l_go(LV_MENU, LM_COAX); break;
-    case LV_BANDS: case LV_CHECK: case LV_CHART: case LV_CABLE: case LV_CAL_SETUP: case LV_CAL_DONE: case LV_ABOUT:
-      l_go(LV_MENU, L.view == LV_CHECK ? LM_CHECK : L.view == LV_CHART ? LM_CHART : L.view == LV_CABLE ? LM_CABLE :
+    case LV_BANDS: case LV_CHECK: case LV_CHART: case LV_SMITH: case LV_CABLE: case LV_CAL_SETUP: case LV_CAL_DONE: case LV_ABOUT:
+      l_go(LV_MENU, L.view == LV_CHECK ? LM_CHECK : L.view == LV_CHART ? LM_CHART : L.view == LV_SMITH ? LM_SMITH : L.view == LV_CABLE ? LM_CABLE :
                     L.view == LV_ABOUT ? LM_ABOUT : L.view == LV_BANDS ? LM_CHECK : LM_CAL);
       break;
     default: break;
@@ -1020,6 +1091,9 @@ static void l_select(void) {
         case LM_CHECK: l_open_check(); break;
         case LM_TUNE:  l_tune_open(); break;
         case LM_CHART: if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_CHART, 0); break;
+#ifdef DT_LITE_SMITH
+        case LM_SMITH: if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_SMITH, 0); break;
+#endif
         case LM_HF:    l_hf_open(); break;
         case LM_CABLE: L.cab_done = 0; l_go(LV_CABLE, 0); break;
         case LM_COAX:  L.cx_step = 0; L.cx_err = 0; if (!L.cx_lstep) L.cx_lstep = 1; l_go(LV_COAX, 0); break;
@@ -1063,7 +1137,7 @@ static void l_select(void) {
       break;
     case LV_CAL_DONE: l_open_check(); break;
     case LV_CHECK: dt_mode_cycle(1); L.dirty = true; break;   // jog push: next MODE (long push or MENU: back)
-    case LV_CHART: case LV_ABOUT: l_back(); break;
+    case LV_CHART: case LV_SMITH: case LV_ABOUT: l_back(); break;
     case LV_HF: l_hf_zoom(); break;
     case LV_TUNE: L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; break;
     case LV_CABLE: l_cable_measure(); break;
@@ -1081,7 +1155,7 @@ static void l_move(int dir) {
   if (n) { L.sel = (L.sel + n + dir) % n; L.dfu_armed = 0; L.dirty = true; return; }
   switch (L.view) {
     case LV_CHECK: l_band_step(dir); break;
-    case LV_CHART: case LV_HF: L.marker += dir * (sweep_points > 60 ? 2 : 1); L.live = true; break;
+    case LV_CHART: case LV_SMITH: case LV_HF: L.marker += dir * (sweep_points > 60 ? 2 : 1); L.live = true; break;
     case LV_TUNE: {
       freq_t st = l_tune_steps[L.tune_step], f = L.tune_f;
       if (dir > 0 && f + st <= FREQUENCY_MAX) f += st;
@@ -1112,7 +1186,7 @@ static void l_key(int k) {
     return;
   }
   switch (L.view) {
-    case LV_CHECK: case LV_CHART:
+    case LV_CHECK: case LV_CHART: case LV_SMITH:
       if (k == 0) l_band_step(-1);
       if (k == 1) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
       if (k == 2) l_band_step(1);
@@ -1253,7 +1327,7 @@ bool dt_ui_draw(uint16_t redraw) {
       dt_tune_read(&L.tune_swr, &L.tune_r, &L.tune_x);
       if (L.tune_swr < 50.0f && (!L.tune_best || L.tune_swr < L.tune_best)) L.tune_best = L.tune_swr;
       L.live = true;
-    } else if (L.view == LV_CHECK || L.view == LV_CHART || (L.view == LV_HF && L.hf_ok)) {
+    } else if (L.view == LV_CHECK || L.view == LV_CHART || L.view == LV_SMITH || (L.view == LV_HF && L.hf_ok)) {
       dt_analyze(&L.res);
       L.have = true;
       L.live = true;

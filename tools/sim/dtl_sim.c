@@ -228,7 +228,37 @@ static double complex part_gamma(int part, double f) {
 static int weak_uhf;
 // raw_scale: the size of the raw signal differs from unit to unit; one H reads a full reflection as 0.09 (issue #45)
 static double raw_scale = 1.0;
+// real_h: raw readings recorded from a real 2.8" NanoVNA-H (Lite 0.11) over USB at the OPEN, SHORT and
+// LOAD steps of the three calibration ranges. Between the listed points: straight lines.
+// load_scale makes the LOAD read that much larger, for a unit with a worse bridge than the one measured.
+static int real_h; static double load_scale = 1.0;
+static const double h_raw[][7] = {   // Hz, open re im, short re im, load re im
+  {1.5e6, 0.6248, 0.0032, -0.8304, -0.0095, 0.0097, -0.0011},
+  {31e6, 0.6230, -0.0334, -0.8270, 0.0418, 0.0095, -0.0045},
+  {45e6, 0.6218, -0.0458, -0.8219, 0.0543, 0.0093, -0.0090},
+  {152.5e6, 0.5972, -0.1442, -0.7843, 0.1633, 0.0056, -0.0285},
+  {260e6, 0.5292, -0.2548, -0.6952, 0.2882, -0.0027, -0.0451},
+  {367.5e6, 0.4907, -0.3023, -0.6375, 0.3274, -0.0082, -0.0616},
+  {475e6, 0.4264, -0.3336, -0.5496, 0.3521, -0.0161, -0.0725},
+  {800e6, 0.2262, -0.3586, -0.2644, 0.3333, -0.0285, -0.0907},
+  {850e6, 0.1914, -0.3596, -0.2257, 0.3293, -0.0336, -0.0894},
+  {900e6, 0.1585, -0.3614, -0.1887, 0.3248, -0.0387, -0.0883},
+  {902e6, 0.2252, -0.3724, -0.2376, 0.3229, -0.0315, -0.0992},
+  {950e6, 0.2030, -0.3795, -0.2094, 0.3178, -0.0352, -0.0995},
+  {1000e6, 0.1746, -0.3858, -0.1798, 0.3106, -0.0393, -0.0990},
+};
+static double complex h_reading(int col, double f) {
+  int n = (int)(sizeof h_raw / sizeof h_raw[0]), k = 0;
+  while (k < n - 2 && f > h_raw[k + 1][0]) k++;
+  double t = (f - h_raw[k][0]) / (h_raw[k + 1][0] - h_raw[k][0]);
+  if (t < 0) t = 0;
+  if (t > 1) t = 1;
+  return (h_raw[k][col] + t * (h_raw[k + 1][col] - h_raw[k][col])) + I * (h_raw[k][col + 1] + t * (h_raw[k + 1][col + 1] - h_raw[k][col + 1]));
+}
 static double complex raw_reading(int part, double f) {
+  if (real_h && part == PART_OPEN) return h_reading(1, f);
+  if (real_h && part == PART_SHORT) return h_reading(3, f);
+  if (real_h && part == PART_LOAD) return load_scale * h_reading(5, f);
   double gain = weak_uhf && f > 900e6 ? 0.15 : 0.93;
   return raw_scale * (gain * part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9) + 0.02);
 }
@@ -392,6 +422,35 @@ int main(void) {
     expect("back on a normal unit: calibrated and saved", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]);
     (void)keep;
   }
+  printf("1c. The wrong-part check against readings recorded from a real 2.8\" H, all three ranges\n");
+  real_h = 1;
+  for (int r = 0; r < 3; r++) {
+    static const char *const rn[3] = {"HF ALL", "VHF/UHF", "LoRa"};
+    char t[96];
+    for (int worse = 0; worse < 2; worse++) {
+      load_scale = worse ? 1.6 : 1.0;                // a unit whose LOAD reads 60% larger (one such H: issue #45)
+#define CALSTART() do { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); L.sel = LM_CAL; push(); L.sel = r; push(); } while (0)
+#define T(x) (snprintf(t, sizeof t, "%s%s: %s", rn[r], worse ? " (worse unit)" : "", x), t)
+      CALSTART(); expect(T("started on the range"), L.view == LV_CAL_STEP && L.cal_step == 0 && L.cal_range == r);
+      attached = PART_OPEN; key(3); attached = PART_SHORT; key(3);
+      expect(T("OPEN then SHORT accepted"), L.cal_step == 2 && !L.cal_warn);
+      attached = PART_LOAD; key(3); expect(T("LOAD accepted, calibration done"), L.view == LV_CAL_DONE);
+      CALSTART(); attached = PART_LOAD; key(3); expect(T("LOAD at the OPEN step passes for now"), L.cal_step == 1 && !L.cal_warn);
+      attached = PART_SHORT; key(3); expect(T("...and is caught at the SHORT step"), L.cal_warn == 4);
+      CALSTART(); attached = PART_OPEN; key(3); attached = PART_LOAD; key(3);
+      expect(T("LOAD at the SHORT step caught"), L.cal_warn == 3);
+      CALSTART(); attached = PART_OPEN; key(3); key(3); expect(T("OPEN left on at the SHORT step caught"), L.cal_warn == 1);
+      CALSTART(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); key(3);
+      expect(T("SHORT left on at the LOAD step caught"), L.cal_warn == 2);
+      attached = PART_OPEN; key(3); expect(T("OPEN at the LOAD step caught"), L.cal_warn == 1);
+#undef T
+#undef CALSTART
+    }
+  }
+  real_h = 0; load_scale = 1.0;
+  for (int r = 2; r >= 0; r--) { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); L.sel = LM_CAL; push(); L.sel = r; push(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); attached = PART_LOAD; key(3); }
+  for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push();
+
   printf("2. Antenna Check on 20m\n");
   attached = PART_ANTENNA; res[0].fr = 14.05e6; res[0].rr = 55; res[0].q = 12;
   L.view = LV_BANDS; L.sel = 5; push();
@@ -415,6 +474,20 @@ int main(void) {
   printf("3. SWR chart\n");
   long_push(); L.sel = LM_CHART; push(); loop_once();
   expect("chart open", L.view == LV_CHART); for (int i = 0; i < 5; i++) jog(1); res[0].fr = 14.10e6; live_check("chart"); screen("chart");
+#ifdef DT_LITE_SMITH
+  printf("3s. Smith chart (experimental build)\n");
+  long_push(); L.sel = LM_SMITH; push(); loop_once();
+  expect("Smith chart open", L.view == LV_SMITH && L.have);
+  for (int i = 0; i < 20; i++) jog(1);
+  loop_once(); screen("smith");
+  { int m = L.marker; jog(1); expect("jog moves the marker", L.marker > m); }
+  key(2); loop_once(); expect("BAND+ stays on the Smith chart", L.view == LV_SMITH && dt_band == 6);
+  key(0); loop_once(); expect("BAND- back to 20m", L.view == LV_SMITH && dt_band == 5);
+  attached = PART_LOAD; loop_once(); loop_once(); screen("smith_load");
+  attached = PART_OPEN; loop_once(); loop_once(); screen("smith_open");
+  attached = PART_ANTENNA; loop_once();
+  key(3); expect("MENU goes back to the menu on Smith Chart", L.view == LV_MENU && L.sel == LM_SMITH);
+#endif
   printf("3b. HF Overview (an EFHW for 40/20/15/10 m)\n");
   {
     typeof(res[0]) keep = res[0];
