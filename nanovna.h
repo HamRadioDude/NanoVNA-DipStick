@@ -109,7 +109,7 @@
 #if defined(__DT_LITE__) && defined(DT_LITE_SMITH)
 #undef __USE_SD_CARD__
 #undef DT_LITE_VERSION
-#define DT_LITE_VERSION "Lite 0.12-smith (experimental)"
+#define DT_LITE_VERSION "Lite 0.12-smith"
 #endif
 // Add Z normalization feature
 //#define __VNA_Z_RENORMALIZATION__

@@ -483,6 +483,13 @@ int main(void) {
   { int m = L.marker; jog(1); expect("jog moves the marker", L.marker > m); }
   key(2); loop_once(); expect("BAND+ stays on the Smith chart", L.view == LV_SMITH && dt_band == 6);
   key(0); loop_once(); expect("BAND- back to 20m", L.view == LV_SMITH && dt_band == 5);
+  // After a sweep only the trace is redrawn (a full clear every sweep flickered on the device)
+  res[0].fr = 14.25e6; live_check("smith, antenna moved");
+  res[0].rr = 80; live_check("smith, antenna changed");
+  attached = PART_OPEN; loop_once(); live_check("smith, open");
+  attached = PART_SHORT; loop_once(); live_check("smith, short");
+  attached = PART_ANTENNA; res[0].rr = 50; res[0].fr = 14.10e6; loop_once(); live_check("smith, antenna back");
+  jog(1); live_check("smith, marker moved");
   attached = PART_LOAD; loop_once(); loop_once(); screen("smith_load");
   attached = PART_OPEN; loop_once(); loop_once(); screen("smith_open");
   attached = PART_ANTENNA; loop_once();

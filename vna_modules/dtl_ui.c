@@ -770,43 +770,78 @@ static void l_sm_xy(int i, int *x, int *y) {
   if (m2 > 1.0f) { float k = 1.0f / vna_sqrtf(m2); re *= k; im *= k; }
   *x = L_SM_CX + (int)(re * (L_SM_R - 1)); *y = L_SM_CY - (int)(im * (L_SM_R - 1));
 }
+// The trace now on screen (offsets from the chart's corner), so that a new sweep wipes
+// only what moved: clearing the whole chart every sweep made it flicker
+static uint8_t l_sm_old[SWEEP_POINTS_MAX][2];
+static uint8_t l_sm_oldn, l_sm_oldm;
+#define L_SM_X0 (L_SM_CX - L_SM_R)
+#define L_SM_Y0 (L_SM_CY - L_SM_R)
+static void l_sm_seg(const uint8_t *p, const uint8_t *q, pixel_t c) {       // two pixels thick
+  int x0 = L_SM_X0 + p[0], y0 = L_SM_Y0 + p[1], dx = q[0] - p[0], dy = q[1] - p[1];
+  int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, st = ax > ay ? ax : ay;
+  for (int k = 0; k <= st; k++) l_fill(x0 + (st ? dx * k / st : 0), y0 + (st ? dy * k / st : 0), 2, 2, c);
+}
 static void l_smith_screen(void) {
   char b[40];
   int n = sweep_points;
+  bool redraw = !l_live;
   l_title("SMITH CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
-  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
-  // Grid: the rim, the 50 ohm circle, the X = +-50 arcs, the resistance axis, and SWR 2:1
-  l_sm_circle(L_SM_CX, L_SM_CY, L_SM_R, C_MUTED);
-  l_sm_circle(L_SM_CX + L_SM_R / 2, L_SM_CY, L_SM_R / 2, C_LINE);
-  l_sm_circle(L_SM_CX + L_SM_R, L_SM_CY - L_SM_R, L_SM_R, C_LINE);
-  l_sm_circle(L_SM_CX + L_SM_R, L_SM_CY + L_SM_R, L_SM_R, C_LINE);
-  l_sm_circle(L_SM_CX, L_SM_CY, L_SM_R / 3, C_GOOD);
-  l_fill(L_SM_CX - L_SM_R, L_SM_CY, 2 * L_SM_R, 1, C_LINE);
+  if (!l_live) { l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG); l_sm_oldn = 0; }
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
-  if (L.have && n > 1) {
-    int x0, y0, x1, y1;
-    l_sm_xy(0, &x0, &y0);
-    for (int i = 1; i < n; i++, x0 = x1, y0 = y1) {                         // the trace, two pixels thick
-      l_sm_xy(i, &x1, &y1);
-      int dx = x1 - x0, dy = y1 - y0, st = (dx < 0 ? -dx : dx) > (dy < 0 ? -dy : dy) ? (dx < 0 ? -dx : dx) : (dy < 0 ? -dy : dy);
-      for (int k = 0; k <= st; k++) l_fill(x0 + (st ? dx * k / st : 0), y0 + (st ? dy * k / st : 0), 2, 2, C_ACCENT);
+  if (!L.have || n < 2) n = 0;
+  // Wipe the parts of the old trace that moved, and remember the new one
+  uint8_t om[2] = {0, 0}, os[2] = {0, 0}, prev[2] = {0, 0}, cur[2];
+  bool had = l_sm_oldn > 0, pmoved = false;
+  if (had) { om[0] = l_sm_old[l_sm_oldm][0]; om[1] = l_sm_old[l_sm_oldm][1]; os[0] = l_sm_old[0][0]; os[1] = l_sm_old[0][1]; }
+  for (int i = 0; i < n || i < l_sm_oldn; i++) {
+    bool ho = i < l_sm_oldn, moved = true;
+    cur[0] = ho ? l_sm_old[i][0] : 0; cur[1] = ho ? l_sm_old[i][1] : 0;
+    if (i < n) {
+      int x, y;
+      l_sm_xy(i, &x, &y);
+      l_sm_old[i][0] = x - L_SM_X0; l_sm_old[i][1] = y - L_SM_Y0;
+      moved = !ho || l_sm_old[i][0] != cur[0] || l_sm_old[i][1] != cur[1];
     }
-    l_sm_xy(0, &x0, &y0); l_fill(x0 - 1, y0 - 1, 3, 3, C_MUTED);            // where the sweep starts
-    l_sm_xy(L.marker, &x0, &y0); l_fill(x0 - 2, y0 - 2, 5, 5, C_TEXT);      // the marker
+    if (ho && i > 0 && (moved || pmoved)) { l_sm_seg(prev, cur, C_BG); redraw = true; }
+    prev[0] = cur[0]; prev[1] = cur[1]; pmoved = moved;
+  }
+  if (had && (n == 0 || l_sm_oldm != L.marker || om[0] != l_sm_old[L.marker][0] || om[1] != l_sm_old[L.marker][1])) {
+    l_fill(L_SM_X0 + om[0] - 2, L_SM_Y0 + om[1] - 2, 5, 5, C_BG); redraw = true;
+  }
+  if (had && (n == 0 || os[0] != l_sm_old[0][0] || os[1] != l_sm_old[0][1])) {
+    l_fill(L_SM_X0 + os[0] - 1, L_SM_Y0 + os[1] - 1, 3, 3, C_BG); redraw = true;
+  }
+  l_sm_oldn = n; l_sm_oldm = L.marker;
+  if (redraw) {
+    // Grid: the rim, the 50 ohm circle, the X = +-50 arcs, the resistance axis, and SWR 2:1
+    l_sm_circle(L_SM_CX, L_SM_CY, L_SM_R, C_MUTED);
+    l_sm_circle(L_SM_CX + L_SM_R / 2, L_SM_CY, L_SM_R / 2, C_LINE);
+    l_sm_circle(L_SM_CX + L_SM_R, L_SM_CY - L_SM_R, L_SM_R, C_LINE);
+    l_sm_circle(L_SM_CX + L_SM_R, L_SM_CY + L_SM_R, L_SM_R, C_LINE);
+    l_sm_circle(L_SM_CX, L_SM_CY, L_SM_R / 3, C_GOOD);
+    l_fill(L_SM_CX - L_SM_R, L_SM_CY, 2 * L_SM_R, 1, C_LINE);
+  }
+  if (n) {
+    for (int i = 1; i < n; i++) l_sm_seg(l_sm_old[i - 1], l_sm_old[i], C_ACCENT);
+    l_fill(L_SM_X0 + l_sm_old[0][0] - 1, L_SM_Y0 + l_sm_old[0][1] - 1, 3, 3, C_MUTED);               // where the sweep starts
+    l_fill(L_SM_X0 + l_sm_old[L.marker][0] - 2, L_SM_Y0 + l_sm_old[L.marker][1] - 2, 5, 5, C_TEXT);  // the marker
     float re = measured[0][L.marker][0], im = measured[0][L.marker][1];
     float d = (1.0f - re) * (1.0f - re) + im * im, v = dt_swr_point(L.marker);
     plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);
-    l_text(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, b);
+    l_textf(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, 100, b);
     if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", v); else strcpy(b, "SWR HIGH");
-    l_text(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, b);
+    l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
     if (d > 1e-6f) {
       float r = 50.0f * (1.0f - re * re - im * im) / d, x = 100.0f * im / d;
       plot_printf(b, sizeof b, "%.1f %c j%.1f ohm", r, x < 0 ? '-' : '+', x < 0 ? -x : x);
-      l_text(8, L_BAR_H + 26, 0, 1, C_TEXT, C_BG, b);
-      l_text(L_W - 8, L_BAR_H + 26, 2, 1, C_MUTED, C_BG, x < 0 ? "capacitive" : "inductive");
+      l_textf(8, L_BAR_H + 26, 0, 1, C_TEXT, C_BG, 140, b);
+      l_textf(L_W - 8, L_BAR_H + 26, 2, 1, C_MUTED, C_BG, 80, x < 0 ? "capacitive" : "inductive");
+    } else {                                                                 // a perfect open: no impedance to show
+      l_textf(8, L_BAR_H + 26, 0, 1, C_TEXT, C_BG, 140, "");
+      l_textf(L_W - 8, L_BAR_H + 26, 2, 1, C_MUTED, C_BG, 80, "");
     }
-  }
+  } else if (l_live) l_fill(0, L_BAR_H, L_W, 44, C_BG);
   l_keys("BAND-", "BANDS", "BAND+", "MENU");
 }
 #endif
