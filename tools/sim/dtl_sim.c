@@ -490,6 +490,10 @@ int main(void) {
   attached = PART_SHORT; loop_once(); live_check("smith, short");
   attached = PART_ANTENNA; res[0].rr = 50; res[0].fr = 14.10e6; loop_once(); live_check("smith, antenna back");
   jog(1); live_check("smith, marker moved");
+  // A reading that only shakes (a pixel or two) must not redraw the trace at all
+  { memcpy(fb_live, fb, sizeof fb); res[0].rr = 50.6; loop_once(); res[0].rr = 49.5; loop_once();
+    expect("smith: a steady trace is left alone", memcmp(fb_live[70], fb[70], sizeof fb[0] * 192) == 0);
+    res[0].rr = 50; loop_once(); }
   attached = PART_LOAD; loop_once(); loop_once(); screen("smith_load");
   attached = PART_OPEN; loop_once(); loop_once(); screen("smith_open");
   attached = PART_ANTENNA; loop_once();

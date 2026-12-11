@@ -753,9 +753,17 @@ static void l_chart_screen(void) {
 #define L_SM_CX (L_W / 2)
 #define L_SM_CY 166
 #define L_SM_R  100
+static int16_t l_sm_box[4];                       // grid dots are drawn only inside this box (x0, y0, x1, y1)
 static void l_sm_dot(int x, int y, pixel_t c) {
   int dx = x - L_SM_CX, dy = y - L_SM_CY;
+  if (x < l_sm_box[0] || x > l_sm_box[2] || y < l_sm_box[1] || y > l_sm_box[3]) return;
   if (dx * dx + dy * dy <= L_SM_R * L_SM_R + L_SM_R) l_fill(x, y, 1, 1, c);
+}
+static void l_sm_grow(int x, int y) {              // widen the box to hold a wiped spot (with its edges)
+  if (x - 3 < l_sm_box[0]) l_sm_box[0] = x - 3;
+  if (y - 3 < l_sm_box[1]) l_sm_box[1] = y - 3;
+  if (x + 4 > l_sm_box[2]) l_sm_box[2] = x + 4;
+  if (y + 4 > l_sm_box[3]) l_sm_box[3] = y + 4;
 }
 static void l_sm_circle(int cx, int cy, int r, pixel_t c) {
   for (int x = r, y = 0, e = 1 - r; x >= y; y++) {
@@ -770,10 +778,13 @@ static void l_sm_xy(int i, int *x, int *y) {
   if (m2 > 1.0f) { float k = 1.0f / vna_sqrtf(m2); re *= k; im *= k; }
   *x = L_SM_CX + (int)(re * (L_SM_R - 1)); *y = L_SM_CY - (int)(im * (L_SM_R - 1));
 }
-// The trace now on screen (offsets from the chart's corner), so that a new sweep wipes
-// only what moved: clearing the whole chart every sweep made it flicker
+// The trace now on screen (offsets from the chart's corner). A new sweep wipes only the
+// segments that moved, repairs the grid just there and redraws: clearing the chart every
+// sweep flickered on the device, and so did redrawing a trace that only shook with noise,
+// so a point stays where it is drawn until the reading moves it more than two pixels.
 static uint8_t l_sm_old[SWEEP_POINTS_MAX][2];
 static uint8_t l_sm_oldn, l_sm_oldm;
+static freq_t l_sm_f0, l_sm_f1;
 #define L_SM_X0 (L_SM_CX - L_SM_R)
 #define L_SM_Y0 (L_SM_CY - L_SM_R)
 static void l_sm_seg(const uint8_t *p, const uint8_t *q, pixel_t c) {       // two pixels thick
@@ -786,10 +797,14 @@ static void l_smith_screen(void) {
   int n = sweep_points;
   bool redraw = !l_live;
   l_title("SMITH CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
-  if (!l_live) { l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG); l_sm_oldn = 0; }
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
   if (!L.have || n < 2) n = 0;
+  if (l_sm_f0 != frequency0 || l_sm_f1 != frequency1) { l_sm_oldn = 0; l_sm_f0 = frequency0; l_sm_f1 = frequency1; }
+  if (!l_live) {                                    // a full redraw: everything, and nothing to wipe
+    l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+    l_sm_box[0] = 0; l_sm_box[1] = 0; l_sm_box[2] = L_W; l_sm_box[3] = L_H;
+  } else { l_sm_box[0] = L_W; l_sm_box[1] = L_H; l_sm_box[2] = -1; l_sm_box[3] = -1; }
   // Wipe the parts of the old trace that moved, and remember the new one
   uint8_t om[2] = {0, 0}, os[2] = {0, 0}, prev[2] = {0, 0}, cur[2];
   bool had = l_sm_oldn > 0, pmoved = false;
@@ -800,17 +815,26 @@ static void l_smith_screen(void) {
     if (i < n) {
       int x, y;
       l_sm_xy(i, &x, &y);
-      l_sm_old[i][0] = x - L_SM_X0; l_sm_old[i][1] = y - L_SM_Y0;
-      moved = !ho || l_sm_old[i][0] != cur[0] || l_sm_old[i][1] != cur[1];
+      x -= L_SM_X0; y -= L_SM_Y0;
+      int ex = x - cur[0], ey = y - cur[1];
+      moved = !ho || ex > 2 || ex < -2 || ey > 2 || ey < -2;
+      if (moved) { l_sm_old[i][0] = x; l_sm_old[i][1] = y; }
     }
-    if (ho && i > 0 && (moved || pmoved)) { l_sm_seg(prev, cur, C_BG); redraw = true; }
+    if (ho && i > 0 && (moved || pmoved)) {
+      if (l_live) {
+        l_sm_seg(prev, cur, C_BG);
+        l_sm_grow(L_SM_X0 + prev[0], L_SM_Y0 + prev[1]); l_sm_grow(L_SM_X0 + cur[0], L_SM_Y0 + cur[1]);
+      }
+      redraw = true;
+    }
+    if (!ho && i < n) redraw = true;
     prev[0] = cur[0]; prev[1] = cur[1]; pmoved = moved;
   }
-  if (had && (n == 0 || l_sm_oldm != L.marker || om[0] != l_sm_old[L.marker][0] || om[1] != l_sm_old[L.marker][1])) {
-    l_fill(L_SM_X0 + om[0] - 2, L_SM_Y0 + om[1] - 2, 5, 5, C_BG); redraw = true;
+  if (had && l_live && (n == 0 || l_sm_oldm != L.marker || om[0] != l_sm_old[L.marker][0] || om[1] != l_sm_old[L.marker][1])) {
+    l_fill(L_SM_X0 + om[0] - 2, L_SM_Y0 + om[1] - 2, 5, 5, C_BG); l_sm_grow(L_SM_X0 + om[0], L_SM_Y0 + om[1]); redraw = true;
   }
-  if (had && (n == 0 || os[0] != l_sm_old[0][0] || os[1] != l_sm_old[0][1])) {
-    l_fill(L_SM_X0 + os[0] - 1, L_SM_Y0 + os[1] - 1, 3, 3, C_BG); redraw = true;
+  if (had && l_live && (n == 0 || os[0] != l_sm_old[0][0] || os[1] != l_sm_old[0][1])) {
+    l_fill(L_SM_X0 + os[0] - 1, L_SM_Y0 + os[1] - 1, 3, 3, C_BG); l_sm_grow(L_SM_X0 + os[0], L_SM_Y0 + os[1]); redraw = true;
   }
   l_sm_oldn = n; l_sm_oldm = L.marker;
   if (redraw) {
@@ -820,10 +844,15 @@ static void l_smith_screen(void) {
     l_sm_circle(L_SM_CX + L_SM_R, L_SM_CY - L_SM_R, L_SM_R, C_LINE);
     l_sm_circle(L_SM_CX + L_SM_R, L_SM_CY + L_SM_R, L_SM_R, C_LINE);
     l_sm_circle(L_SM_CX, L_SM_CY, L_SM_R / 3, C_GOOD);
-    l_fill(L_SM_CX - L_SM_R, L_SM_CY, 2 * L_SM_R, 1, C_LINE);
+    if (L_SM_CY >= l_sm_box[1] && L_SM_CY <= l_sm_box[3]) {
+      int x0 = L_SM_CX - L_SM_R, x1 = L_SM_CX + L_SM_R;
+      if (x0 < l_sm_box[0]) x0 = l_sm_box[0];
+      if (x1 > l_sm_box[2] + 1) x1 = l_sm_box[2] + 1;
+      if (x1 > x0) l_fill(x0, L_SM_CY, x1 - x0, 1, C_LINE);
+    }
   }
   if (n) {
-    for (int i = 1; i < n; i++) l_sm_seg(l_sm_old[i - 1], l_sm_old[i], C_ACCENT);
+    if (redraw) for (int i = 1; i < n; i++) l_sm_seg(l_sm_old[i - 1], l_sm_old[i], C_ACCENT);
     l_fill(L_SM_X0 + l_sm_old[0][0] - 1, L_SM_Y0 + l_sm_old[0][1] - 1, 3, 3, C_MUTED);               // where the sweep starts
     l_fill(L_SM_X0 + l_sm_old[L.marker][0] - 2, L_SM_Y0 + l_sm_old[L.marker][1] - 2, 5, 5, C_TEXT);  // the marker
     float re = measured[0][L.marker][0], im = measured[0][L.marker][1];
