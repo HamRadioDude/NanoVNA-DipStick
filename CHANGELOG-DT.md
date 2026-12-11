@@ -1,6 +1,6 @@
 # Dude Tested firmware changelog
 
-## DT-1.10 (4" NanoVNA-H4, test build)
+## DT-1.10 (4" NanoVNA-H4, experimental)
 - Fixed: PC programs such as NanoVNA-Saver connected but failed as soon as
   they asked for a sweep, scan or calibration, and the H4 froze until it was
   switched off (issue #29). The H4 build has no serial console, and the USB-only
