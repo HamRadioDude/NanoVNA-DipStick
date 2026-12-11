@@ -427,6 +427,10 @@ uint32_t lcd_send_register(uint8_t cmd, uint8_t len, const uint8_t *data) {
 // Display driver init sequence and hardware depend functions
 //******************************************************************************
 // ILI9341 and ST7789V Lcd init sequence + lcd depend image rotate function
+// The rotation set last: cmd_capture reads the screen in landscape and puts it back
+static uint8_t lcd_rotation;
+uint8_t lcd_get_rotation(void) { return lcd_rotation; }
+
 #if defined(LCD_DRIVER_ILI9341) || defined(LCD_DRIVER_ST7789)
 typedef enum {ili9341_type = 0, st7789v} lcd_type_t;
 static lcd_type_t lcd_type = ili9341_type;
@@ -507,6 +511,7 @@ void lcd_set_rotation(uint8_t r) {
     (LCD_MADCTL_MY | LCD_MADCTL_MV | LCD_MADCTL_RGB),
     (                                LCD_MADCTL_RGB)
   };
+  lcd_rotation = r;
   lcd_send_command(LCD_MADCTL, 1, &lcd_rotation_const[lcd_type * 4 + r]);
 }
 
@@ -550,6 +555,7 @@ void lcd_set_rotation(uint8_t r) {
           (LCD_MADCTL_MX | LCD_MADCTL_MY | LCD_MADCTL_MV | LCD_MADCTL_BGR),
           (LCD_MADCTL_MX | LCD_MADCTL_BGR)
   };
+  lcd_rotation = r;
   lcd_send_command(LCD_MADCTL, 1, &ST7796S_rotation_const[r]);
 }
 #endif

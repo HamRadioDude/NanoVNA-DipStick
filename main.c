@@ -828,8 +828,15 @@ VNA_SHELL_FUNCTION(cmd_capture)
 {
   (void)argc;
   (void)argv;
+  // DipStick draws in portrait: the panel is then 240 wide, and reading LCD_WIDTH
+  // (320) pixel rows from it wraps each row and stops 80 rows short (a scrambled
+  // picture in PC programs). Read it in landscape: the screenshot comes out turned
+  // a quarter turn, but whole. MADCTL only changes how memory is read and written,
+  // not what the panel shows, and this runs in the UI thread (nothing draws now).
+  uint8_t rot = lcd_get_rotation();
+  if (rot & 1) { lcd_bulk_finish(); lcd_set_rotation(0); }
 #ifdef __CAPTURE_RLE8__
-  if (argc > 0) { capture_rle8(); return; }
+  if (argc > 0) { capture_rle8(); if (rot & 1) lcd_set_rotation(rot); return; }
 #endif
 // Check buffer limits, if less possible reduce rows count
 #define READ_ROWS 2
@@ -842,6 +849,7 @@ VNA_SHELL_FUNCTION(cmd_capture)
     lcd_read_memory(0, y, LCD_WIDTH, READ_ROWS, (uint16_t *)spi_buffer);
     shell_write(spi_buffer, READ_ROWS * LCD_WIDTH * sizeof(uint16_t));
   }
+  if (rot & 1) lcd_set_rotation(rot);
 }
 
 #if 0

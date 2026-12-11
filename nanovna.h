@@ -1469,6 +1469,8 @@ int  lcd_drawchar_size(uint8_t ch, int x, int y, uint8_t size);
 int  lcd_drawstring_size(const char *str, int x, int y, uint8_t size);
 void lcd_drawfont(uint8_t ch, int x, int y);
 void lcd_read_memory(int x, int y, int w, int h, uint16_t* out);
+void lcd_set_rotation(uint8_t r);
+uint8_t lcd_get_rotation(void);
 void lcd_line(int x0, int y0, int x1, int y1);
 void lcd_vector_draw(int x, int y, const vector_data *v);
 
