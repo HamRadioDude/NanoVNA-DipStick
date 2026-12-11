@@ -99,7 +99,7 @@ static struct {
   uint8_t mode, dfu_armed;
   uint8_t view, sel, top;
   uint8_t cal_range, cal_step, cal_warn, cal_bad;
-  uint8_t tune_step, cab_done, about_taps, hf_ok;
+  uint8_t tune_step, cab_done, about_taps, hf_ok, zoom;
   // Coax Test: step 0 length, 1 open, 2 short, 3 results
   uint8_t cx_step, cx_lstep, cx_err;
   int16_t cx_len10;                      // real length in tenths of a foot or metre, 0 = not given
@@ -303,11 +303,30 @@ static void l_draw_stars(int x, int y, int n) {
 //------------------------------------------------------------------------------
 static void l_go(uint8_t v, uint8_t sel) {
   L.view = v; L.sel = sel; L.top = 0; L.dirty = true; L.about_taps = 0; L.dfu_armed = 0;
+  if (v != LV_CHART) L.zoom = 0;         // the zoom is the SWR Chart's own: every other view sweeps the band
+}
+
+// SWR Chart zoom out: x1 (the band and half a band each side), x3 or x9 around the
+// same centre, kept inside the calibration so it stays calibrated. To see a dip that
+// is outside the band, and where it is.
+static const char *const l_zoom_key[3] = {"ZOOM x1", "ZOOM x3", "ZOOM x9"};
+static void l_zoom_apply(void) {
+  if (!L.zoom) return;
+  freq_t s = get_sweep_frequency(ST_START), e = get_sweep_frequency(ST_STOP);
+  freq_t c = s / 2 + e / 2, half = (e - s) / 2 * (L.zoom == 1 ? 3 : 9);
+  freq_t lo = c > half ? c - half : 0, hi = c + half;
+  if (cal_status & CALSTAT_APPLY) {
+    if (lo < cal_frequency0) lo = cal_frequency0;
+    if (hi > cal_frequency1) hi = cal_frequency1;
+  }
+  set_sweep_frequency(ST_START, lo);
+  set_sweep_frequency(ST_STOP, hi);
 }
 
 static void l_open_band(int b) {
   dt_enter();
   dt_select_band(b);
+  l_zoom_apply();
   if ((L_CFG_BAND & 0x1F) != b + 1) {
     L_CFG_BAND = (uint8_t)((L_CFG_BAND & ~0x1F) | ((b + 1) & 0x1F));
     config_save();
@@ -722,7 +741,7 @@ static void l_tune_screen(void) {
 static void l_chart_screen(void) {
   char b[40];
   l_title("SWR CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
-  int gx = L_CHART_X, gy = 50, gw = L_CHART_W, gh = 220, n = sweep_points;
+  int gx = L_CHART_X, gy = 50, gw = L_CHART_W, gh = 196, n = sweep_points;
   int16_t grid[4]; pixel_t gcol[4];
   for (int k = 1; k <= 4; k++) {                               // 1 to 4 : 1
     grid[k - 1] = gy + gh - 1 - (k - 1) * (gh - 1) / 3;
@@ -734,10 +753,28 @@ static void l_chart_screen(void) {
       plot_printf(b, sizeof b, "%d", k + 1);
       l_text(gx - 6, grid[k] - 5, 2, 1, C_MUTED, C_BG, b);
     }
+    // The band under the chart, and the sweep's ends
+    if (dt_band >= 0 && frequency1 > frequency0) {
+      float sc = (float)(gw - 2) / (float)(frequency1 - frequency0);
+      freq_t lo = dt_band_lo(dt_band), hi = dt_band_hi(dt_band);
+      int x0 = gx + (int)((float)(lo > frequency0 ? lo - frequency0 : 0) * sc);
+      int x1 = gx + (int)((float)((hi < frequency1 ? hi : frequency1) - frequency0) * sc);
+      l_fill(x0, gy + gh + 3, x1 - x0 + 2, 5, C_ACCENT);
+    }
+    plot_printf(b, sizeof b, "%.2f", (float)frequency0 / 1e6f);
+    l_text(gx, gy + gh + 11, 0, 1, C_MUTED, C_BG, b);
+    plot_printf(b, sizeof b, "%.2f", (float)frequency1 / 1e6f);
+    l_text(gx + gw, gy + gh + 11, 2, 1, C_MUTED, C_BG, b);
   }
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
   if (L.have && n > 1) {
+    // Where the dip is: its frequency, or that it is past an end of this sweep
+    bool vok = (L.res.flags & 0x80) && !(L.res.flags & 0x60);
+    if (!vok) b[0] = 0;
+    else if (L.res.flags & 0x03) plot_printf(b, sizeof b, "dip %s", (L.res.flags & 0x01) ? "below" : "above");
+    else plot_printf(b, sizeof b, "dip %.3f", (float)L.res.f_dip / 1e6f);
+    l_textf(gx + gw / 2, gy + gh + 11, 1, 1, C_TEXT, C_BG, 110, b);
     l_curve(gx, gy, gw, gh, 4.0f, grid, gcol, 4, gx + L.marker * (gw - 2) / (n - 1));
     float v = dt_swr_point(L.marker);
     plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);
@@ -745,7 +782,7 @@ static void l_chart_screen(void) {
     if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", v); else strcpy(b, "SWR HIGH");
     l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
   } else for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]);
-  l_keys("BAND-", "BANDS", "BAND+", "MENU");
+  l_keys("BAND-", l_zoom_key[L.zoom], "BAND+", "MENU");
 }
 
 #ifdef DT_LITE_SMITH
@@ -1252,7 +1289,8 @@ static void l_key(int k) {
   switch (L.view) {
     case LV_CHECK: case LV_CHART: case LV_SMITH:
       if (k == 0) l_band_step(-1);
-      if (k == 1) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
+      if (k == 1 && L.view == LV_CHART) { L.zoom = (L.zoom + 1) % 3; l_open_band(dt_band); L.dirty = true; }
+      else if (k == 1) { if (!l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
       if (k == 2) l_band_step(1);
       if (k == 3) l_back();
       break;
