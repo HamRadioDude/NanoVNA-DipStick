@@ -35,8 +35,10 @@ jobs:
 
       - name: Run the simulator tests
         working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
         run: |
-          gcc -O1 -w -I../.. -I../../vna_modules -o dt_sim dt_sim.c \
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -I../.. -I../../vna_modules -o dt_sim dt_sim.c \
               ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
           mkdir -p out
           ./dt_sim | tee sim.log
@@ -44,8 +46,10 @@ jobs:
 
       - name: Run the simulator tests for the NanoVNA V2_2 port (DT_V2)
         working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
         run: |
-          gcc -O1 -w -DDT_V2 -I../.. -I../../vna_modules -o dt_sim_v2 dt_sim.c \
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_V2 -I../.. -I../../vna_modules -o dt_sim_v2 dt_sim.c \
               ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
           mkdir -p out
           ./dt_sim_v2 | tee sim_v2.log
@@ -53,8 +57,10 @@ jobs:
 
       - name: Run the simulator tests for the NanoVNA-F V2 port (DT_FV2)
         working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
         run: |
-          gcc -O1 -w -DDT_V2 -DDT_FV2 -DDT_SCALE2=3 -I../.. -I../../vna_modules -I../../NANOVNA_F_V2 -o dt_sim_fv2 dt_sim.c \
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_V2 -DDT_FV2 -DDT_SCALE2=3 -I../.. -I../../vna_modules -I../../NANOVNA_F_V2 -o dt_sim_fv2 dt_sim.c \
               ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../NANOVNA_F_V2/dt_fonts_x15.c -lm
           mkdir -p out
           ./dt_sim_fv2 | tee sim_fv2.log
@@ -62,8 +68,10 @@ jobs:
 
       - name: Run the DipStick Lite simulator tests
         working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
         run: |
-          gcc -O1 -w -o dtl_sim dtl_sim.c -lm
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -o dtl_sim dtl_sim.c -lm
           mkdir -p out_lite
           ./dtl_sim | tee sim_lite.log
           grep -q "ALL PASSED" sim_lite.log
