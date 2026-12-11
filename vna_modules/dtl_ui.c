@@ -14,7 +14,7 @@
 // Settings kept in the config's spare bytes (same places as the H4 build)
 #define L_CFG_FLAGS  config._reserved[1]
 #define L_CFG_BAND   config._reserved[2]   // last band used + 1 (0 = none); bit5 power-on menu; bit7 ITU with FLAGS 0x04
-#define L_CFG_COAX   config._reserved[0]   // Cable Check coax type (the H4 keeps its theme here; Lite has none)
+#define L_CFG_COAX   config._reserved[0]   // Cable Check coax type (the H4 keeps its theme here; Lite uses flag bits)
 #define L_FLAG_ROT_ALT 0x01                // the other portrait orientation
 #define L_FLAG_JOG_REV 0x02                // jog direction reversed
 #define L_FLAG_ITU0    0x04                // ITU region bit 0 (shared with H4)
@@ -35,16 +35,44 @@ void lcd_set_rotation(uint8_t r);
 #define L_ROW_H    30                      // list rows
 #define L_ROWS     ((L_KEYS_Y - L_BAR_H) / L_ROW_H)
 
-// Colours (RGB565)
-#define C_BG     RGB565(0, 0, 0)
-#define C_TEXT   RGB565(255, 255, 255)
-#define C_MUTED  RGB565(205, 205, 205)
-#define C_LINE   RGB565(70, 70, 70)
-#define C_ACCENT RGB565(255, 200, 0)
-#define C_GOOD   RGB565(40, 220, 90)
-#define C_WARN   RGB565(255, 140, 0)
-#define C_BAD    RGB565(255, 60, 60)
-#define C_KEY    RGB565(40, 40, 40)
+// Lite only: reserved flag bits 3, 6 and 7. Preserve all other settings.
+#define L_THEME_FLAG_MASK 0xC8u
+static const pixel_t l_palettes[][10] = {
+  { RGB565(0,0,0), RGB565(255,255,255), RGB565(205,205,205), RGB565(70,70,70), RGB565(255,200,0), RGB565(40,220,90), RGB565(255,140,0), RGB565(255,60,60), RGB565(40,40,40), RGB565(255,200,0) }, // Original
+  { RGB565(8,16,32), RGB565(240,248,255), RGB565(160,196,224), RGB565(56,84,112), RGB565(48,232,216), RGB565(128,248,96), RGB565(255,184,48), RGB565(255,72,88), RGB565(24,48,80), RGB565(184,144,255) }, // Aurora
+  { RGB565(24,12,8), RGB565(255,244,224), RGB565(232,184,152), RGB565(128,80,56), RGB565(255,152,80), RGB565(168,248,120), RGB565(255,216,64), RGB565(255,72,88), RGB565(72,36,32), RGB565(255,218,120) }, // Ember
+  { RGB565(24,8,40), RGB565(255,240,255), RGB565(200,184,248), RGB565(104,72,136), RGB565(248,120,224), RGB565(96,248,152), RGB565(255,208,80), RGB565(255,80,80), RGB565(64,32,88), RGB565(72,232,255) }, // Neon
+  { RGB565(232,244,255), RGB565(8,24,48), RGB565(40,72,104), RGB565(128,160,184), RGB565(0,88,184), RGB565(0,112,64), RGB565(152,80,0), RGB565(192,32,56), RGB565(192,220,248), RGB565(104,48,176) }, // Arctic
+  { RGB565(0,0,0), RGB565(104,255,144), RGB565(64,196,96), RGB565(16,104,56), RGB565(0,255,80), RGB565(160,255,184), RGB565(255,192,40), RGB565(255,64,64), RGB565(0,48,24), RGB565(216,255,224) }, // Matrix
+};
+#define L_THEME_COUNT (sizeof(l_palettes) / sizeof(l_palettes[0]))
+static const char *const l_titles[] = {"DIPSTICK LITE", "DIPSTICK / AURORA", "DIPSTICK / EMBER", "DIPSTICK / NEON", "DIPSTICK / ARCTIC", "DIPSTICK / MATRIX"};
+_Static_assert(L_THEME_COUNT == sizeof(l_titles) / sizeof(l_titles[0]), "Theme names and palettes must match");
+static const pixel_t *l_palette = l_palettes[0];
+static unsigned l_theme;
+static unsigned l_theme_from_flags(uint8_t flags) {
+  unsigned id = ((flags >> 3) & 1u) | (((flags >> 6) & 3u) << 1);
+  return id < L_THEME_COUNT ? id : 0;
+}
+static uint8_t l_flags_with_theme(uint8_t flags, unsigned id) {
+  unsigned safe_id = id < L_THEME_COUNT ? id : 0;
+  return (uint8_t)((flags & (uint8_t)~L_THEME_FLAG_MASK)
+                   | ((safe_id & 1u) << 3) | (((safe_id >> 1) & 3u) << 6));
+}
+static void l_set_theme(unsigned id) {
+  l_theme = id < L_THEME_COUNT ? id : 0;
+  l_palette = l_palettes[l_theme];
+}
+#define C_BG (l_palette[0])
+#define C_TEXT (l_palette[1])
+#define C_MUTED (l_palette[2])
+#define C_LINE (l_palette[3])
+#define C_ACCENT (l_palette[4])
+#define C_GOOD (l_palette[5])
+#define C_WARN (l_palette[6])
+#define C_BAD (l_palette[7])
+#define C_KEY (l_palette[8])
+#define C_BEAM (l_palette[9])
 
 enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH, LV_KEYPAD, LV_SETTINGS };
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
@@ -323,7 +351,18 @@ static void l_battery(void) {
 static void l_title(const char *t, const char *right) {
   if (!l_live) {
     l_fill(0, 0, L_W, L_BAR_H, C_ACCENT);
-    l_text(4, 4, 0, 1, C_BG, C_ACCENT, "DT");
+    if (!l_theme) l_text(4, 4, 0, 1, C_BG, C_ACCENT, "DT"); else if (l_theme == 5) {
+      l_fill(0, 0, 20, L_BAR_H, C_BG);
+      for (int j = 0; j < 4; j++) {
+        int y = 15 - (j * 5 % 7);
+        for (int k = 0; k < 4; k++)
+          l_fill(2 + 4*j, y - 3*k, 2, 2, k == 0 ? C_BEAM : k == 1 ? C_ACCENT : C_LINE);
+      }
+    } else {
+    l_fill(0, 0, 20, L_BAR_H, C_KEY);
+    for (int j = 0; j < 3; j++)
+      l_fill(4 + j * 5, 10 - j * 3, 3, 4 + j * 3, j == 2 ? C_BEAM : C_ACCENT);
+    }
     l_text(24, 4, 0, 1, C_BG, C_ACCENT, t);
   }
   l_battery();
@@ -345,6 +384,7 @@ static void l_keys5(const char *a, const char *b, const char *c, const char *d, 
     if (!k[i]) continue;
     bool acc = main && i == 3;
     l_fill(i * w + 2, L_KEYS_Y + 3, w - 4, L_KEYS_H - 5, acc ? C_ACCENT : C_KEY);
+    if (l_theme && i != 3) l_fill(i * w + 2, L_KEYS_Y + 3, w - 4, 2, C_BEAM);
     l_text(i * w + w / 2, L_KEYS_Y + (L_KEYS_H - 10) / 2, 1, 1, acc ? C_BG : C_TEXT, acc ? C_ACCENT : C_KEY, k[i]);
   }
 }
@@ -363,7 +403,7 @@ static int l_stars(float swr) {
   return swr < 1.205f ? 5 : swr < 1.505f ? 4 : swr < 2.005f ? 3 : swr < 2.505f ? 2 : 1;
 }
 static void l_draw_stars(int x, int y, int n) {
-  for (int i = 0; i < 5; i++) l_fill(x + i * 14, y, 10, 10, i < n ? C_ACCENT : C_LINE);
+  for (int i = 0; i < 5; i++) l_fill(x + i * 14, l_theme ? y + 4 - i : y, 10, l_theme ? 6 + i : 10, i < n ? C_ACCENT : C_LINE);
 }
 
 //------------------------------------------------------------------------------
@@ -675,7 +715,10 @@ static void l_list(const char *title, int n, const char *(*label)(int), const ch
     pixel_t bg = on ? C_KEY : C_BG;
     l_fill(0, y, L_W, L_ROW_H, bg);
     if (i >= n) continue;
-    if (on) l_fill(0, y, 4, L_ROW_H, C_ACCENT);
+    if (!l_theme) {
+      if (on) l_fill(0, y, 4, L_ROW_H, C_ACCENT);
+    } else if (on) l_fill(2, y + 4, 4, L_ROW_H - 8, C_BEAM);
+    else l_fill(12, y + L_ROW_H - 1, L_W - 20, 1, C_KEY);
     l_text(12, y + 6, 0, 2, on ? C_ACCENT : C_TEXT, bg, label(i));
     if (value) { const char *v = value(i); if (v) l_text(L_W - 8, y + 10, 2, 1, C_MUTED, bg, v); }
   }
@@ -1578,6 +1621,7 @@ bool dt_ui_draw(uint16_t redraw) {
 }
 
 void dt_ui_enter(void) {
+  l_set_theme(l_theme_from_flags(L_CFG_FLAGS));
   L.active = true;
   l_rotate();
   l_go(LV_MENU, LM_CHECK);

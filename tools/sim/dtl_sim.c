@@ -449,8 +449,24 @@ static void text_cost(const char *str, int size) {
 
 int main(int argc, char **argv) {
   printf("DipStick Lite simulator\n");
+  expect("theme flag round-trip preserves other settings",
+         (l_flags_with_theme(0x35, 5) & (uint8_t)~L_THEME_FLAG_MASK) == 0x35 &&
+         l_theme_from_flags(l_flags_with_theme(0x35, 5)) == 5);
+  expect("invalid stored theme falls back to Original", l_theme_from_flags(0xC8) == 0);
+  config._reserved[1] = 0;
   dt_ui_start(); loop_once();
   expect("starts on the menu with no calibration", L.view == LV_MENU);
+  {
+    int saves = config_saves;
+    for (unsigned i = 1; i <= L_THEME_COUNT; i++) key(2);
+    expect("THEME cycles through six themes and returns to Original",
+           l_theme == 0 && l_theme_from_flags(L_CFG_FLAGS) == 0 && config_saves == saves + L_THEME_COUNT);
+    L_CFG_FLAGS = l_flags_with_theme(L_CFG_FLAGS, 5);
+    dt_ui_enter();
+    expect("Matrix theme is restored from saved settings", l_theme == 5);
+    L_CFG_FLAGS = l_flags_with_theme(L_CFG_FLAGS, 0);
+    dt_ui_enter();
+  }
   screen("menu");
   printf("1. Calibrate HF ALL\n");
   L.sel = LM_CAL; push(); screen("cal_setup");

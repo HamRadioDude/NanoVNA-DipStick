@@ -279,6 +279,12 @@
 - The picture is 480 x 720 on a 480 x 800 panel, so about 5 mm at the top and
   at the bottom stays dark. That is by design, as on the F V2.
 
+## DipStick Lite themes (contribution)
+
+- The main menu `THEME` soft key cycles through Original, Aurora, Ember, Neon,
+  Arctic and Matrix palettes. The selection is saved in the Lite settings and
+  restored on the next start. Other saved settings are preserved.
+
 ## DT-1.13 (4" NanoVNA-H4, experimental)
 
 - **The wrong-part check during calibration now holds on every band.** Until now
