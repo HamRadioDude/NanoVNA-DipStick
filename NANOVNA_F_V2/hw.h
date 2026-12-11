@@ -69,6 +69,8 @@ static inline void spin(uint32_t n) { while (n--) __asm volatile ("nop"); }   /*
 /* Touch panel: 1 if pressed, with the raw 12-bit readings */
 void touch_init(void);
 int  touch_raw(int *x, int *y);
+/* The update drive's flash chip, read only (call touch_init first: they share wires) */
+void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len);
 /* One band of screen pixels, w x h at (x, y); each pixel has its two bytes swapped (as the SPI screens want) */
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px);
 /* Where settings and calibrations live, 2 KB sectors. Both return 1 when the flash reads back right. */

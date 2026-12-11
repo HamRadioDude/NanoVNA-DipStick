@@ -111,6 +111,17 @@ back. Touch works everywhere too. The first start asks for three taps to line
 the touch panel up. Then start with **Calibrate**: nothing is calibrated out of
 the box.
 
+### Your call sign on the main menu
+
+As with the stock firmware, put a text file called `callsign.txt` on the update
+drive (the one `update.bin` goes on, see *Installing*) and switch the unit off
+and on. Its text appears on the main menu, above the keys. Up to 50 characters,
+plain letters without accents; a longer file is ignored, as stock does. For
+example: `N0CALL Alex alex@example.com`. Delete the file to remove the line.
+DipStick only reads the drive, it never writes to it. Tested on a Rev.C unit and
+on a Rev.D unit. The F V3 build leaves it out for now: how that unit's drive
+chip is wired has not been checked.
+
 ## Building
 
 Needs only `arm-none-eabi-gcc` (with newlib-nano):
@@ -208,7 +219,7 @@ the LCD panel's register settings are the values their firmware sends.
 | Low-band source | Si5351 (24 MHz reference), below 135 MHz: CLK1 is the test signal, CLK0 the same plus 150 kHz |
 | High-band source | Two synthesizers with the HMC830 register set (24 MHz reference), 135 MHz up: one for the test signal, one for the same plus 150 kHz |
 | Receiver | One mixer; its 150 kHz output goes to the processor's ADC, sampled at 1.5 MHz (10 samples a cycle) |
-| Storage | 16 MB SPI flash (the bootloader's drive). Not used by DipStick |
+| Storage | 16 MB SPI flash (the bootloader's drive). DipStick only reads `callsign.txt` from it |
 
 Flash layout: bootloader `0x08000000` (64 KB), application `0x08010000`, stock
 firmware's settings `0x08048000` to `0x0807FFFF`, second bank `0x08080000` (512 KB).

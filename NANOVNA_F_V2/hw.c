@@ -412,6 +412,28 @@ int touch_raw(int *x, int *y) {
   return 1;
 }
 
+/* ---- the update drive's flash chip (16 MB), on the touch panel's wires with its own select PE1.
+   Read (03) is the only command here: DipStick never writes to this chip. ---- */
+static uint8_t sf_byte(uint8_t out) {
+  enum { T = 20 };                                /* the pins are set to their slow (2 MHz) drive */
+  uint8_t in = 0;
+  for (int b = 7; b >= 0; b--) {
+    PIN_SET(GPIOB, 5, (out >> b) & 1);
+    spin(T); PIN_HI(GPIOB, 3); spin(T);
+    in = (uint8_t)((in << 1) | ((G_IDR(GPIOB) >> 4) & 1));
+    PIN_LO(GPIOB, 3);
+  }
+  return in;
+}
+void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len) {
+  PIN_HI(GPIOD, 6); PIN_LO(GPIOB, 3);             /* touch panel off the wires */
+  PIN_LO(GPIOE, 1);
+  sf_byte(0x03); sf_byte((uint8_t)(addr >> 16)); sf_byte((uint8_t)(addr >> 8)); sf_byte((uint8_t)addr);
+  while (len--) *buf++ = sf_byte(0);
+  PIN_HI(GPIOE, 1);
+  PIN_LO(GPIOB, 5);
+}
+
 /* ---- flash for settings and calibrations: the second bank's registers, on Rev.C the only bank's ---- */
 #if defined(DT_FV2_REVC) || defined(DT_FV3)
 #define FL_UNLOCK2 REG(0x40022004)

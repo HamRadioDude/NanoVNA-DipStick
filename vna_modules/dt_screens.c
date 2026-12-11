@@ -318,6 +318,28 @@ static void build_list(const dt_model_t *m, int row_h) {
   }
 }
 
+#ifdef DT_FV2
+// The owner's call sign, on one line between the menu and the keys
+static void build_owner(const dt_model_t *m) {
+  int y = DT_STATUS_H + m->n_items * DT_MENU_ROW_H, w = DT_W - 36;
+  if (!m->owner || DT_KEYS_Y - y < dt_font_body.height + 4) return;
+  const dt_font_t *f = &dt_font_body;
+  const char *s = m->owner;
+  if (dt_text_width(f, s) > w) f = &dt_font_small;
+  if (dt_text_width(f, s) > w) {               // still too wide: cut the end
+    char cut[56];
+    int n = strlen(s);
+    if (n > (int)sizeof cut - 3) n = sizeof cut - 3;
+    memcpy(cut, s, n);
+    do { strcpy(cut + n, ".."); } while (dt_text_width(f, cut) > w && --n > 0);
+    s = dt_strdup(cut);
+  }
+  dt_text(DT_W / 2, y + (DT_KEYS_Y - y - f->height) / 2, f, T->muted, DT_CENTER, s);
+}
+#else
+static void build_owner(const dt_model_t *m) { (void)m; }
+#endif
+
 //------------------------------------------------------------------------------
 // Antenna check
 //------------------------------------------------------------------------------
@@ -1281,7 +1303,7 @@ void dt_screen_build(const dt_model_t *m) {
   T = &dt_themes[m->theme < DT_THEME_COUNT ? m->theme : 0];
   dt_gfx_begin(T->bg);
   switch (m->screen) {
-    case DT_SCR_MENU:     status_bar(m); build_list(m, DT_MENU_ROW_H); soft_keys(m); break;
+    case DT_SCR_MENU:     status_bar(m); build_list(m, DT_MENU_ROW_H); build_owner(m); soft_keys(m); break;
     case DT_SCR_LIST:     status_bar(m); build_list(m, DT_LIST_ROW_H); soft_keys(m); break;
     case DT_SCR_CHECK:    status_bar(m); build_check(m); soft_keys(m); break;
     case DT_SCR_CAL_STEP: build_cal_step(m); break;
