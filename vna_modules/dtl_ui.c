@@ -489,6 +489,8 @@ static void l_list(const char *title, int n, const char *(*label)(int), const ch
     l_text(12, y + 6, 0, 2, on ? C_ACCENT : C_TEXT, bg, label(i));
     if (value) { const char *v = value(i); if (v) l_text(L_W - 8, y + 10, 2, 1, C_MUTED, bg, v); }
   }
+  // the strip between the last row and the keys: clear what the last screen left there
+  l_fill(0, L_BAR_H + L_ROWS * L_ROW_H, L_W, L_KEYS_Y - L_BAR_H - L_ROWS * L_ROW_H, C_BG);
 }
 
 static const char *l_menu_label(int i) { return l_menu[i]; }
@@ -1048,8 +1050,9 @@ static void l_touch(int x, int y) {
   if (y >= L_KEYS_Y) { l_key(x * 4 / L_W); return; }
   int n = l_list_len();
   if (n && y >= L_BAR_H) {
-    int i = L.top + (y - L_BAR_H) / L_ROW_H;
-    if (i < n) { if (L.sel != i) L.dfu_armed = 0; L.sel = i; l_select(); }
+    // only the rows on screen: under the last one, above the keys, is not a row
+    int r = (y - L_BAR_H) / L_ROW_H, i = L.top + r;
+    if (r < L_ROWS && i < n) { if (L.sel != i) L.dfu_armed = 0; L.sel = i; l_select(); }
     return;
   }
   if (L.view == LV_ABOUT) { if (L.about_taps < 5 && ++L.about_taps == 5) L.dirty = true; return; }
