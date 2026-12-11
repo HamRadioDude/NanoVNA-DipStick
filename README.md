@@ -59,10 +59,13 @@ velocity factor. Handy for odd or home-made transmission lines.
 - **Install** the same way as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin`.
   From the stock firmware, update (DFU) mode is under CONFIG → EXPERT SETTINGS → DFU.
   The H's chip (STM32F072) is always 128 KB, so the H4's 128 KB caveat doesn't
-  apply. Back up 128 KB instead of 256 KB: in dfu-util `0x08000000:131072`
-  instead of `0x08000000:262144`, in STM32CubeProgrammer size `0x20000` instead
-  of `0x40000`. Never flash
-  the H4 file onto an H, or the Lite file onto an H4.
+  apply. Back up 128 KB instead of 256 KB (STM32CubeProgrammer: size `0x20000`
+  instead of `0x40000`). With dfu-util, the two commands for the H are:
+  ```
+  dfu-util -d 0483:df11 -a 0 -s 0x08000000:131072 -U h-backup.bin
+  dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H_DipStick-Lite-x.y.bin
+  ```
+  Never flash the H4 file onto an H, or the Lite file onto an H4.
 - **Update mode**: Menu → Firmware (press twice), or hold the jog
   button in while switching on.
 - **Calibrations** already saved on your H aren't erased. DipStick Lite uses
@@ -200,6 +203,9 @@ third-party firmware, you install it **at your own risk**.
    - From the stock firmware, for a first install: CONFIG → EXPERT SETTINGS →
      DFU → RESET AND ENTER DFU.
    - Or hold the jog button in while switching on.
+   - Or, with it plugged in and running, open its serial port in a terminal
+     program (for example `screen /dev/cu.usbmodem*` on a Mac) and type
+     `reset dfu`, then Enter. This works from stock NanoVNA-D and from DipStick.
 
 **Choose a flashing tool**
 
@@ -241,6 +247,9 @@ whether yours is a 128 KB or a 256 KB unit.
    ```
    dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H4_DT-x.y.bin
    ```
+   On a Mac, dfu-util can stop at `Transitioning to dfuMANIFEST state` and not
+   return. If it shows `File downloaded successfully` and the screen has come
+   back on, the flash is done: press Ctrl-C.
 
 **STM32CubeProgrammer** (free from ST)
 
