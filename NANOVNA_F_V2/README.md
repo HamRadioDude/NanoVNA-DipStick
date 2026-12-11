@@ -26,6 +26,12 @@ by ID the way the stock firmware does, but **those are untested on real units
 so far**. Please report how yours behaves, with its ID (Settings → About shows
 it too). See *Other screens* below.
 
+**Rev.C units need their own build.** Their processor has 64 KB of RAM. The
+standard file needs 96 KB, so on a Rev.C it stops at `Running APP...`, whatever
+the screen ID. To tell which one you have, look at the **stock** firmware's About
+screen before installing: the Hardware line says `Rev.C` or `Rev.D`. See
+*Building* below.
+
 **User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](../doc/DipStick-FV2-User-Manual.pdf).
 
 | Main menu | Antenna Check | Charts |
@@ -111,7 +117,16 @@ Needs only `arm-none-eabi-gcc` (with newlib-nano):
 
     make -C NANOVNA_F_V2
 
-The result is `NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-<version>.bin`.
+The result is `NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-<version>.bin`, for Rev.D.
+
+**Rev.C** has a different processor (64 KB RAM) and screen, so it needs its own
+build: `make -C NANOVNA_F_V2 REVC=1`, giving `NanoVNA-FV2-RevC_DipStick-<version>.bin`.
+It has been tested on one unit (screen ID `008000`). Do not mix the two files up.
+It leaves the screen as the bootloader set it up, so *Other screens* above does
+not apply to it. It keeps its settings at `0x0803C000` to `0x08046FFF`, inside the program area:
+the stock firmware overwrites them. So after going from stock to DipStick, redo
+the touch calibration and the calibrations. On the unit tested, updating DipStick
+keeps both.
 
 | File | What it is |
 |---|---|

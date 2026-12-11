@@ -4,9 +4,9 @@
  *
  * How the board measures (worked out on a Rev.D unit):
  *   Below 135 MHz an Si5351 makes both signals: CLK1 = test signal, CLK0 = test signal + 150 kHz.
- *   From 135 MHz up two HMC830-type synthesizers do the same job (24 MHz reference).
+ *   From 135 MHz up two HMC830-type synthesizers do the same job (24 MHz reference). Rev.C: ADF4351 type.
  *   One receiver; switches pick what it listens to. Its 150 kHz output goes to ADC1 channel 6 (PA6),
- *   sampled at 1.5 MHz, so one cycle is exactly 10 samples.
+ *   sampled at 1.5 MHz, so one cycle is exactly 10 samples. (Rev.C: 750 kHz and 5 samples.)
  *
  *   Si5351 I2C        SCL PB8, SDA PB9
  *   Synth 1 (signal)  SEN PE2, SCK PE4, SDI PE3
@@ -149,6 +149,40 @@ static void si_set(uint32_t freq) {
   si_band = (int8_t)band;
 }
 
+#ifdef DT_FV2_REVC
+/* ---------------- Rev.C: the two synthesizers have the ADF4351 register set ----------------
+   Same pins: SEN is the chip's latch (LE). Six 32-bit registers, the low 3 bits are the address. */
+#define SYN_STEP 15000u                             /* tuning step of the VCO: 24 MHz / 1600 */
+static void syn_write(int n, uint32_t val) {
+  int le = n ? 6 : 2, sck = n ? 5 : 4, sdi = 3;
+  enum { T = 20 };                                  /* about 0.5 us a half clock */
+  PIN_LO(GPIOE, le); PIN_LO(GPIOE, sck); spin(T);
+  for (int i = 0; i < 32; i++, val <<= 1) {
+    PIN_SET(GPIOE, sdi, val & 0x80000000u); spin(T); PIN_HI(GPIOE, sck); spin(T); PIN_LO(GPIOE, sck);
+  }
+  spin(T); PIN_HI(GPIOE, le); spin(T); PIN_LO(GPIOE, le);
+}
+static void syn_init(void) {
+  delay_ms(100);
+  static const uint32_t init[] = {0x00400005, 0x00A55024, 0x00000033, 0x04005E42, 0x08000000 | (1600 << 3) | 1, 0x00008000};
+  for (int k = 0; k < 12; k++)                      /* R5 down to R0, twice over */
+    for (int n = 0; n < 2; n++) syn_write(n, init[k % 6]);
+}
+static void syn_off(void) {
+  static const uint32_t off[] = {0, 4};             /* outputs off */
+  for (int k = 0; k < 4; k++) syn_write(k & 1, off[k >> 1]);
+}
+static void syn_set(uint32_t f) {
+  uint32_t d = 0;                                   /* output divider 2^d: the VCO runs at 2.2 .. 4.4 GHz */
+  while (d < 6 && f <= (2200000000u >> d)) d++;
+  uint32_t r4 = 0x00855034u | (d << 20) | (f >= 1200000000u ? 8 : 0);   /* more output level higher up */
+  uint32_t k = (uint32_t)((((uint64_t)f << d) + SYN_STEP / 2) / SYN_STEP);
+  for (int n = 0; n < 2; n++, k += (IF_HZ / SYN_STEP) << d) {           /* signal, then signal + 150 kHz */
+    syn_write(n, r4);
+    syn_write(n, (k / 1600) << 15 | (k % 1600) << 3);
+  }
+}
+#else
 /* ---------------- the two synthesizers (HMC830 register set) ---------------- */
 static void hmc_write(int n, uint8_t reg, uint32_t val) {
   int sen = n ? 6 : 2, sck = n ? 5 : 4, sdi = 3;
@@ -207,6 +241,7 @@ static void hmc_init(void) {
   delay_ms(100);
   hmc_setup(1); hmc_on[1] = 1;
 }
+#endif
 
 /* ---------------- switches ---------------- */
 enum { SW_REF, SW_DUT, SW_AUX };
@@ -219,17 +254,33 @@ static void sw_bridge(int s) {
 static void sw_source(uint32_t f) {
   if (f < LF_LIMIT) { PIN_HI(GPIOA, 7); PIN_LO(GPIOB, 1); }
   else              { PIN_LO(GPIOA, 7); PIN_HI(GPIOB, 1); }
+#ifdef DT_FV2_REVC                                  /* above the Si5351's range, the gain stock uses there */
+  PIN_SET(GPIOC, 1, f > 2500000000u); PIN_SET(GPIOC, 2, f >= LF_LIMIT && f <= 2500000000u);
+#else
   PIN_LO(GPIOC, 1); PIN_LO(GPIOC, 2);                /* lowest receiver gain */
+#endif
 }
 
 /* ---------------- sampling ---------------- */
-#define NBUF   3000u             /* multiple of 10, so a buffer position also tells the phase */
-#define SETTLE 150u              /* samples to skip after moving a switch (100 us) */
+#ifdef DT_FV2_REVC
+#define CYCLE  5u                /* samples in one 150 kHz cycle */
+#define NBUF   1500u             /* multiple of CYCLE, so a buffer position also tells the phase */
+#define SETTLE 75u               /* samples to skip after moving a switch (100 us) */
+#else
+#define CYCLE  10u
+#define NBUF   3000u
+#define SETTLE 150u
+#endif
 static uint16_t adc_buf[NBUF];
 static uint32_t rd;
 static int adc_dead;
-static const int16_t tab_cos[10] = {32767, 26509, 10126, -10126, -26509, -32767, -26509, -10126, 10126, 26509};
-static const int16_t tab_sin[10] = {0, 19260, 31163, 31163, 19260, 0, -19260, -31163, -31163, -19260};
+#ifdef DT_FV2_REVC
+static const int16_t tab_cos[CYCLE] = {32767, 10126, -26509, -26509, 10126};
+static const int16_t tab_sin[CYCLE] = {0, 31163, 19260, -19260, -31163};
+#else
+static const int16_t tab_cos[CYCLE] = {32767, 26509, 10126, -10126, -26509, -32767, -26509, -10126, 10126, 26509};
+static const int16_t tab_sin[CYCLE] = {0, 19260, 31163, 31163, 19260, 0, -19260, -31163, -31163, -19260};
+#endif
 
 static uint32_t adc_wr(void) { uint32_t n = DMA_CNDTR1; return (n && n <= NBUF) ? NBUF - n : 0; }
 static uint32_t adc_avail(void) {
@@ -251,7 +302,7 @@ static void adc_skip(uint32_t n) {
 static void adc_acc(uint32_t n, cf_t *z, int *lo, int *hi) {
   int64_t si = 0, sq = 0;
   int mn = 4095, mx = 0;
-  uint32_t ph = rd % 10;
+  uint32_t ph = rd % CYCLE;
   while (n && !adc_dead) {
     uint32_t av = adc_avail();
     if (av > n) av = n;
@@ -263,7 +314,7 @@ static void adc_acc(uint32_t n, cf_t *z, int *lo, int *hi) {
       if (s < mn) mn = s;
       if (s > mx) mx = s;
       if (++rd == NBUF) rd = 0;
-      if (++ph == 10) ph = 0;
+      if (++ph == CYCLE) ph = 0;
     }
   }
   z->re = (float)si; z->im = -(float)sq;
@@ -315,7 +366,11 @@ int rf_init(void) {
   delay_ms(20);
   int flags = 0;
   if (si_init()) flags |= RF_SI5351_FOUND;
+#ifdef DT_FV2_REVC
+  syn_init();
+#else
   hmc_init();
+#endif
   if (adc_start()) flags |= RF_ADC_RUNNING;
   PIN_HI(GPIOA, 8);                                  /* on for as long as we are measuring */
   return flags;
@@ -327,6 +382,15 @@ void rf_set_freq(uint32_t f) {
   if (f == last && mode >= 0) return;                /* already there (one-frequency modes) */
   last = f;
   int m = f >= LF_LIMIT;
+#ifdef DT_FV2_REVC
+  if (!m) {
+    if (mode != 0) syn_off();
+    si_set(f);
+  } else {
+    si_off();
+    syn_set(f);
+  }
+#else
   if (!m) {
     hmc_enable(0, 0); hmc_enable(1, 0);
     si_set(f);
@@ -336,6 +400,7 @@ void rf_set_freq(uint32_t f) {
     hmc_set(0, f);
     hmc_set(1, f + IF_HZ);
   }
+#endif
   sw_source(f);
   /* settling: the Si5351 follows at once, the synthesizers re-tune their VCO (the original firmware waits 5 ms) */
   delay_ms(m != mode ? 30 : m ? 6 : 3);

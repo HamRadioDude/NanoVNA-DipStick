@@ -41,8 +41,8 @@
 #define C_BAD    RGB(255, 70, 70)
 #define C_KEY    RGB(45, 45, 45)
 
-extern uint32_t cpu_hz;          /* 168000000 on the crystal, 64000000 on the fallback */
-int  hw_clock_init(void);        /* 1 = crystal + 168 MHz, 0 = internal oscillator fallback */
+extern uint32_t cpu_hz;          /* on the crystal 168000000 (Rev.C: 84000000), 64000000 on the fallback */
+int  hw_clock_init(void);        /* 1 = running from the crystal, 0 = internal oscillator fallback */
 void hw_gpio_init(void);
 void pin_mode(uint32_t port, int pin, uint32_t mode);
 void delay_ms(uint32_t ms);
@@ -61,14 +61,24 @@ int  buttons(void);              /* bit mask of the keys held now */
 /* Free-running clock in milliseconds (no interrupts: call it at least every 6 seconds) */
 void time_init(void);
 uint32_t now_ms(void);
+#ifdef DT_FV2_REVC
+static inline void spin(uint32_t n) { for (n /= 2; n; n--) __asm volatile ("nop"); }   /* half the clock, half the turns */
+#else
 static inline void spin(uint32_t n) { while (n--) __asm volatile ("nop"); }   /* about 20 ns a turn at 168 MHz */
+#endif
 /* Touch panel: 1 if pressed, with the raw 12-bit readings */
 void touch_init(void);
 int  touch_raw(int *x, int *y);
 /* One band of screen pixels, w x h at (x, y); each pixel has its two bytes swapped (as the SPI screens want) */
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px);
-/* Second flash bank (0x08080000 up), 2 KB sectors. Both return 1 when the flash reads back right. */
-#define FLASH2_BASE   0x08080000u
+/* Where settings and calibrations live, 2 KB sectors. Both return 1 when the flash reads back right. */
+#ifdef DT_FV2_REVC
+#define FLASH2_BASE   0x0803C000u       /* no second bank: the space after the program (see link_revc.ld) */
+#define FLASH2_SIZE   0xB000u           /* just what dipstick.c uses; the stock settings start at 0x08048000 */
+#else
+#define FLASH2_BASE   0x08080000u       /* second flash bank */
+#define FLASH2_SIZE   0x80000u
+#endif
 #define FLASH2_SECTOR 0x800u
 int  flash2_erase(uint32_t addr, uint32_t len);
 int  flash2_write(uint32_t addr, const void *data, uint32_t len);
