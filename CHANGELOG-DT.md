@@ -1,5 +1,26 @@
 # Dude Tested firmware changelog
 
+## DT-1.10 (4" NanoVNA-H4, test build)
+- Fixed: PC programs such as NanoVNA-Saver connected but failed as soon as
+  they asked for a sweep, scan or calibration, and the H4 froze until it was
+  switched off (issue #29). The H4 build has no serial console, and the USB-only
+  start-up path never set up the queue a PC command waits on. Found and fixed by
+  Specter242 (pull request #35). DipStick Lite was not affected.
+- `info` over USB reports DT-1.10.
+
+## DipStick for the NanoVNA-F V2, V0.12 (experimental)
+- New: other LCD panels. F V2 units are built with several different screens,
+  told apart by a screen ID (the six digits after `LCD:` on the update screen).
+  Until now DipStick only had the settings for `LCD:004000`, so units with
+  another panel stayed blank or showed a broken picture (issues #30, #33).
+  DipStick now reads the ID at start-up and sends the settings the stock
+  firmware (v0.6.5) sends for that panel. Only `004000` has been tested on a
+  real unit: please report how yours behaves.
+- New: Settings → About shows the screen ID.
+- Units with `LCD:008000` have two possible settings. Holding the right key at
+  power-on selects the second one for that session.
+- Nothing changes on `LCD:004000` units: the same settings are sent as before.
+
 ## DT-1.09 (2.8" and 4" NanoVNA-H4, test build)
 - Fixed: Touch calibration started by tapping its Settings row took that same
   tap as its first point. "TOUCH UPPER LEFT" was gone before you could read

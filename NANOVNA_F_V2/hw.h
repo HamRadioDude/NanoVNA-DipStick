@@ -48,6 +48,8 @@ void pin_mode(uint32_t port, int pin, uint32_t mode);
 void delay_ms(uint32_t ms);
 void udelay(uint32_t us);
 void lcd_init(void);
+extern uint8_t lcd_id[3];      /* the screen's ID bytes (the bootloader shows them as "LCD:") */
+extern uint8_t lcd_alt;        /* 1 = right key held at power-on */
 void fill(int x, int y, int w, int h, uint16_t c);
 int  text_width(const dt_font_t *f, const char *s);
 /* align: 0 left, 1 centre, 2 right (x is the right edge) */

@@ -501,6 +501,10 @@ static int dt_sim_fv2(void) {
   snap("fv2_settings");
   dt_go(V_ABOUT, 0); dt_build_model();
   expect("About names the F V2 port and its version", strstr(M.version, "NanoVNA-F V2 port") && strstr(M.version, DT_FV2_VERSION));
+  { static const uint8_t id[3] = {0x00, 0x80, 0x00};
+    dt_fv2_set_lcd(id); dt_build_model();
+    expect("About shows the screen ID once the port has read it", strstr(M.version, "NanoVNA-F V2 port") && strstr(M.version, DT_FV2_VERSION) && strstr(M.version, "LCD 008000"));
+    snap("fv2_about_lcd_id"); }
   help_pages();
   dt_go(V_MENU, 0); U.help_from = V_MENU; U.view = V_HELP; dt_build_model();
   expect("main menu help talks about the keys, and no starter calibrations", M.note && strstr(M.note, "middle key") && !strstr(M.note, "STARTER"));

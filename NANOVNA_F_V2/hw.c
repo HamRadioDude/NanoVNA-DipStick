@@ -4,7 +4,8 @@
  *
  * Board facts (found by measurement and testing on a Rev.D unit):
  *   MCU      Artery AT32F403A, 12 MHz crystal, 168 MHz
- *   Screen   OTM8009A 480x800 on the parallel bus (FSMC NE1, RS = A16)
+ *   Screen   OTM8009A 480x800 on the parallel bus (FSMC NE1, RS = A16); other units have other
+ *            panels, told apart by the screen ID (see lcd_init and lcd_panels.h)
  *   Keys     left PC9, middle PC8, right PC7 (pressed = high)
  *   Touch    XPT2046 type, SCK PB3, MISO PB4, MOSI PB5, CS PD6
  *   Battery  PC0 (ADC channel 10), half the battery voltage
@@ -13,6 +14,7 @@
 #include <string.h>
 #include "hw.h"
 #include "otm8009a_init.h"
+#include "lcd_panels.h"
 
 #define RCC_CR      REG(0x40021000)
 #define RCC_CFGR    REG(0x40021004)
@@ -138,9 +140,12 @@ int buttons(void) {
 /* ---- screen ---- */
 static void lcd_reg(uint16_t r, uint16_t v) { LCD_CMD = r; LCD_DAT = v; }
 
-void lcd_init(void) {
-  /* The bootloader has already reset the panel; send the full register set again and
-     switch to DipStick's orientation: native portrait 480 x 800, ports on top. */
+/* The screen's ID, read the way the stock firmware reads it (the bootloader shows the same six
+   digits as "LCD:"). 00 40 00 is the panel this port was written on. */
+uint8_t lcd_id[3];
+uint8_t lcd_alt;                                     /* 1 = the right key was held at power-on: second set for ID 00 80 00 */
+
+static void lcd_send_otm(void) {
   unsigned n = sizeof otm_init / sizeof otm_init[0] - 2;   /* last two words are an end marker */
   for (unsigned i = 0; i < n;) {
     uint16_t reg = otm_init[i++], cnt = otm_init[i++];
@@ -149,6 +154,49 @@ void lcd_init(void) {
     for (unsigned k = 0; k < cnt; k++) LCD_DAT = otm_init[i++];
     if (reg == 0x1100) delay_ms(120);
   }
+}
+
+static void lcd_send(const uint16_t *t, unsigned words) {
+  for (unsigned i = 0; i + 1 < words; i += 2) {
+    uint16_t reg = t[i], v = t[i + 1];
+    if (reg == 0xFFFF) delay_ms(v);
+    else if (reg == 0xFFFE) {                         /* a command with no data */
+      LCD_CMD = v;
+      if (v == 0x1100) delay_ms(120);                 /* sleep out: give the panel its full time */
+    } else lcd_reg(reg, v);
+  }
+}
+#define LCD_SEND(t) lcd_send(t, sizeof t / sizeof t[0])
+
+static void lcd_read_id(void) {
+  LCD_CMD = 0x0400; lcd_id[0] = (uint8_t)LCD_DAT;
+  LCD_CMD = 0x0401; lcd_id[1] = (uint8_t)LCD_DAT;
+  LCD_CMD = 0x0402; lcd_id[2] = (uint8_t)LCD_DAT;
+}
+
+void lcd_init(void) {
+  lcd_read_id();
+  lcd_alt = (G_IDR(GPIOC) >> 7) & 1;
+  if (lcd_id[0] == 0x00 && lcd_id[1] == 0x40 && lcd_id[2] == 0x00) {
+    /* The panel this port was written on. The bootloader has already reset it; send the full
+       register set again. */
+    lcd_send_otm();
+  } else {
+    /* Another panel. Do what the stock firmware does: reset it (PD13), read the ID again, and
+       pick the register set by ID with the stock firmware's rules. An ID that is not one of the
+       known ones gets the first panel's set, which is what DipStick sent before it knew IDs. */
+    PIN_HI(GPIOD, 13); pin_mode(GPIOD, 13, PM_OUT50);
+    PIN_LO(GPIOD, 13); delay_ms(10);
+    PIN_HI(GPIOD, 13); delay_ms(10);
+    lcd_read_id();
+    uint8_t a = lcd_id[0], b = lcd_id[1], c = lcd_id[2];
+    if (b == 0x82)                                LCD_SEND(lcd_nt_82);
+    else if (a == 0xA0 && b == 0x80)              LCD_SEND(lcd_nt_a0);
+    else if (a == 0xB0 && b == 0x80 && c == 0x00) LCD_SEND(lcd_nt_b0);
+    else if (a == 0x00 && b == 0x80 && c == 0x00) { if (lcd_alt) LCD_SEND(lcd_nt_alt); else LCD_SEND(lcd_nt_default); }
+    else                                          lcd_send_otm();
+  }
+  /* DipStick's orientation: native portrait 480 x 800, ports on top. */
   lcd_reg(0x3600, 0x00);
   lcd_reg(0x3A00, 0x55);                              /* 16-bit colour */
   delay_ms(10);

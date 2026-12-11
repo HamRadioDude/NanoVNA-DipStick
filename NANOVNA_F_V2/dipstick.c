@@ -589,6 +589,7 @@ int main(void) {
   int xtal = hw_clock_init();
   hw_gpio_init();
   lcd_init();
+  dt_fv2_set_lcd(lcd_id);
   time_init();
   bat_init();
   touch_init();

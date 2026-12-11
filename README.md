@@ -14,7 +14,7 @@ forgotten, and others can see what's already reported or planned.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.08** (test release). What's new in each version is in
+**Current version: DT-1.10** (test release). What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
@@ -35,8 +35,8 @@ DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
 Check, Coax Test and the calibration wizard, in portrait with the ports on top,
 in DipStick's smooth fonts.
 
-**Current version: Lite 0.9** (test release, pre-release on the Releases page).
-New in 0.9: the battery percentage in the title bar.
+**Current version: Lite 0.10** (test release, pre-release on the Releases page).
+New in 0.10: touch calibration fixes, and Menu → PC link.
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
 
@@ -73,10 +73,11 @@ velocity factor. Handy for odd or home-made transmission lines.
 
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
 in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board,
-installed through the unit's own update drive. The first experimental build,
-**V0.10**, is a pre-release on the Releases page: download
-`NanoVNA-FV2_DipStick-V0.10.bin`, rename it to `update.bin` and copy it to the
-update drive. Its README has the full install steps, how to go back to the stock
+installed through the unit's own update drive. The current experimental build,
+**V0.12**, is a pre-release on the Releases page: download
+`NanoVNA-FV2_DipStick-V0.12.bin`, rename it to `update.bin` and copy it to the
+update drive. F V2 units are built with several different LCD panels: check the
+screen ID note in its README before you install. Its README has the full install steps, how to go back to the stock
 firmware, and what is known about the hardware.
 
 **User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](doc/DipStick-FV2-User-Manual.pdf).
@@ -220,8 +221,10 @@ ST only guarantees the first 128 KB on the cheaper one. Every H4 build, stock
 NanoVNA-D included, uses the full 256 KB (settings and calibrations live at the
 top of it), so these units already rely on that memory, and they normally work.
 DipStick has been tested on 256 KB units; on a unit that reports 128 KB it is
-**untested and at your own risk**. If calibrations don't survive switching off
-and on, that is the likely cause: please open an issue.
+**at your own risk**. One 128 KB unit has been reported to lose its
+calibrations when switched off (issue #34): DipStick checks every save, and
+tells you on the Calibrated screen when the flash did not keep it. If yours
+does this, please add your hardware version to that issue.
 
 ### If it won't start
 

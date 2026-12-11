@@ -13,9 +13,18 @@ open firmware: this port is written from scratch for the board, and everything
 we learned about the hardware is in the notes below.
 
 **Status: experimental.** It runs on a Rev.D unit and in a simulator of the
-board. The first build, **V0.10**, is a pre-release on the
+board. The current build, **V0.12**, is a pre-release on the
 [Releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases).
 Expect rough edges.
+
+**Check your screen ID first.** F V2 units are built with several different LCD
+panels. Switch the unit on holding the middle key: the top line of the update
+screen ends in `LCD:` and six digits. `LCD:004000` is the panel this port was
+written and tested on. From V0.12 DipStick also carries the settings for the
+other panels the stock firmware (v0.6.5) knows, such as `LCD:008000`, and picks
+by ID the way the stock firmware does, but **those are untested on real units
+so far**. Please report how yours behaves, with its ID (Settings → About shows
+it too). See *Other screens* below.
 
 **User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](../doc/DipStick-FV2-User-Manual.pdf).
 
@@ -55,11 +64,35 @@ their website and keep it somewhere safe. That file is your way back.
 **To go back to the stock firmware**, do exactly the same with SYSJOINT's file,
 renamed `update.bin`.
 
-Tested on one Rev.D unit (stock firmware v0.6.5, screen ID `004000`). Other
-revisions may use a different screen and have not been tried: if the screen
-stays blank or scrambled after installing, go back to stock the same way and
-please open an issue. As with any third-party firmware, you install it at your
-own risk.
+Tested on one Rev.D unit (stock firmware v0.6.5, screen ID `004000`). If the
+screen stays blank or scrambled after installing, go back to stock the same way
+and please open an issue with your screen ID. As with any third-party firmware,
+you install it at your own risk.
+
+**Keep a copy of the stock firmware your unit came with before you install.**
+One unit bought in September 2026 was reported to ship with stock v0.6.6, which
+is not on SYSJOINT's website at the time of writing, and not to work with the
+older v0.6.5 file (issue #30). If yours shows v0.6.6, ask the seller for that
+file first: without it there may be no way back to the stock firmware.
+
+### Other screens
+
+The stock firmware reads three ID bytes from the LCD at start-up and sends one
+of six register sets. DipStick V0.12 and later does the same:
+
+| Screen ID | What DipStick sends | Tested on a real unit |
+|---|---|---|
+| `004000` | The first panel's set (OTM8009A type) | Yes |
+| `008000` | NT35510-type set | No |
+| `008000`, right key held at power-on | A second NT35510-type set. The stock firmware uses it when the update drive holds a file `lcd.txt` containing `1` | No |
+| `A080xx` | NT35510-type set | No |
+| `B08000` | NT35510-type set for 480 x 854 glass | No |
+| `xx82xx` | NT35510-type set | No |
+| anything else | The first panel's set, as V0.11 and earlier did | |
+
+If your unit shows `LCD:008000` and the picture is wrong, look on the update
+drive for a file called `lcd.txt`. If it is there, switch on holding the right
+key and say in your report whether that fixed it.
 
 DipStick keeps its settings and calibrations in the second half of the
 processor's flash (from `0x08080000`). The stock firmware keeps its own in the
@@ -86,7 +119,8 @@ The result is `NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-<version>.bin`.
 | `hw.c` | Board support: clock, screen, keys, touch, battery, flash |
 | `rf.c` | Signal source, receiver switching and sampling |
 | `dt_fonts_x15.c` | The DipStick fonts at one and a half times size (`tools/dtfont.py NANOVNA_F_V2 1.5`) |
-| `otm8009a_init.h` | Register set for the LCD panel |
+| `otm8009a_init.h` | Register set for the LCD panel with screen ID `004000` |
+| `lcd_panels.h` | Register sets for the other LCD panels, by screen ID |
 
 No interrupts and no RTOS: one loop sweeps, reads the keys and draws.
 
@@ -99,7 +133,7 @@ the LCD panel's register settings are the values their firmware sends.
 | Part | What it is |
 |---|---|
 | Processor | Artery AT32F403AVGT7 (Cortex-M4, 1 MB flash in two banks, 96 KB RAM), 12 MHz crystal, run at 168 MHz |
-| Screen | 480 x 800 IPS, OTM8009A controller, 16-bit parallel bus (FSMC NE1, register select on A16) |
+| Screen | 480 x 800 IPS, 16-bit parallel bus (FSMC NE1, register select on A16), reset on PD13. Controller: OTM8009A type on screen ID `004000`; other units have NT35510-type panels (see *Other screens*) |
 | Touch | Resistive, XPT2046-type controller |
 | Low-band source | Si5351 (24 MHz reference), below 135 MHz: CLK1 is the test signal, CLK0 the same plus 150 kHz |
 | High-band source | Two synthesizers with the HMC830 register set (24 MHz reference), 135 MHz up: one for the test signal, one for the same plus 150 kHz |
