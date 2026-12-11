@@ -389,11 +389,12 @@ static void dt_saved_text(char *t, const dt_saved_t *r) {
 //------------------------------------------------------------------------------
 // Model building
 //------------------------------------------------------------------------------
-static const char *const dt_menu_notes[M_COUNT] = {
+static const char *const dt_menu_notes[] = {
   "Big SWR at your target, best SWR, 2:1 width and a trim hint for the chosen band.",
   "Best SWR in every band of a group, one sweep each. Good for multiband antennas.",
   "One frequency, live: SWR, impedance and L or C. For adjusting a tuner, a whip or a match.",
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
+  "A cable's impedance (Z0) from open and shorted readings, and its VF if you know the length.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "SWR across the band with a marker. Jog moves it, tap the chart to jump.",
   "Impedance on the Smith chart, with the 2:1 circle and a marker.",
@@ -401,6 +402,7 @@ static const char *const dt_menu_notes[M_COUNT] = {
   "Step-by-step open, short and load calibration on PORT 1.",
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
 };
+_Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one note per main menu entry");
 
 // Help pages: '#' starts a heading line, '\n' a new paragraph
 static const char *dt_help_text(uint8_t view) {
