@@ -83,9 +83,9 @@ velocity factor. Handy for odd or home-made transmission lines.
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
 in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board,
 installed through the unit's own update drive. The current experimental build,
-**V0.14**, is a pre-release on the Releases page. There are two files: Rev.D
-boards take `NanoVNA-FV2_DipStick-V0.14.bin`, Rev.C boards take
-`NanoVNA-FV2-RevC_DipStick-V0.14.bin` (the stock firmware's About screen shows
+**V0.15**, is a pre-release on the Releases page. There are two files: Rev.D
+boards take `NanoVNA-FV2_DipStick-V0.15.bin`, Rev.C boards take
+`NanoVNA-FV2-RevC_DipStick-V0.15.bin` (the stock firmware's About screen shows
 which you have on its Hardware line). Rename the file to `update.bin` and copy it to the
 update drive. F V2 units are built with several different LCD panels: check the
 screen ID note in its README before you install. Its README has the full install steps, how to go back to the stock
@@ -93,11 +93,15 @@ firmware, and what is known about the hardware.
 
 **User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](doc/DipStick-FV2-User-Manual.pdf).
 
-**NanoVNA-F V3:** there is a first build for it, `NanoVNA-FV3_DipStick-V0.1-untested.bin`,
-as a pre-release. **It has never run on a real V3**: nobody on the project has
-one. It was written from what the V3's stock firmware sends to its chips and
-checked against that firmware in an emulator. If you own a V3 and are willing
-to test, read [the V3 section of the port's README](NANOVNA_F_V2/README.md#nanovna-f-v3-untested-build) first.
+**NanoVNA-F V3:** there is an experimental build for it,
+`NanoVNA-FV3_DipStick-V0.2.bin`, as a pre-release. Nobody on the project has a
+V3: it was written from what the V3's stock firmware sends to its chips and
+checked against that firmware in an emulator. The first build, V0.1, has run on
+one real V3 (a Rev.B board with MAX-type synthesizers, screen ID 008000, tested
+by anribeson): the screen and touch work, it calibrates, it read known antennas
+and a 50 ohm load correctly, and going back to the stock firmware worked.
+Boards with LMX-type synthesizers have not been tried yet. If you own a V3 and
+are willing to test, read [the V3 section of the port's README](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) first.
 
 The F V2 ships with closed firmware. It most likely should have been open source
 from the start: the NanoVNA-F before it ran a FreeRTOS version of edy555's GPL

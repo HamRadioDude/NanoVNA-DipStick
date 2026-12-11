@@ -619,7 +619,7 @@ int main(void) {
   int rf = rf_init();
   if (!(rf & RF_ADC_RUNNING)) stop("Receiver sampling did not start", "Please report this.");
 #ifdef DT_FV3                               // never run on a real unit: say what was found, for reports
-  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "Untested build for the NanoVNA-F V3");
+  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "Experimental build for the NanoVNA-F V3");
   text(LCD_W / 2, 466, &dt_font_body, C_TEXT, C_BG, 1, rf_v3_lmx() ? "Synthesizers: LMX type" : "Synthesizers: MAX type");
   if (!(rf & RF_SI5351_FOUND)) text(LCD_W / 2, 492, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
   delay_ms(3000);

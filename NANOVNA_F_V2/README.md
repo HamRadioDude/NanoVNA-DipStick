@@ -13,7 +13,7 @@ open firmware: this port is written from scratch for the board, and everything
 we learned about the hardware is in the notes below.
 
 **Status: experimental.** It runs on a Rev.D unit and in a simulator of the
-board. The current build, **V0.14**, is a pre-release on the
+board. The current build, **V0.15**, is a pre-release on the
 [Releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases).
 Expect rough edges.
 
@@ -21,9 +21,10 @@ Expect rough edges.
 panels. Switch the unit on holding the middle key: the top line of the update
 screen ends in `LCD:` and six digits. `LCD:004000` is the panel this port was
 written and tested on. From V0.12 DipStick also carries the settings for the
-other panels the stock firmware (v0.6.5) knows, such as `LCD:008000`, and picks
-by ID the way the stock firmware does, but **those are untested on real units
-so far**. Please report how yours behaves, with its ID (Settings → About shows
+other panels the stock firmware (v0.6.5) knows, and picks by ID the way the
+stock firmware does. `LCD:008000` has since worked on a Rev.C unit (olibob)
+and on an F V3 (anribeson); **the other IDs are untested on real units so
+far**. Please report how yours behaves, with its ID (Settings → About shows
 it too). See *Other screens* below.
 
 **Rev.C units need their own build.** Their processor has 64 KB of RAM. The
@@ -144,19 +145,24 @@ keeps both.
 | `dipstick.c` | The firmware under the screens: sweeps, one-port calibration, storage, keys, touch. It supplies the NanoVNA-D names that `dt_ui.c` and `dt_analyzer.c` are written against |
 | `hw.c` | Board support: clock, screen, keys, touch, battery, flash |
 | `rf.c` | Signal source, receiver switching and sampling |
-| `rf_v3.c` | The same for the NanoVNA-F V3 (untested, see below) |
+| `rf_v3.c` | The same for the NanoVNA-F V3 (experimental, see below) |
 | `dt_fonts_x15.c` | The DipStick fonts at one and a half times size (`tools/dtfont.py NANOVNA_F_V2 1.5`) |
 | `otm8009a_init.h` | Register set for the LCD panel with screen ID `004000` |
 | `lcd_panels.h` | Register sets for the other LCD panels, by screen ID |
 
 No interrupts and no RTOS: one loop sweeps, reads the keys and draws.
 
-## NanoVNA-F V3 (untested build)
+## NanoVNA-F V3 (experimental build)
 
-`make -C NANOVNA_F_V2 V3=1` builds `NanoVNA-FV3_DipStick-<version>-untested.bin`
-for SYSJOINT's **NanoVNA-F V3**. **It has never run on a real V3.** Nobody on
-the project has one. It exists so that V3 owners who are willing to test can
-try it and report back.
+`make -C NANOVNA_F_V2 V3=1` builds `NanoVNA-FV3_DipStick-<version>.bin` for
+SYSJOINT's **NanoVNA-F V3**. Nobody on the project has one, so it depends on
+V3 owners who are willing to test and report back.
+
+**What has run on a real V3 so far:** the first build, V0.1, on one unit
+(Rev.B board, MAX-type synthesizers, screen ID 008000), tested by anribeson.
+The screen and the touch panel work, it calibrates, it read antennas he knows
+well and a 50 ohm load correctly after calibrating, and going back to the
+stock firmware worked. Boards with LMX-type synthesizers have not been tried.
 
 What it is built from: the F V2 port, plus a new signal file (`rf_v3.c`)
 written from what the V3's stock firmware (App v0.6.0) sends to its chips. The
@@ -165,13 +171,14 @@ output was compared with it for 370 frequencies and for the start-up sequence,
 on both kinds of V3 board, and matches (with one intended difference, noted in
 `rf_v3.c`). That shows the chips get the same settings. It does not show that a
 measurement works: the receiver, the switches and the timing can only be
-checked on a real unit.
+checked on a real unit. On the one unit tested so far, they work.
 
 Before you try it:
 
 - Install it the way you install SYSJOINT's own `update.bin` on your V3, and
   keep their `update.bin` at hand: copying it back the same way returns the unit
-  to stock. The bootloader is not touched. Nobody has tried either direction yet.
+  to stock. The bootloader is not touched. Both directions worked on the unit
+  tested.
 - Your stock settings and calibrations live in files on the unit's drive and are
   left alone. DipStick keeps its own at `0x0803C000` to `0x08046FFF`, inside the
   program area, so going back to stock and then to DipStick again starts fresh.
@@ -179,6 +186,9 @@ Before you try it:
 - The start screen says which synthesizers it found (`LMX type` or `MAX type`).
   On MAX-type boards frequencies are rounded to 10 kHz, as those chips step.
 - The backlight runs at full brightness, and the buzzer is not used.
+- The picture is 480 x 720 on a 480 x 800 panel, so about 5 mm at the top and
+  at the bottom stays dark. That is by design, as on the F V2.
+- Calibrate before you judge a reading: nothing is calibrated out of the box.
 
 If you test it, open an issue with: what the start screen says, the screen ID
 from the About line, whether the screen and touch work, and what Antenna Check

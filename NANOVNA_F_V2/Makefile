@@ -1,7 +1,7 @@
 # DipStick for the NanoVNA-F V2 (Artery AT32F403A). Bare metal: needs only arm-none-eabi-gcc.
 #   make            -> build/NanoVNA-FV2_DipStick-$(VERSION).bin         (Rev.D)
 #   make REVC=1     -> build/NanoVNA-FV2-RevC_DipStick-$(VERSION).bin    (Rev.C)
-#   make V3=1       -> build/NanoVNA-FV3_DipStick-$(V3VERSION)-untested.bin  (NanoVNA-F V3: never run on a real unit)
+#   make V3=1       -> build/NanoVNA-FV3_DipStick-$(V3VERSION).bin        (NanoVNA-F V3: has run on one real unit so far)
 # To install: rename the file to update.bin, power on holding the middle key, copy it to the drive
 # that appears, power off and on. (The unit's bootloader only looks for a file called update.bin.)
 CC      = arm-none-eabi-gcc
@@ -20,14 +20,14 @@ CFLAGS  = -mcpu=cortex-m3 -mthumb -O2 -ffunction-sections -fdata-sections -fno-s
           -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable -std=gnu11 $(DEFS) -I. -I.. -I../vna_modules
 LDFLAGS = -T $(LD) -nostartfiles -Wl,--gc-sections -specs=nano.specs -specs=nosys.specs
 SRCS    = dipstick.c hw.c $(RF) startup.c dt_fonts_x15.c ../vna_modules/dt_screens.c ../vna_modules/dt_gfx.c
-VERSION = V0.14
+VERSION = V0.15
 OUT     = build/NanoVNA-$(BOARD)_DipStick-$(VERSION)
-V3VERSION = V0.1
+V3VERSION = V0.2
 ifeq ($(V3),1)
 DEFS   += -DDT_FV3
 LD      = link_v3.ld
 RF      = rf_v3.c
-OUT     = build/NanoVNA-FV3_DipStick-$(V3VERSION)-untested
+OUT     = build/NanoVNA-FV3_DipStick-$(V3VERSION)
 endif
 
 all: $(OUT).bin

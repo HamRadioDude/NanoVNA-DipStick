@@ -13,7 +13,7 @@ manuals go deeper: [H4](doc/DipStick-User-Manual.pdf),
 | 2.8" **NanoVNA-H** | DipStick Lite (`NanoVNA-H_DipStick-Lite-x.y.bin`) | Feature-complete; the chip is nearly full |
 | SYSJOINT **NanoVNA-F V2**, Rev.D board | DipStick for the F V2 (`NanoVNA-FV2_DipStick-Vx.y.bin`) | Experimental |
 | SYSJOINT **NanoVNA-F V2**, Rev.C board | Its own file (`NanoVNA-FV2-RevC_DipStick-Vx.y.bin`) | Experimental; tested on one unit |
-| SYSJOINT **NanoVNA-F V3** | `NanoVNA-FV3_DipStick-Vx.y-untested.bin` | Never run on a real V3. For owners willing to test: [read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-untested-build) |
+| SYSJOINT **NanoVNA-F V3** | `NanoVNA-FV3_DipStick-Vx.y.bin` | Experimental; has run on one unit so far. For owners willing to test: [read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
 | **NanoVNA V2_2**, such as the Zeenko **SAA-2N** | [ukbodypilot's port](https://github.com/ukbodypilot/NanoVNA-V2-DipStick) | Unofficial; report its bugs there |
 
 The files are on the [Releases](../../releases) page. The H4 file gives an H a
@@ -174,8 +174,9 @@ Rev.C build is by olibob and has been tested on one unit.
 F V2 units are built with several different screens. Switch on holding the
 middle key: the top line of the update screen ends in `LCD:` and six digits.
 DipStick was written and tested on `LCD:004000`. From V0.12 it carries the
-settings for the other screens too, but those are untested on real units. Go
-back to the stock firmware and tell us the six digits in
+settings for the other screens too. `LCD:008000` has since worked on a Rev.C
+unit and on an F V3; the rest are untested on real units. Go back to the
+stock firmware and tell us the six digits in
 [Issues](../../issues).
 
 ## Does the F V2 build change anything that stays after I go back to stock?

@@ -59,15 +59,47 @@
   simulator, including the readings from the unit in issue #72. 0.12 stays
   the tested version until 0.13 is confirmed on hardware.
 
-## DipStick for the NanoVNA-F V2, next version
-- New: your call sign on the main menu, above the keys, by olibob. Put a text
-  file called `callsign.txt` (up to 50 characters) on the drive `update.bin`
-  goes on, and switch off and on. The stock firmware reads the same file.
-  DipStick only reads the drive.
-- Tested on a Rev.C unit by olibob and on a Rev.D unit.
-- Not on the H4 (its RAM is nearly full) or DipStick Lite (its flash is nearly
-  full): the little space left is better kept for fixes. Not on the F V3 yet:
-  how its drive's chip is wired has not been checked.
+## DipStick for the NanoVNA-F V2, V0.15 (experimental)
+- **A shorter main menu, and a new Advanced menu**, as in DT-1.14 on the H4.
+  The main menu now has 8 entries: Antenna Check, Multi-band Scan, Tune Mode,
+  Cable Check, Saved Results, Calibrate, Settings and Advanced. The SWR, Smith
+  and R + jX charts and Coax Test are under **Advanced**. Hold the middle key
+  in a chart or in Coax Test to return to Advanced, and again for the main
+  menu. More technical features will be added under Advanced in later
+  versions.
+- The help line under the main menu shows again; with 11 rows there was no
+  room for it (the lines themselves were put right by tanganyika).
+- New: your call sign on the main menu, by olibob. Put a text file called
+  `callsign.txt` (up to 50 characters) on the drive `update.bin` goes on, and
+  switch off and on. The stock firmware reads the same file. DipStick only
+  reads the drive. The line sits just above the keys.
+- **Fixed: the wrong-part check during calibration could reject a correct
+  kit** on a unit with a weak signal near 1 GHz (issue #72, measured by NickLD
+  on a 2.8" H; the F V2 uses the same rule). The SHORT step now warns only
+  when the parts are clearly wrong. Where it is not clear, the LOAD step
+  settles it, with "OPEN and LOAD match" and REDO OPEN.
+- ITU Region 1: 60m now spans the UK allocation, 5.2585 to 5.4065 MHz (by
+  tanganyika). Regions 2 and 3 are unchanged.
+- The call sign was run on a Rev.C unit by olibob and on a Rev.D unit, in a
+  test build before this one. **The V0.15 files themselves have not run on
+  hardware yet.**
+- The call sign is not on the H4 (its RAM is nearly full) or DipStick Lite
+  (its flash is nearly full). Not on the F V3 yet: how its drive's chip is
+  wired has not been checked.
+
+## DipStick for the NanoVNA-F V3, V0.2 (experimental)
+- **V0.1 has now run on a real V3**, tested by anribeson on one unit (Rev.B
+  board, MAX-type synthesizers, screen ID 008000). The screen and touch work,
+  it calibrates, it read antennas he knows well and a 50 ohm load correctly
+  after calibrating, and going back to the stock firmware worked. Boards with
+  LMX-type synthesizers are still untried.
+- V0.2 has the same signal code as V0.1, with the changes in F V2 V0.15: the
+  shorter main menu with Advanced, the calibration fix, the help line and the
+  Region 1 60m range. No call sign line on the V3 yet.
+- The file is now `NanoVNA-FV3_DipStick-V0.2.bin`, without "untested" in its
+  name. **V0.2 itself has not run on a real unit yet.**
+- The picture is 480 x 720 on a 480 x 800 panel, so about 5 mm at the top and
+  at the bottom stays dark. That is by design, as on the F V2.
 
 ## DT-1.13 (4" NanoVNA-H4, experimental)
 

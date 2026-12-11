@@ -12,7 +12,7 @@ body:
         **These already have a home:**
         - NanoVNA V2, V2_2, SAA-2N, V2 Plus or Plus4: [ukbodypilot's project](https://github.com/ukbodypilot/NanoVNA-V2-DipStick).
         - tinySA or tinySA Ultra: [SpecStik](https://github.com/HamRadioDude/SpecStik).
-        - NanoVNA-F V3: there is an untested build. See the "Testers wanted" issue.
+        - NanoVNA-F V3: there is an experimental build, run on one unit so far. See the "Testers wanted" issue.
   - type: checkboxes
     id: checked
     attributes:
