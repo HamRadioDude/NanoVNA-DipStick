@@ -74,7 +74,7 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 #define DT_C_MPS      299792458.0f
 
 enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX, M_CAL, M_SETTINGS, M_COUNT };
-#define DT_VERSION "DT-1.11"      // shown on the About screen (H4 and V2 builds)
+#define DT_VERSION "DT-1.12"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.13"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
 // About line with the screen ID added, filled in by the port at start-up (dt_fv2_set_lcd). The ID
@@ -989,26 +989,16 @@ static float dt_mag(const float *v) { return vna_sqrtf(v[0] * v[0] + v[1] * v[1]
 // 4 = the SHORT step shows the earlier OPEN was really a LOAD.
 // Open and short read 180 degrees apart at every frequency (internal wiring
 // shifts both equally), and a load reads far smaller than either.
-// Above 300 MHz the H4's raw signal is much weaker (the generator runs on
-// harmonics), so an OPEN can read as small as a LOAD does lower down. With
-// nothing to compare against yet, the OPEN step only judges points up to
-// 300 MHz; above that, the SHORT step compares the two.
-// The NanoVNA-F V2's raw readings are on a different scale (an OPEN reads well
-// under 0.25 there), so its OPEN step is never judged alone: the SHORT step
-// compares the two, as above 300 MHz on the H4.
-#ifdef DT_FV2
-#define DT_CAL_CHECK_ABS_MAX 0U
-#else
-#define DT_CAL_CHECK_ABS_MAX 300000000U
-#endif
+// How strong the raw signal reads differs from unit to unit and falls off above
+// 300 MHz (the generator runs on harmonics), so an OPEN on one unit can read as
+// small as a LOAD does on another. With nothing to compare against yet, the
+// OPEN step is never judged alone: the SHORT step compares the two (issue #45).
 static uint8_t dt_cal_check(uint8_t step) {
   int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, judged = 0;
   for (int i = 0; i < n; i++) {
     const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
     if (step == 0) {
-      if (getFrequency(i) > DT_CAL_CHECK_ABS_MAX) continue;
-      judged++;
-      if (dt_mag(o) < 0.25f) votes_load++;
+      continue;
     } else if (step == 1) {
       judged++;
       if (dt_mag(s) < 0.25f * dt_mag(o)) votes_load++;

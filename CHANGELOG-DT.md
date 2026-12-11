@@ -1,5 +1,15 @@
 # Dude Tested firmware changelog
 
+## DT-1.12 (4" NanoVNA-H4, experimental)
+- Fixed: the OPEN calibration step could warn "That reads like a LOAD" with an
+  OPEN fitted, on a unit whose raw signal is small. This is the same fault
+  Damien0505 found on the 2.8" H (issue #45): below 300 MHz the OPEN step
+  compared the raw reading with a fixed number. The OPEN step is no longer
+  judged on its own on any band: the SHORT step compares the two, and sends
+  you back to OPEN if that step read a LOAD. No H4 has been reported with
+  this fault; the check now works the same way on the H4, the H and the F V2.
+- `info` over USB reports DT-1.12.
+
 ## DT-1.11 (4" NanoVNA-H4, experimental)
 - Fixed: on the calibration screen, fitting the wrong part at the SHORT step
   wrote 4 bytes past the end of a text buffer (the "Step 2 needs the SHORT..."
