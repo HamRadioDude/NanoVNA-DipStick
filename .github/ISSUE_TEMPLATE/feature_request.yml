@@ -4,9 +4,20 @@ labels: [idea]
 body:
   - type: markdown
     attributes:
-      value: >
-        DipStick is close to full (flash and RAM), so new features need to earn
-        their place: does it help someone check or tune an antenna or a cable?
+      value: |
+        DipStick is close to full (flash and RAM), so new features need to earn their place: does it help someone check or tune an antenna or a cable?
+
+        **Some requests belong somewhere else:**
+        - NanoVNA V2, V2_2, SAA-2N, V2 Plus or Plus4: that port is [ukbodypilot's project](https://github.com/ukbodypilot/NanoVNA-V2-DipStick). Please ask there.
+        - tinySA or tinySA Ultra: that is [SpecStik](https://github.com/HamRadioDude/SpecStik).
+        - A model nobody has ported yet: a port needs someone who owns the unit and can test. Say below whether that is you.
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before you post
+      options:
+        - label: I looked at the [FAQ](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/FAQ.md) and the [open issues](https://github.com/HamRadioDude/NanoVNA-DipStick/issues), and this hasn't been asked already.
+          required: true
   - type: dropdown
     id: model
     attributes:
@@ -17,6 +28,25 @@ body:
         - NanoVNA-F V2
         - All of them
         - A model DipStick does not run on yet
+    validations:
+      required: true
+  - type: dropdown
+    id: own
+    attributes:
+      label: Do you own this hardware, and can you test on it?
+      options:
+        - "Yes, I own it and can test"
+        - "I own it but can't test"
+        - "No, I don't own it"
+    validations:
+      required: true
+  - type: input
+    id: unit
+    attributes:
+      label: Exact model and hardware version
+      description: For a model DipStick does not run on yet, the full name, the maker and any version on the label or About screen. Otherwise your hardware version.
+    validations:
+      required: true
   - type: textarea
     id: idea
     attributes:
@@ -27,3 +57,5 @@ body:
     id: why
     attributes:
       label: Who does it help, and when would you use it?
+    validations:
+      required: true

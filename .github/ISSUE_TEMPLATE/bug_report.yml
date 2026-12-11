@@ -5,17 +5,29 @@ body:
   - type: markdown
     attributes:
       value: >
-        Thanks for testing DipStick! The more of this you fill in, the faster it
-        gets fixed. Please leave out personal details such as addresses, phone
-        numbers and serial numbers.
+        Thanks for testing DipStick! Every field marked required is something
+        we need for a first answer, so filling them in saves a round of
+        questions. If you really can't find one, type "don't know". Please
+        leave out personal details such as addresses, phone numbers and serial
+        numbers.
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before you post
+      options:
+        - label: I looked at the [FAQ](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/FAQ.md) and the [open issues](https://github.com/HamRadioDude/NanoVNA-DipStick/issues), and this isn't answered there.
+          required: true
   - type: dropdown
     id: model
     attributes:
       label: Which NanoVNA?
+      description: DipStick for the tinySA is SpecStik, and the NanoVNA V2 / SAA-2N port is ukbodypilot's project. Please report those there.
       options:
         - 4" NanoVNA-H4 (DipStick)
         - 2.8" NanoVNA-H (DipStick Lite)
-        - NanoVNA-F V2 (DipStick for the F V2)
+        - NanoVNA-F V2, Rev.D board
+        - NanoVNA-F V2, Rev.C board
+        - NanoVNA-F V2, don't know which board
         - Another model
     validations:
       required: true
@@ -23,19 +35,30 @@ body:
     id: version
     attributes:
       label: DipStick version
-      description: From the About screen (for example DT-1.12, Lite 0.11 or V0.14)
+      description: Copy it exactly from the About screen, or from the name of the file you installed (for example DT-1.12, Lite 0.11 or V0.14). "Latest" doesn't tell us which build.
     validations:
       required: true
   - type: input
     id: hardware
     attributes:
       label: Hardware version
-      description: On the back label for an H4 (for example 4.3_MS or 4.4_ZK). For an F V2, the Hardware line on the stock firmware's About screen (Rev.C or Rev.D)
+      description: H4 and H, the back label (for example 4.3_MS or 4.4_ZK). F V2, the Hardware line on the stock firmware's About screen (Rev.C or Rev.D). Type "don't know" if you can't find it.
+    validations:
+      required: true
   - type: input
     id: lcd
     attributes:
-      label: Screen ID (NanoVNA-F V2 only)
+      label: Screen ID (NanoVNA-F V2 owners; others type n/a)
       description: Switch on holding the middle key. The top line of the update screen ends in LCD and six digits (for example LCD:004000). About shows it too.
+    validations:
+      required: true
+  - type: input
+    id: file
+    attributes:
+      label: Which file did you install?
+      description: The full name of the file you downloaded, before any renaming (for example NanoVNA-H4_DT-1.12.bin).
+    validations:
+      required: true
   - type: input
     id: nvm
     attributes:
@@ -50,7 +73,7 @@ body:
     id: what
     attributes:
       label: What happened?
-      description: What you did, what you expected, and what you saw. Photos of the screen help a lot.
+      description: What you did, step by step, what you expected, and what you saw. Photos of the screen help a lot.
     validations:
       required: true
   - type: textarea
