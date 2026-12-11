@@ -334,7 +334,9 @@ static void build_owner(const dt_model_t *m) {
     do { strcpy(cut + n, ".."); } while (dt_text_width(f, cut) > w && --n > 0);
     s = dt_strdup(cut);
   }
-  dt_text(DT_W / 2, y + (DT_KEYS_Y - y - f->height) / 2, f, T->muted, DT_CENTER, s);
+  // On the last line above the keys: the menu's note takes the space under the list
+  (void)y;
+  dt_text(DT_W / 2, DT_KEYS_Y - f->height - 6, f, T->muted, DT_CENTER, s);
 }
 #else
 static void build_owner(const dt_model_t *m) { (void)m; }

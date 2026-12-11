@@ -322,7 +322,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -358,7 +358,7 @@ static int list_row_h(void) {    // as build_list() lays a settings-style list o
 
 // Every help page: all of its text on the page, no paragraph cut for length
 static void help_pages(void) {
-  static const int hv[] = {V_MENU, V_CHECK, V_MULTI, V_COAXT, V_TUNE, V_CABLE, V_CHART, V_SAVED, V_SETTINGS};
+  static const int hv[] = {V_MENU, V_CHECK, V_MULTI, V_COAXT, V_TUNE, V_CABLE, V_CHART, V_SAVED, V_SETTINGS, V_ADV};
   for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++) {
     U.help_from = hv[i]; U.view = V_HELP; dt_render();
     char n[48]; snprintf(n, sizeof n, "help_%d", hv[i]); shot(n);
@@ -560,7 +560,7 @@ static int dt_sim_fv2(void) {
 
   printf("Charts\n");
   dt_select_band(5); dt_band = 5;
-  dt_go(V_MENU, M_SWR); push(); expect_view(V_CHART, -1); loop_once(); snap("fv2_chart_swr");
+  dt_go(V_ADV, A_SWR); push(); expect_view(V_CHART, -1); loop_once(); snap("fv2_chart_swr");
   push(); loop_once(); snap("fv2_chart_smith");
   key(1); loop_once(); snap("fv2_chart_rx");
 
@@ -573,7 +573,7 @@ static int dt_sim_fv2(void) {
   snap("fv2_cable_10m");
   key(2); expect_view(V_CABLE_TBL, -1); snap("fv2_cable_table");
   push(); expect_view(V_CABLE, -1);
-  dt_go(V_MENU, M_COAXT); push(); expect_view(V_COAXT, -1);
+  dt_go(V_ADV, A_COAXT); push(); expect_view(V_COAXT, -1);
   if (DT_CFG_FLAGS & DT_FLAG_METRES) DT_CFG_FLAGS &= ~DT_FLAG_METRES;
   U.cx_len10 = 0; U.cx_lstep = 2; for (int i = 0; i < 5; i++) jog(1); U.cx_lstep = 0;
   snap("fv2_coaxt_length");
@@ -745,7 +745,12 @@ int main(int argc, char **argv) {
     dt_go(V_MENU, i); dt_build_model();
     if (!M.note) { expect("every menu entry has a note", 0); break; }
   }
-  dt_go(V_MENU, M_COAXT); dt_build_model(); expect("Coax Test's note is about Z0", M.note && strstr(M.note, "Z0"));
+  dt_go(V_MENU, M_ADV); dt_build_model(); expect("Advanced's note names the charts", M.note && strstr(M.note, "Charts"));
+  for (int i = 0; i < A_COUNT; i++) {
+    dt_go(V_ADV, i); dt_build_model();
+    if (!M.note) { expect("every Advanced entry has a note", 0); break; }
+  }
+  dt_go(V_ADV, A_COAXT); dt_build_model(); expect("Coax Test's note is about Z0", M.note && strstr(M.note, "Z0"));
   dt_go(V_MENU, M_SETTINGS); dt_build_model(); expect("Settings' note is about settings", M.note && strstr(M.note, "Theme"));
 
   printf("4. Antenna Check: 20m dipole resonant at 14.050 MHz\n");
@@ -1043,7 +1048,7 @@ int main(int argc, char **argv) {
 
   printf("11. Charts (DipStick's own, portrait)\n");
   attached = PART_ANTENNA; dt_select_band(5); dt_band = 5;
-  dt_go(V_MENU, M_SWR); push(); expect_view(V_CHART, -1);
+  dt_go(V_ADV, A_SWR); push(); expect_view(V_CHART, -1);
   expect("SWR chart, still DipStick, portrait", U.active && U.chart == DT_CHART_SWR && rotation == DT_ROT_PORTRAIT);
   loop_once(); dt_build_model();
   expect("101 samples over the band view", M.chart_n == DT_CHART_MAX && M.f0 == frequency0);
@@ -1061,10 +1066,33 @@ int main(int argc, char **argv) {
   expect("R/X data: R near 60 at the marker sample nearest the dip", M.ca[mk0] > 40 && M.ca[mk0] < 80);
   dt_render(); expect("chart_rx fits its display list", !dt_gfx_overflow()); shot("chart_rx");
   key(2); loop_once(); expect("band up from the chart: 17m, marker back on the dip", dt_band == 6 && U.view == V_CHART && !U.mk_set);
-  key(3); expect_view(V_MENU, M_RX);
-  dt_go(V_CHART, 0); long_push(); expect_view(V_MENU, M_RX);
-  { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-  expect("no Classic Mode in the menu", M_COUNT == 11 && S_COUNT == 12);
+  key(3); expect_view(V_ADV, A_RX);
+  dt_go(V_CHART, 0); long_push(); expect_view(V_ADV, A_RX);
+  { int b = dt_band; dt_band = -1; dt_go(V_ADV, A_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; }
+  expect("no Classic Mode in the menu", M_COUNT == 8 && A_COUNT == 4 && S_COUNT == 12);
+
+  printf("11a. Advanced: the charts and Coax Test, one level down\n");
+  dt_go(V_MENU, M_ADV); dt_build_model();
+  expect("main menu: 8 entries, Advanced last", M.n_items == 8 && !strcmp(M.items[M_ADV].label, "Advanced") && M_ADV == M_COUNT - 1);
+  expect("...and no chart or Coax Test on it", ({ int bad = 0; for (int i = 0; i < M.n_items; i++) if (strstr(M.items[i].label, "Chart") || strstr(M.items[i].label, "Coax")) bad = 1; !bad; }));
+  dt_render(); expect("menu with Advanced fits its display list", !dt_gfx_overflow()); shot("menu_advanced_row");
+  push(); expect_view(V_ADV, 0); dt_build_model();
+  expect("Advanced: titled, 4 entries in order", !strcmp(M.title, "ADVANCED") && M.n_items == 4 && !strcmp(M.items[A_SWR].label, "SWR Chart") &&
+         !strcmp(M.items[A_SMITH].label, "Smith Chart") && !strcmp(M.items[A_RX].label, "R + jX Chart") && !strcmp(M.items[A_COAXT].label, "Coax Test"));
+  expect("...charts show the band in use", M.items[A_SWR].value && !strcmp(M.items[A_SWR].value, dt_bands[dt_band].name));
+  expect("...keys: UP, DOWN, BACK, OPEN", !strcmp(M.keys[0], "UP") && !strcmp(M.keys[1], "DOWN") && !strcmp(M.keys[2], "BACK") && !strcmp(M.keys[3], "OPEN"));
+  dt_render(); expect("Advanced fits its display list", !dt_gfx_overflow()); shot("advanced");
+  key(0); expect("UP wraps to Coax Test", U.sel == A_COAXT); key(1); expect("DOWN wraps to SWR Chart", U.sel == A_SWR);
+  jog(1); jog(1); expect("jog moves down the list", U.sel == A_RX);
+  push(); expect("push opens that chart", U.view == V_CHART && U.chart == 2);
+  long_push(); expect_view(V_ADV, A_RX);
+  row(A_SMITH, DT_MENU_ROW_H); expect("tap a row: Smith chart", U.view == V_CHART && U.chart == 1);
+  key(3); expect_view(V_ADV, A_SMITH);
+  row(A_COAXT, DT_MENU_ROW_H); expect_view(V_COAXT, -1); long_push(); expect_view(V_ADV, A_COAXT);
+  tap(160, DT_STATUS_H + A_COUNT * DT_MENU_ROW_H + 20); expect("tap below the list does nothing", U.view == V_ADV);
+  key(2); expect_view(V_MENU, M_ADV);
+  push(); long_push(); expect_view(V_MENU, M_ADV);
+  tap(40, 8); expect("tap the title: Advanced has a help page", U.view == V_ADV || U.view == V_HELP);
   DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old Classic flag set", U.active);
   expect("old Classic flag alone keeps Region 2", dt_itu == DT_ITU_R2);
   DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC;
@@ -1128,12 +1156,12 @@ int main(int argc, char **argv) {
 
   printf("11c. Coax Test\n");
   uint8_t cx_saved_view = U.view, cx_saved_theme = DT_CFG_THEME, cx_saved_flags = DT_CFG_FLAGS, cx_saved_band = DT_CFG_BAND;
-  dt_go(V_MENU, M_COAXT); push(); expect_view(V_COAXT, -1); shot("coaxt_length");
+  dt_go(V_ADV, A_COAXT); push(); expect_view(V_COAXT, -1); shot("coaxt_length");
   if (DT_CFG_FLAGS & DT_FLAG_METRES) { DT_CFG_FLAGS &= ~DT_FLAG_METRES; }
   U.cx_len10 = 0; U.cx_lstep = 2; for (int i = 0; i < 5; i++) jog(1); U.cx_lstep = 0; jog(1); jog(-1);
   expect("Coax Test: length 50.0 ft", U.cx_len10 == 500); shot("coaxt_length_set");
   dt_build_model(); expect("Coax Test: MENU key on the length step", M.keys[0] && !strcmp(M.keys[0], "MENU"));
-  key(0); expect_view(V_MENU, M_COAXT); push(); expect("Coax Test: back in, length kept", U.view == V_COAXT && U.cx_len10 == 500);
+  key(0); expect_view(V_ADV, A_COAXT); push(); expect("Coax Test: back in, length kept", U.view == V_COAXT && U.cx_len10 == 500);
   key(4); expect("Coax Test: on to the open step", U.cx_step == 1); shot("coaxt_open");
   attached = PART_CABLE; cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = -1;
   key(1); expect("Coax Test: open step refuses a shorted far end", U.cx_step == 1 && U.cx_err == DT_CX_SHORTED); shot("coaxt_open_shorted");
@@ -1147,13 +1175,13 @@ int main(int argc, char **argv) {
   shot("coaxt_result");
   key(2); expect("USE VF: Cable Check now uses custom VF 0.66", U.view == V_CABLE && dt_vf_on() && dt_vf_hh() == 66);
   dt_vf_clear();
-  dt_go(V_MENU, M_COAXT); push(); U.cx_len10 = 0; key(4);
+  dt_go(V_ADV, A_COAXT); push(); U.cx_len10 = 0; key(4);
   cab_len = 20; cab_vf = 0.85; cab_k = 0.12; cab_z0 = 75; cab_end = 1; key(1); cab_end = -1; key(1);
   dt_build_model(); printf("     75 ohm: Z0 %.2f\n", M.cx_z0);
   expect("Coax Test: Z0 75 within 3%", fabsf(M.cx_z0 - 75) < 2.25f);
   expect("Coax Test: no VF without a length", M.cx_vf == 0 && !strcmp(M.keys[2], "MENU"));
   shot("coaxt_result_75");
-  key(2); expect_view(V_MENU, M_COAXT);
+  key(2); expect_view(V_ADV, A_COAXT);
   cab_z0 = 50; cab_vf = 0.78; cab_k = 0.05; cab_end = 1; cab_len = 10; attached = PART_ANTENNA;
   DT_CFG_THEME = cx_saved_theme; DT_CFG_FLAGS = cx_saved_flags; DT_CFG_BAND = cx_saved_band; dt_go(cx_saved_view, 0);
   attached = PART_CABLE; push(); dt_build_model();
@@ -1295,14 +1323,16 @@ int main(int argc, char **argv) {
   dt_go(V_MENU, 0); loop_once();
   row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);
   key(2); expect_view(V_MENU, M_SETTINGS);
+  row(M_ADV, DT_MENU_ROW_H); expect_view(V_ADV, 0);
+  key(2); expect_view(V_MENU, M_ADV);
   key(1); expect("DOWN wraps to top", U.sel == M_CHECK);
-  key(0); expect("UP wraps to bottom", U.sel == M_SETTINGS);
+  key(0); expect("UP wraps to bottom", U.sel == M_ADV);
   tap(160, DT_STATUS_H + M_COUNT * DT_MENU_ROW_H + 20); expect("tap below the list does nothing", U.view == V_MENU);
 
   printf("13. Long-press back from every screen\n");
   dt_band = 5;                                     // a band is in use
-  int views[] = {V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_CHART};
-  int expect_after[] = {V_MENU, V_MENU, V_CHECK, V_GROUPS, V_MENU, V_CAL_SETUP, V_MENU, V_MENU, V_SETTINGS, V_MENU, V_MENU, V_MENU};
+  int views[] = {V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_CHART, V_COAXT, V_ADV};
+  int expect_after[] = {V_MENU, V_MENU, V_CHECK, V_GROUPS, V_MENU, V_CAL_SETUP, V_MENU, V_MENU, V_SETTINGS, V_MENU, V_MENU, V_ADV, V_ADV, V_MENU};
   _Static_assert(sizeof expect_after == sizeof views, "one expected result for each screen");
   for (unsigned i = 0; i < sizeof views / sizeof views[0]; i++) {
     dt_go(views[i], 0); long_push();
@@ -1311,7 +1341,7 @@ int main(int argc, char **argv) {
   }
 
   printf("14. Every screen fits its display list\n");
-  for (int v = V_MENU; v <= V_COAXT; v++) {
+  for (int v = V_MENU; v <= V_ADV; v++) {
     dt_go(v, 0); dt_render();
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());
