@@ -23,6 +23,9 @@
   the one measured for 0.12.
 - The Smith chart file is rebuilt with the same fixes:
   `NanoVNA-H_DipStick-Lite-0.13-smith-experimental.bin`.
+- **A test release: neither file has run on a real unit yet.** Both pass the
+  simulator, including the readings from the unit in issue #72. 0.12 stays
+  the tested version until 0.13 is confirmed on hardware.
 
 ## DipStick for the NanoVNA-F V2, next version
 - New: your call sign on the main menu, above the keys, by olibob. Put a text
