@@ -3288,7 +3288,14 @@ static void VNAShell_executeLine(char *line)
   if (scp) {
     uint16_t cmd_flag = scp->flags;
     // Skip wait mutex if process UI
+    // Not with DipStick's screens. Stock sets SWEEP_UI_MODE while a menu waits for input
+    // and draws nothing, so a command may run beside it. DipStick draws its screens in
+    // that same call: `capture` run from the shell thread then turned the panel and used
+    // the screen bus and its buffer under the drawing, and the unit could hang (issue #80).
+    // The command waits for the sweep thread instead, as it does at any other moment.
+#ifndef __DT_ONLY__
     if ((cmd_flag & CMD_RUN_IN_UI) && (sweep_mode&SWEEP_UI_MODE)) cmd_flag&=~CMD_WAIT_MUTEX;
+#endif
     // Break current sweep operation
     if (scp->flags & CMD_BREAK_SWEEP) operation_requested|=OP_CONSOLE;
     // Add function for run on sweep end or on break sweep
