@@ -1020,12 +1020,17 @@ typedef struct {
   freq_t lo, hi;
   const char *name;
 } dt_band_t;
-#define DT_BAND_COUNT     24
-// Menu groups (index ranges in dt_bands)
+#define DT_BAND_COUNT     25
+// A band's number is its place in dt_bands[]. Saved results and the last band
+// store it, so a number never changes: a new band goes at the end of the table.
+// Lists and BAND up / down go by dt_band_order[] instead, which puts each band
+// in its place by frequency.
+#define DT_BAND_4M         24   // added after CB; listed between 6m and 2m
+// Menu groups (ranges of places in dt_band_order)
 #define DT_BAND_HF_FIRST    0   // 160m .. 10m
-#define DT_BAND_VU_FIRST   10   // 6m, 2m, 1.25m, 70cm, 33cm, 23cm
-#define DT_BAND_LORA_FIRST 16   // LoRa 433 / 868 / 915
-#define DT_BAND_SVC_FIRST  19   // Airband, MURS, Marine, GMRS/FRS, CB
+#define DT_BAND_VU_FIRST   10   // 6m, 4m, 2m, 1.25m, 70cm, 33cm, 23cm
+#define DT_BAND_LORA_FIRST 17   // LoRa 433 / 868 / 915
+#define DT_BAND_SVC_FIRST  20   // Airband, MURS, Marine, GMRS/FRS, CB
 // Antenna Check operating mode: TARGET snaps to the midpoint of that
 // mode's IARU segment for the current band and ITU region.
 enum {
@@ -1040,6 +1045,9 @@ enum {
 // ITU regions for band edges and MODE targets (IARU R1 / R2 / R3)
 enum { DT_ITU_R1 = 1, DT_ITU_R2 = 2, DT_ITU_R3 = 3 };
 extern const dt_band_t dt_bands[DT_BAND_COUNT];  // Region 2 base; use dt_band_lo/hi for edges
+extern const uint8_t dt_band_order[DT_BAND_COUNT];  // display order: the band at each place in the lists
+#define DT_BAND_AT(pos) ((int)dt_band_order[pos])
+int dt_band_pos(int b);                          // a band's place in dt_band_order, -1 if none
 extern freq_t dt_target_freq;
 extern int8_t dt_band;
 extern int8_t dt_mode;

@@ -21,7 +21,7 @@
 21_about_stamp c2c9e60341579b67
 22_check_open 0212ca4451454e7b
 23_multi_hf 032d97d872c23f86
-24_multi_vhf ce75c1abba2807a1
+24_multi_vhf d7bb8af7f10a60af
 25_nocal_to_setup f6002bf034921d2a
 26_check_23cm b94ef4c31880dd09
 27_poweron_40m 650a6ba3a3dae1d9

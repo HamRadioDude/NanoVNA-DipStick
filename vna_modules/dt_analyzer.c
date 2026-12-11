@@ -16,8 +16,10 @@
 #ifdef __DT_ANALYZER__
 
 //------------------------------------------------------------------------------
-// Band presets (ITU Region 2 / US base edges). Menu groups: see DT_BAND_* in
-// nanovna.h. Region 1/3 edges come from dt_edge_ov via dt_band_lo/hi.
+// Band presets (ITU Region 2 / US base edges). Region 1/3 edges come from
+// dt_edge_ov via dt_band_lo/hi. A band's place here is its number, which saved
+// results and the last band store: add new bands at the end, never in between,
+// and give them their place in dt_band_order below.
 //------------------------------------------------------------------------------
 const dt_band_t dt_bands[DT_BAND_COUNT] = {
   {  1800000,   2000000, "160m"},
@@ -46,7 +48,23 @@ const dt_band_t dt_bands[DT_BAND_COUNT] = {
   {156000000, 162025000, "Marine"},
   {462550000, 467725000, "GMRS/FRS"},
   { 26965000,  27405000, "CB"},
+  // Added later, so earlier numbers stay as they were (see dt_band_order)
+  { 70000000,  70500000, "4m"  },   // UK allocation; Region 1 countries vary, Regions 2/3 mostly none
 };
+
+// The order the lists show and BAND up / down step through. Menu groups are
+// ranges of places in it: DT_BAND_*_FIRST in nanovna.h.
+const uint8_t dt_band_order[DT_BAND_COUNT] = {
+   0,  1,  2,  3,  4,  5,  6,  7,  8,  9,          // HF: 160m .. 10m
+  10, DT_BAND_4M, 11, 12, 13, 14, 15,              // VHF/UHF: 6m, 4m, 2m, 1.25m, 70cm, 33cm, 23cm
+  16, 17, 18,                                      // LoRa 433, 868, 915
+  19, 20, 21, 22, 23,                              // Airband, MURS, Marine, GMRS/FRS, CB
+};
+
+int dt_band_pos(int b) {
+  for (int p = 0; p < DT_BAND_COUNT; p++) if (dt_band_order[p] == b) return p;
+  return -1;
+}
 
 // Sparse ITU edge overrides (flash). Bands not listed keep dt_bands[] edges.
 static const struct { uint8_t band, region; freq_t lo, hi; } dt_edge_ov[] = {
@@ -100,6 +118,7 @@ static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
     /* Marine*/ {        0,         0,         0,         0, 159012500UL },
     /* GMRS  */ {        0,         0,         0,         0, 465137500UL },
     /* CB    */ {        0,         0,  27385000UL,  27185000UL,         0 },
+    /* 4m    */ {70200000UL, 70154000UL, 70200000UL,         0, 70450000UL },
   },
   { /* Region 2 (Americas) — ARRL / FCC Extra */
     /* 160m  */ { 1821500UL,  1805000UL,  1921500UL,  1885000UL,         0 },
@@ -126,6 +145,7 @@ static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
     /* Marine*/ {        0,         0,         0,         0, 159012500UL },
     /* GMRS  */ {        0,         0,         0,         0, 465137500UL },
     /* CB    */ {        0,         0,  27385000UL,  27185000UL,         0 },
+    /* 4m    */ {70200000UL, 70154000UL, 70200000UL,         0, 70450000UL },
   },
   { /* Region 3 (Asia-Pacific) — IARU R3 2024 */
     /* 160m  */ { 1815000UL,  1835000UL,  1920000UL,  1855000UL,         0 },
@@ -152,6 +172,7 @@ static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
     /* Marine*/ {        0,         0,         0,         0, 159012500UL },
     /* GMRS  */ {        0,         0,         0,         0, 465137500UL },
     /* CB    */ {        0,         0,  27385000UL,  27185000UL,         0 },
+    /* 4m    */ {70200000UL, 70154000UL, 70200000UL,         0, 70450000UL },
   },
 };
 

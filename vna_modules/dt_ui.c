@@ -550,7 +550,7 @@ static void dt_build_model(void) {
     int first = dt_groups[U.multi_group].first;
     M.screen = DT_SCR_LIST; M.title = "MULTI-BAND SCAN";
     for (int i = 0; i < U.multi_n; i++) {
-      M.items[i].label = dt_bands[first + i].name;
+      M.items[i].label = dt_bands[DT_BAND_AT(first + i)].name;
       char *t = dt_multi_txt[i];
       switch (U.multi_state[i]) {
         case 1: {
@@ -589,8 +589,8 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_LIST; M.title = dt_groups[U.group].name;
     int first = dt_groups[U.group].first, n = dt_groups[U.group].count;
     for (int i = 0; i < n && i < DT_LIST_MAX; i++) {
-      int slot = dt_band_cal_slot(first + i);
-      M.items[i].label = dt_bands[first + i].name;
+      int b = DT_BAND_AT(first + i), slot = dt_band_cal_slot(b);
+      M.items[i].label = dt_bands[b].name;
       M.items[i].value = slot >= 0 ? dt_slot_name(slot) : "NO CAL";
       M.items[i].value_warn = slot < 0;
     }
@@ -623,12 +623,14 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_CAL_DONE; M.title = "CALIBRATE"; M.cal = 1; M.cal_save_bad = U.cal_save_bad;
     M.cal_name = dt_cal_name; M.cal_lo = cal_frequency0; M.cal_hi = cal_frequency1; M.cal_points = cal_sweep_points;
     int first = -1, last = -1;
-    for (int b = 0; b < DT_BAND_COUNT && M.cal_band_n < 12; b++)
+    for (int p = 0; p < DT_BAND_COUNT && M.cal_band_n < 12; p++) {
+      int b = DT_BAND_AT(p);
       if (dt_band_lo(b) >= cal_frequency0 && dt_band_hi(b) <= cal_frequency1) {
         M.cal_band_list[M.cal_band_n++] = dt_bands[b].name;
         if (first < 0) first = b;
         last = b;
       }
+    }
     static char span[24];
     if (first >= 0) {
       char *p = span;
@@ -1293,7 +1295,7 @@ static void dt_multi_scan(void) {
   dt_multi_reset();
   U.multi_busy = 1;
   for (int i = 0; i < U.multi_n; i++) {
-    int b = first + i, slot = dt_band_cal_slot(b);
+    int b = DT_BAND_AT(first + i), slot = dt_band_cal_slot(b);
     if (slot < 0) { U.multi_state[i] = 2; continue; }
     U.multi_state[i] = 3;
     dt_render();
@@ -1453,13 +1455,14 @@ static void dt_open_band(int b) {
 // steps up to 6m; LoRa and the other services each step among themselves.
 static int dt_band_step_target(int dir) {
   if (dt_band < 0) return -1;
-  int first, end;
-  if (dt_band < DT_BAND_LORA_FIRST)     { first = DT_BAND_HF_FIRST;   end = DT_BAND_LORA_FIRST; }
-  else if (dt_band < DT_BAND_SVC_FIRST) { first = DT_BAND_LORA_FIRST; end = DT_BAND_SVC_FIRST; }
-  else                                  { first = DT_BAND_SVC_FIRST;  end = DT_BAND_COUNT; }
+  int first, end, pos = dt_band_pos(dt_band);
+  if (pos < DT_BAND_LORA_FIRST)     { first = DT_BAND_HF_FIRST;   end = DT_BAND_LORA_FIRST; }
+  else if (pos < DT_BAND_SVC_FIRST) { first = DT_BAND_LORA_FIRST; end = DT_BAND_SVC_FIRST; }
+  else                              { first = DT_BAND_SVC_FIRST;  end = DT_BAND_COUNT; }
   freq_t cur = dt_band_lo(dt_band);
   int best = -1;
-  for (int b = first; b < end; b++) {
+  for (int p = first; p < end; p++) {
+    int b = DT_BAND_AT(p);
     freq_t f = dt_band_lo(b);
     if (dir > 0 ? f <= cur : f >= cur) continue;
     if (best >= 0 && (dir > 0 ? f >= dt_band_lo(best) : f <= dt_band_lo(best))) continue;
@@ -1678,17 +1681,17 @@ static void dt_select(void) {
     else if (U.sel < A_COAXT) dt_chart_open(U.sel - A_SWR);
     break;
   case V_MULTI:
-    if (U.sel < U.multi_n) dt_open_band(dt_groups[U.multi_group].first + U.sel);
+    if (U.sel < U.multi_n) dt_open_band(DT_BAND_AT(dt_groups[U.multi_group].first + U.sel));
     break;
   case V_GROUPS: {
     U.group = U.sel;
-    int sel = 0;
-    if (dt_band >= dt_groups[U.group].first && dt_band < dt_groups[U.group].first + dt_groups[U.group].count)
-      sel = dt_band - dt_groups[U.group].first;
+    int sel = 0, pos = dt_band_pos(dt_band);
+    if (pos >= dt_groups[U.group].first && pos < dt_groups[U.group].first + dt_groups[U.group].count)
+      sel = pos - dt_groups[U.group].first;
     dt_go(V_BANDS, sel);
     break;
   }
-  case V_BANDS:     dt_open_band(dt_groups[U.group].first + U.sel); break;
+  case V_BANDS:     dt_open_band(DT_BAND_AT(dt_groups[U.group].first + U.sel)); break;
   case V_CAL_SETUP: dt_cal_begin(U.sel); break;
   case V_CAL_STEP:  if (!U.cal_busy) dt_cal_measure(); break;
   case V_CAL_DONE:  dt_open_check(); break;
