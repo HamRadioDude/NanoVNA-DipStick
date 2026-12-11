@@ -75,8 +75,8 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 
 // The main menu holds what a first-time user needs. Charts and tests that go deeper sit one
 // level down, under Advanced, so new ones never crowd the first screen.
-enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_SAVED, M_CAL, M_SETTINGS, M_ADV, M_COUNT };
-enum { A_SWR, A_SMITH, A_RX, A_COAXT, A_COUNT };
+enum { M_CHECK, M_MULTI, M_TUNE, M_SWR, M_CABLE, M_SAVED, M_CAL, M_SETTINGS, M_ADV, M_COUNT };
+enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
 #define DT_VERSION "DT-1.14"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.15"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
@@ -177,6 +177,7 @@ static struct {
   const char *sd_msg;                  // result of the last SD backup / restore
   uint8_t band_save;                   // band changed with the arrows, not saved yet
   uint8_t chart, mk, mk_set;           // chart type, marker sample, marker placed by the user
+  uint8_t chart_adv;                   // the chart was opened from Advanced: back returns there, not to the main menu
   uint8_t help_from, help_sel;         // the screen a help page was opened from
   uint8_t dfu_armed;
   uint8_t about_taps;                  // taps on the About screen (easter egg at 5)                   // Settings > Firmware update pressed once
@@ -396,15 +397,15 @@ static const char *const dt_menu_notes[] = {
   "Big SWR at your target, best SWR, 2:1 width and a trim hint for the chosen band.",
   "Best SWR in every band of a group, one sweep each. Good for multiband antennas.",
   "One frequency, live: SWR, impedance and L or C. For adjusting a tuner, a whip or a match.",
+  "SWR across the band with a marker. Jog moves it, tap the chart to jump.",
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "Step-by-step open, short and load calibration on PORT 1.",
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
-  "Charts across the band and Coax Test, for when you want more than the SWR number.",
+  "The Smith and R + jX charts and Coax Test, for when you want more than SWR.",
 };
 _Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one note per main menu entry");
 static const char *const dt_adv_notes[] = {
-  "SWR across the band with a marker. Jog moves it, tap the chart to jump.",
   "Impedance on the Smith chart, with the 2:1 circle and a marker.",
   "Resistance and reactance across the band, with a marker.",
   "A cable's impedance (Z0) from open and shorted readings, and its VF if you know the length.",
@@ -414,7 +415,7 @@ _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one not
 // Help pages: '#' starts a heading line, '\n' a new paragraph
 static const char *dt_help_text(uint8_t view) {
   switch (view) {
-  case V_ADV:      return "#ADVANCED\nThe screens here show more than the one SWR number: SWR, the Smith chart and R + jX across the band, each with a marker, and Coax Test for a cable's impedance.\n"
+  case V_ADV:      return "#ADVANCED\nThe screens here go further than SWR: the Smith chart and R + jX across the band, each with a marker, and Coax Test for a cable's impedance.\n"
                           "Nothing here is needed to check an antenna. Antenna Check does that. Hold the push, or press BACK, to return to the main menu.";
   case V_MENU:     return
 #ifdef DT_FV2
@@ -473,8 +474,8 @@ static void dt_build_model(void) {
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   case V_MENU: {
-    static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode", "Cable Check", "Saved Results",
-                                                "Calibrate", "Settings", "Advanced"};
+    static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode", "SWR Chart", "Cable Check",
+                                                "Saved Results", "Calibrate", "Settings", "Advanced"};
     bool any_cal = dt_own_cal();                   // starters alone still say START HERE
     M.screen = DT_SCR_MENU; M.title = "MAIN MENU"; M.numbered = 1;
     M.cal = dt_cal_state();
@@ -486,6 +487,7 @@ static void dt_build_model(void) {
     { static char cnt[10]; int n = dt_saved_count();
       if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
       else M.items[M_SAVED].value = "none"; }
+    M.items[M_SWR].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_ADV].value = "charts, coax";
     M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_state() == 1 ? "OK" : "NEEDED";
     M.items[M_CAL].value_good = any_cal && dt_cal_state() == 1;
@@ -502,11 +504,11 @@ static void dt_build_model(void) {
     break;
   }
   case V_ADV: {
-    static const char *const labels[A_COUNT] = {"SWR Chart", "Smith Chart", "R + jX Chart", "Coax Test"};
+    static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test"};
     M.screen = DT_SCR_MENU; M.title = "ADVANCED"; M.numbered = 1;
     M.cal = dt_cal_state();
     for (int i = 0; i < A_COUNT; i++) M.items[i].label = labels[i];
-    M.items[A_SWR].value = M.items[A_SMITH].value = M.items[A_RX].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
+    M.items[A_SMITH].value = M.items[A_RX].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[A_COAXT].value = "Z0, VF";
     M.n_items = A_COUNT;
     M.note = dt_adv_notes[U.sel < A_COUNT ? U.sel : 0];
@@ -1404,7 +1406,10 @@ static void dt_back(void) {
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
     case V_KEYPAD:    dt_go(V_TUNE, 0); break;
-    case V_CHART:     dt_go(V_ADV, A_SWR + U.chart); break;
+    case V_CHART:                                  // back to the menu it was opened from
+      if (U.chart_adv) dt_go(V_ADV, U.chart == DT_CHART_RX ? A_RX : A_SMITH);
+      else             dt_go(V_MENU, M_SWR);
+      break;
     case V_ADV:       dt_go(V_MENU, M_ADV); break;
     case V_CABLE:
       if (U.vf_edit) { U.vf_edit = 0; U.vf_err = 0; U.dirty = true; break; }
@@ -1676,12 +1681,13 @@ static void dt_select(void) {
       case M_SAVED:    U.del_armed = 0; { int n = dt_saved_count(); dt_go(V_SAVED, n ? n - 1 : 0); } break;
       case M_CAL:      dt_go(V_CAL_SETUP, 0); break;
       case M_SETTINGS: dt_go(V_SETTINGS, 0); break;
+      case M_SWR:      U.chart_adv = 0; dt_chart_open(DT_CHART_SWR); break;
       case M_ADV:      dt_go(V_ADV, 0); break;
     }
     break;
   case V_ADV:
     if (U.sel == A_COAXT) { U.cx_step = 0; U.cx_err = 0; if (!U.cx_lstep) U.cx_lstep = 1; dt_go(V_COAXT, 0); }
-    else if (U.sel < A_COAXT) dt_chart_open(U.sel - A_SWR);
+    else if (U.sel < A_COAXT) { U.chart_adv = 1; dt_chart_open(DT_CHART_SMITH + U.sel - A_SMITH); }
     break;
   case V_MULTI:
     if (U.sel < U.multi_n) dt_open_band(dt_groups[U.multi_group].first + U.sel);
@@ -1875,7 +1881,7 @@ static void dt_key(int k) {
     if (k == 0) { dt_band_step(-1); U.mk_set = 0; }
     if (k == 1) { U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; }
     if (k == 2) { dt_band_step(1); U.mk_set = 0; }
-    if (k == 3) dt_go(V_ADV, A_SWR + U.chart);
+    if (k == 3) dt_back();
     break;
   case V_CABLE:
     if (U.cab_busy) break;

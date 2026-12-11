@@ -563,7 +563,7 @@ static int dt_sim_fv2(void) {
 
   printf("Charts\n");
   dt_select_band(5); dt_band = 5;
-  dt_go(V_ADV, A_SWR); push(); expect_view(V_CHART, -1); loop_once(); snap("fv2_chart_swr");
+  dt_go(V_MENU, M_SWR); push(); expect_view(V_CHART, -1); loop_once(); snap("fv2_chart_swr");
   push(); loop_once(); snap("fv2_chart_smith");
   key(1); loop_once(); snap("fv2_chart_rx");
 
@@ -748,7 +748,8 @@ int main(int argc, char **argv) {
     dt_go(V_MENU, i); dt_build_model();
     if (!M.note) { expect("every menu entry has a note", 0); break; }
   }
-  dt_go(V_MENU, M_ADV); dt_build_model(); expect("Advanced's note names the charts", M.note && strstr(M.note, "Charts"));
+  dt_go(V_MENU, M_ADV); dt_build_model(); expect("Advanced's note names the charts", M.note && strstr(M.note, "Smith"));
+  dt_go(V_MENU, M_SWR); dt_build_model(); expect("SWR Chart's note is about SWR across the band", M.note && strstr(M.note, "SWR across the band"));
   for (int i = 0; i < A_COUNT; i++) {
     dt_go(V_ADV, i); dt_build_model();
     if (!M.note) { expect("every Advanced entry has a note", 0); break; }
@@ -1051,7 +1052,7 @@ int main(int argc, char **argv) {
 
   printf("11. Charts (DipStick's own, portrait)\n");
   attached = PART_ANTENNA; dt_select_band(5); dt_band = 5;
-  dt_go(V_ADV, A_SWR); push(); expect_view(V_CHART, -1);
+  dt_go(V_MENU, M_SWR); push(); expect_view(V_CHART, -1);
   expect("SWR chart, still DipStick, portrait", U.active && U.chart == DT_CHART_SWR && rotation == DT_ROT_PORTRAIT);
   loop_once(); dt_build_model();
   expect("101 samples over the band view", M.chart_n == DT_CHART_MAX && M.f0 == frequency0);
@@ -1069,28 +1070,32 @@ int main(int argc, char **argv) {
   expect("R/X data: R near 60 at the marker sample nearest the dip", M.ca[mk0] > 40 && M.ca[mk0] < 80);
   dt_render(); expect("chart_rx fits its display list", !dt_gfx_overflow()); shot("chart_rx");
   key(2); loop_once(); expect("band up from the chart: 17m, marker back on the dip", dt_band == 6 && U.view == V_CHART && !U.mk_set);
-  key(3); expect_view(V_ADV, A_RX);
-  dt_go(V_CHART, 0); long_push(); expect_view(V_ADV, A_RX);
-  { int b = dt_band; dt_band = -1; dt_go(V_ADV, A_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-  expect("no Classic Mode in the menu", M_COUNT == 8 && A_COUNT == 4 && S_COUNT == 12);
+  key(3); expect("MENU from a chart opened on the main menu goes back there, even after CHART moved to R + jX", U.view == V_MENU && U.sel == M_SWR);
+  push(); long_push(); expect_view(V_MENU, M_SWR);
+  { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 12);
 
-  printf("11a. Advanced: the charts and Coax Test, one level down\n");
+  printf("11a. Advanced: the Smith and R + jX charts and Coax Test, one level down\n");
   dt_go(V_MENU, M_ADV); dt_build_model();
-  expect("main menu: 8 entries, Advanced last", M.n_items == 8 && !strcmp(M.items[M_ADV].label, "Advanced") && M_ADV == M_COUNT - 1);
-  expect("...and no chart or Coax Test on it", ({ int bad = 0; for (int i = 0; i < M.n_items; i++) if (strstr(M.items[i].label, "Chart") || strstr(M.items[i].label, "Coax")) bad = 1; !bad; }));
+  expect("main menu: 9 entries, Advanced last", M.n_items == 9 && !strcmp(M.items[M_ADV].label, "Advanced") && M_ADV == M_COUNT - 1);
+  expect("...the SWR Chart is on it, after Tune Mode, with the band in use", !strcmp(M.items[M_SWR].label, "SWR Chart") && M_SWR == M_TUNE + 1 && M.items[M_SWR].value && !strcmp(M.items[M_SWR].value, dt_bands[dt_band].name));
+  expect("...and no other chart, and no Coax Test", ({ int bad = 0; for (int i = 0; i < M.n_items; i++) if (i != M_SWR && (strstr(M.items[i].label, "Chart") || strstr(M.items[i].label, "Coax"))) bad = 1; !bad; }));
   dt_render(); expect("menu with Advanced fits its display list", !dt_gfx_overflow()); shot("menu_advanced_row");
   push(); expect_view(V_ADV, 0); dt_build_model();
-  expect("Advanced: titled, 4 entries in order", !strcmp(M.title, "ADVANCED") && M.n_items == 4 && !strcmp(M.items[A_SWR].label, "SWR Chart") &&
+  expect("Advanced: titled, 3 entries in order", !strcmp(M.title, "ADVANCED") && M.n_items == 3 &&
          !strcmp(M.items[A_SMITH].label, "Smith Chart") && !strcmp(M.items[A_RX].label, "R + jX Chart") && !strcmp(M.items[A_COAXT].label, "Coax Test"));
-  expect("...charts show the band in use", M.items[A_SWR].value && !strcmp(M.items[A_SWR].value, dt_bands[dt_band].name));
+  expect("...charts show the band in use", M.items[A_SMITH].value && !strcmp(M.items[A_SMITH].value, dt_bands[dt_band].name));
   expect("...keys: UP, DOWN, BACK, OPEN", !strcmp(M.keys[0], "UP") && !strcmp(M.keys[1], "DOWN") && !strcmp(M.keys[2], "BACK") && !strcmp(M.keys[3], "OPEN"));
   dt_render(); expect("Advanced fits its display list", !dt_gfx_overflow()); shot("advanced");
-  key(0); expect("UP wraps to Coax Test", U.sel == A_COAXT); key(1); expect("DOWN wraps to SWR Chart", U.sel == A_SWR);
-  jog(1); jog(1); expect("jog moves down the list", U.sel == A_RX);
-  push(); expect("push opens that chart", U.view == V_CHART && U.chart == 2);
+  key(0); expect("UP wraps to Coax Test", U.sel == A_COAXT); key(1); expect("DOWN wraps to Smith Chart", U.sel == A_SMITH);
+  jog(1); expect("jog moves down the list", U.sel == A_RX);
+  push(); expect("push opens that chart", U.view == V_CHART && U.chart == DT_CHART_RX);
   long_push(); expect_view(V_ADV, A_RX);
-  row(A_SMITH, DT_MENU_ROW_H); expect("tap a row: Smith chart", U.view == V_CHART && U.chart == 1);
+  row(A_SMITH, DT_MENU_ROW_H); expect("tap a row: Smith chart", U.view == V_CHART && U.chart == DT_CHART_SMITH);
   key(3); expect_view(V_ADV, A_SMITH);
+  push(); key(1); key(1); expect("CHART twice from Smith: the SWR chart", U.view == V_CHART && U.chart == DT_CHART_SWR);
+  long_push(); expect("...and back still returns to Advanced, where it was opened", U.view == V_ADV && U.sel == A_SMITH);
+  { int b = dt_band; dt_band = -1; dt_go(V_ADV, A_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; dt_go(V_ADV, A_SMITH); }
   row(A_COAXT, DT_MENU_ROW_H); expect_view(V_COAXT, -1); long_push(); expect_view(V_ADV, A_COAXT);
   tap(160, DT_STATUS_H + A_COUNT * DT_MENU_ROW_H + 20); expect("tap below the list does nothing", U.view == V_ADV);
   key(2); expect_view(V_MENU, M_ADV);
