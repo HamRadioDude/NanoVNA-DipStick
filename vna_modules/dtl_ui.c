@@ -1069,6 +1069,32 @@ static void l_touch(int x, int y) {
   }
 }
 
+// Jog held left or right: keep moving until it is let go, as on the H4 (dt_jog_hold).
+// Starts after 0.4 s, then about 8 steps a second, faster after 2 s and again after
+// 4 s. The screen updates every step; sweeps wait until the jog is released.
+// Not where each step is saved to flash: band steps in Antenna Check, the coax in
+// Cable Check.
+#define L_HOLD_DELAY MS2ST(400)
+static void l_jog_hold(int d) {
+  if (L.view == LV_CHECK || L.view == LV_CABLE) return;
+  systime_t t0 = chVTGetSystemTimeX(), last = t0;
+  int n = 0;
+  if (L.dirty || L.live) l_render();
+  while (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) {
+    chThdSleepMilliseconds(10);
+    systime_t now = chVTGetSystemTimeX();
+    if (now - t0 < L_HOLD_DELAY) continue;
+    if (now - last < (n < 8 ? MS2ST(120) : MS2ST(60))) continue;
+    last = now;
+    int steps = l_list_len() || n < 24 ? 1 : n < 48 ? 3 : 8;   // lists: one row at a time
+    for (int i = 0; i < steps; i++) l_move(d);
+    n++;
+    if (L.dirty || L.live) l_render();
+  }
+  last_button = get_buttons();                     // the release is not a new press
+  last_button_down_ticks = chVTGetSystemTimeX();
+}
+
 static void dt_ui_input(void) {
   if (operation_requested & OP_LEVER) {
     uint16_t status = btn_check();
@@ -1081,7 +1107,7 @@ static void dt_ui_input(void) {
     int d = (status & EVT_UP) ? 1 : (status & EVT_DOWN) ? -1 : 0;
     if (L_CFG_FLAGS & L_FLAG_ROT_ALT) d = -d;
     if (L_CFG_FLAGS & L_FLAG_JOG_REV) d = -d;
-    if (d) l_move(d);
+    if (d) { l_move(d); l_jog_hold(d); }
   }
   if (operation_requested & OP_TOUCH) {
     if (touch_check() == EVT_TOUCH_PRESSED) {
