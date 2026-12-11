@@ -1,5 +1,18 @@
 # Dude Tested firmware changelog
 
+## DipStick for the NanoVNA-F V3, V0.1 (untested)
+
+- A first build for SYSJOINT's NanoVNA-F V3: `NanoVNA-FV3_DipStick-V0.1-untested.bin`
+  (`make -C NANOVNA_F_V2 V3=1`). **It has never run on a real V3.** It is the
+  F V2 port with a new signal file, `rf_v3.c`, written from what the V3's stock
+  firmware (App v0.6.0) sends to its chips: two Si5351s, and LMX2572-type or
+  MAX2870-type synthesizers depending on the board.
+- Checked in an emulator against the stock firmware: the same chip settings for
+  370 frequencies and for start-up, on both board types. Not checked, because it
+  needs a real unit: the screen, the touch panel, and whether a measurement works.
+- 50 kHz to 3 GHz, port 1 only. Settings are kept after the program in flash.
+- The two F V2 files are unchanged, byte for byte.
+
 ## DipStick for the NanoVNA-F V2, V0.14 (experimental)
 - New: a build for Rev.C units, by olibob (pull request #47), in its own file:
   `NanoVNA-FV2-RevC_DipStick-V0.14.bin` (`make -C NANOVNA_F_V2 REVC=1`). Their

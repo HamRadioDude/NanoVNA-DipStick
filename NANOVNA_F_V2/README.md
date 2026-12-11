@@ -133,11 +133,66 @@ keeps both.
 | `dipstick.c` | The firmware under the screens: sweeps, one-port calibration, storage, keys, touch. It supplies the NanoVNA-D names that `dt_ui.c` and `dt_analyzer.c` are written against |
 | `hw.c` | Board support: clock, screen, keys, touch, battery, flash |
 | `rf.c` | Signal source, receiver switching and sampling |
+| `rf_v3.c` | The same for the NanoVNA-F V3 (untested, see below) |
 | `dt_fonts_x15.c` | The DipStick fonts at one and a half times size (`tools/dtfont.py NANOVNA_F_V2 1.5`) |
 | `otm8009a_init.h` | Register set for the LCD panel with screen ID `004000` |
 | `lcd_panels.h` | Register sets for the other LCD panels, by screen ID |
 
 No interrupts and no RTOS: one loop sweeps, reads the keys and draws.
+
+## NanoVNA-F V3 (untested build)
+
+`make -C NANOVNA_F_V2 V3=1` builds `NanoVNA-FV3_DipStick-<version>-untested.bin`
+for SYSJOINT's **NanoVNA-F V3**. **It has never run on a real V3.** Nobody on
+the project has one. It exists so that V3 owners who are willing to test can
+try it and report back.
+
+What it is built from: the F V2 port, plus a new signal file (`rf_v3.c`)
+written from what the V3's stock firmware (App v0.6.0) sends to its chips. The
+stock firmware was run in an emulator and its output recorded; the new code's
+output was compared with it for 370 frequencies and for the start-up sequence,
+on both kinds of V3 board, and matches (with one intended difference, noted in
+`rf_v3.c`). That shows the chips get the same settings. It does not show that a
+measurement works: the receiver, the switches and the timing can only be
+checked on a real unit.
+
+Before you try it:
+
+- Install it the way you install SYSJOINT's own `update.bin` on your V3, and
+  keep their `update.bin` at hand: copying it back the same way returns the unit
+  to stock. The bootloader is not touched. Nobody has tried either direction yet.
+- Your stock settings and calibrations live in files on the unit's drive and are
+  left alone. DipStick keeps its own at `0x0803C000` to `0x08046FFF`, inside the
+  program area, so going back to stock and then to DipStick again starts fresh.
+- Range is 50 kHz to 3 GHz for now, reflection (port 1) only, like the F V2 port.
+- The start screen says which synthesizers it found (`LMX type` or `MAX type`).
+  On MAX-type boards frequencies are rounded to 10 kHz, as those chips step.
+- The backlight runs at full brightness, and the buzzer is not used.
+
+If you test it, open an issue with: what the start screen says, the screen ID
+from the About line, whether the screen and touch work, and what Antenna Check
+shows after a calibration with a 50 ohm load fitted. If inductive and capacitive
+loads read swapped, say so: that is one of the things that could not be checked.
+
+What is known about the V3 hardware, all from the stock firmware:
+
+| Part | What it is |
+|---|---|
+| Processor family, clock, screen bus, panels, keys, touch, battery pin | As on the F V2 Rev.D (same pins, same screen register sets by ID) |
+| Backlight, buzzer | PA2 (timer 2, channel 3), PA10 (timer 1, channel 3) |
+| Signal, 23.5 MHz and up | Synth 1. Synth 2 runs 44.99 MHz above it |
+| Signal below 23.5 MHz | Si5351 A (I2C on PB8, PB9), output 1; synth 2 still 44.99 MHz above |
+| Second mixer | Si5351 B (I2C on PB0, PB1), output 0, 44.84 MHz. The receiver's output is 150 kHz |
+| Board type | PC12 high: LMX2572-type synthesizers (PB13 clock, PB15 data, PE3 and PE2 selects). PC12 low: MAX2870-type (PE3 data; PE4, PE2 and PE5, PE6 clock and latch) |
+| Synthesizer reset | PA9, pulsed at start-up; PB12 held high |
+| Source select | PA7 high from 23.5 MHz up |
+| Receiver gain | PC1, PC2, four steps |
+| Receiver input | PC3 high for the first reading, low for the second; PC4, PC5, PA1, PA5 low for both |
+| Sampling | ADC1 channel 6 (PA6), 1.5 MHz |
+
+Not known yet: which reading is the reference (taken as the first), the port 2
+switch setting, the hardware revisions (the stock firmware names Rev.B to
+Rev.H), and the size of the flash.
 
 ## Hardware notes (Rev.D)
 

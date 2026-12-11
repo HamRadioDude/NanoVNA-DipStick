@@ -77,7 +77,11 @@ enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX
 #define DT_VERSION "DT-1.12"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.14"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
-#ifdef DT_FV2_REVC
+#ifdef DT_FV3                     // NanoVNA-F V3: its own version number (the same number is in NANOVNA_F_V2/Makefile)
+#undef DT_FV2_VERSION
+#define DT_FV2_VERSION "V0.1"
+#define DT_FV2_NAME "NanoVNA-F V3 untested "
+#elif defined(DT_FV2_REVC)
 #define DT_FV2_NAME "NanoVNA-F V2 Rev.C "
 #else
 #define DT_FV2_NAME "NanoVNA-F V2 port "

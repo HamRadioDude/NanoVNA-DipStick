@@ -87,6 +87,12 @@ firmware, and what is known about the hardware.
 
 **User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](doc/DipStick-FV2-User-Manual.pdf).
 
+**NanoVNA-F V3:** there is a first build for it, `NanoVNA-FV3_DipStick-V0.1-untested.bin`,
+as a pre-release. **It has never run on a real V3**: nobody on the project has
+one. It was written from what the V3's stock firmware sends to its chips and
+checked against that firmware in an emulator. If you own a V3 and are willing
+to test, read [the V3 section of the port's README](NANOVNA_F_V2/README.md#nanovna-f-v3-untested-build) first.
+
 The F V2 ships with closed firmware. It most likely should have been open source
 from the start: the NanoVNA-F before it ran a FreeRTOS version of edy555's GPL
 NanoVNA firmware, and that source [was published](https://github.com/flyoob/NanoVNA-F).

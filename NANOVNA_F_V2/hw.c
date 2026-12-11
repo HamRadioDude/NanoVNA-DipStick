@@ -13,6 +13,12 @@
  *
  * Rev.C (DT_FV2_REVC): GigaDevice Cortex-M3 (very likely a GD32F103VE) at 84 MHz, 512 KB flash,
  * 64 KB RAM, another screen (ID 008000). The Artery-only register bits must not be used there.
+ *
+ * NanoVNA-F V3 (DT_FV3): NEVER RUN ON A REAL UNIT. From the maker's stock firmware (App v0.6.0): the
+ * same processor family, clock, screen bus, panels, keys, touch pins and battery pin as the F V2.
+ * Different: the backlight is on PA2 and PA10 is the buzzer; the screen is always reset (PD13)
+ * before its ID is read; settings go in the space after the program, as on Rev.C, because
+ * the size of this unit's flash is not known.
  */
 #include <string.h>
 #include "hw.h"
@@ -138,8 +144,14 @@ void hw_gpio_init(void) {
   FSMC_BCR1 = 0x00001011;
   FSMC_BTR1 = 0x0FF00FF6;
   FSMC_BWTR1 = 0x0FFFFFFF;
+#ifdef DT_FV3
+  /* Backlight PA2 on (the stock firmware dims it with a timer; full on here). PA10 is the buzzer: kept low */
+  PIN_LO(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT2);
+  PIN_HI(GPIOA, 2); pin_mode(GPIOA, 2, PM_OUT2);
+#else
   /* Backlight PA10 on */
   PIN_HI(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT50);
+#endif
   /* Keys PC7, PC8, PC9: inputs with pull-down */
   G_BSRR(GPIOC) = (1u << (7 + 16)) | (1u << (8 + 16)) | (1u << (9 + 16));
   pin_mode(GPIOC, 7, PM_IN_PUD); pin_mode(GPIOC, 8, PM_IN_PUD); pin_mode(GPIOC, 9, PM_IN_PUD);
@@ -169,6 +181,9 @@ static void lcd_send_otm(void) {
     if (reg == 0xFFFF) { delay_ms(otm_init[i]); i += cnt; continue; }
     LCD_CMD = reg;
     for (unsigned k = 0; k < cnt; k++) LCD_DAT = otm_init[i++];
+#ifdef DT_FV3
+    if (reg == 0xBD01) lcd_reg(0xBD02, 0x28);         /* one more value the V3's stock firmware sends here */
+#endif
     if (reg == 0x1100) delay_ms(120);
   }
 }
@@ -196,7 +211,11 @@ void lcd_init(void) {
   lcd_read_id();
 #ifndef DT_FV2_REVC            /* Rev.C: the bootloader has set the panel up, and that is left as it is */
   lcd_alt = (G_IDR(GPIOC) >> 7) & 1;
+#ifdef DT_FV3
+  if (0) {                                            /* V3: always reset first, as its stock firmware does */
+#else
   if (lcd_id[0] == 0x00 && lcd_id[1] == 0x40 && lcd_id[2] == 0x00) {
+#endif
     /* The panel this port was written on. The bootloader has already reset it; send the full
        register set again. */
     lcd_send_otm();
@@ -213,6 +232,9 @@ void lcd_init(void) {
     else if (a == 0xA0 && b == 0x80)              LCD_SEND(lcd_nt_a0);
     else if (a == 0xB0 && b == 0x80 && c == 0x00) LCD_SEND(lcd_nt_b0);
     else if (a == 0x00 && b == 0x80 && c == 0x00) { if (lcd_alt) LCD_SEND(lcd_nt_alt); else LCD_SEND(lcd_nt_default); }
+#ifdef DT_FV3                                         /* the V3's stock firmware: first panel by its ID, this set for the rest */
+    else if (!(a == 0x00 && b == 0x40 && c == 0x00)) LCD_SEND(lcd_nt_default);
+#endif
     else                                          lcd_send_otm();
   }
 #endif
@@ -391,7 +413,7 @@ int touch_raw(int *x, int *y) {
 }
 
 /* ---- flash for settings and calibrations: the second bank's registers, on Rev.C the only bank's ---- */
-#ifdef DT_FV2_REVC
+#if defined(DT_FV2_REVC) || defined(DT_FV3)
 #define FL_UNLOCK2 REG(0x40022004)
 #define FL_STS2    REG(0x4002200C)
 #define FL_CTRL2   REG(0x40022010)
