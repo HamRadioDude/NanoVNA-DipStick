@@ -20,6 +20,9 @@ screens, flash stock NanoVNA-D.
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
 with annotated pictures of every screen.
 
+**Quick answers:** the [FAQ](FAQ.md) covers which unit takes which file, going
+back to stock, calibrations, and the questions asked most often.
+
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
 |---|---|---|---|
 | ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |

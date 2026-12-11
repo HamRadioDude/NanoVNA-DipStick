@@ -3,3 +3,6 @@ contact_links:
   - name: Installing and flashing help
     url: https://github.com/HamRadioDude/NanoVNA-DipStick#install
     about: The install steps, the NVM size check, and how to recover if a flash goes wrong.
+  - name: FAQ
+    url: https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/FAQ.md
+    about: Which unit takes which file, going back to stock, calibrations, and other common questions.

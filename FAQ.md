@@ -1,0 +1,140 @@
+# DipStick FAQ
+
+The questions that come up most in the YouTube comments and in Issues. The
+manuals go deeper: [H4](doc/DipStick-User-Manual.pdf),
+[2.8" H (Lite)](doc/DipStick-Lite-User-Manual.pdf),
+[NanoVNA-F V2](doc/DipStick-FV2-User-Manual.pdf).
+
+## Which NanoVNA do I need?
+
+| Your unit | What to install | Status |
+|---|---|---|
+| 4" **NanoVNA-H4** | DipStick (`NanoVNA-H4_DT-x.y.bin`) | The main version |
+| 2.8" **NanoVNA-H** | DipStick Lite (`NanoVNA-H_DipStick-Lite-x.y.bin`) | Feature-complete; the chip is nearly full |
+| SYSJOINT **NanoVNA-F V2** | DipStick for the F V2 (`NanoVNA-FV2_DipStick-Vx.y.bin`) | Experimental |
+| **NanoVNA V2_2**, such as the Zeenko **SAA-2N** | [ukbodypilot's port](https://github.com/ukbodypilot/NanoVNA-V2-DipStick) | Unofficial; report its bugs there |
+
+The files are on the [Releases](../../releases) page. The H4 file gives an H a
+blank screen and the other way round, so check the name before you flash.
+
+## Will it run on my LiteVNA, NanoVNA-F, VNA Air or another model?
+
+Not yet. Each board needs its own port, and a port needs someone with that
+unit to test it. Look in [Issues](../../issues) for your model: if it is there,
+add a thumbs-up or offer to test; if not, open a feature request.
+
+## Is there a version for the tinySA?
+
+Yes: [SpecStik](https://github.com/HamRadioDude/SpecStik), for the tinySA and
+tinySA Ultra. It is an early pre-release and needs testers.
+
+## Is it free?
+
+Yes. DipStick is open source under the GPL, version 3 or later, like the
+NanoVNA-D firmware it is built on. Builders and sellers may install it on the
+units they sell, as long as they pass it on under the same licence and say
+where the source is.
+
+## Can flashing brick my NanoVNA?
+
+On the H4 and the H, no. The update (DFU) mode is built into the chip and
+cannot be erased, so a flash that goes wrong can always be redone: hold the
+jog button in while switching on, and flash again. Make a backup first; the
+install steps show how. Never change the **Option bytes** in
+STM32CubeProgrammer.
+
+On the F V2, DipStick goes in through the unit's own update drive, which stays
+in place, and you go back to the stock firmware the same way.
+
+Like any third-party firmware, you install it at your own risk.
+
+## How do I go back to the stock firmware?
+
+Flash the backup you made before installing, the same way you flashed
+DipStick. No backup? On the H4 or H, use the file for your model from
+[NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases). For the
+F V2, see [its README](NANOVNA_F_V2/README.md).
+
+## Will I lose my calibrations when I install or update?
+
+No, as long as you don't tick "Full chip erase" in STM32CubeProgrammer. On an
+H4 coming from the stock firmware, DipStick imports the calibration that was
+saved there. Calibrations you make in DipStick stay through updates.
+
+## Do I have to calibrate before I can use it?
+
+On the H4 you can measure straight away: any range without a calibration of
+your own gets a built-in starter. Starters are rough, so for readings you can
+trust, calibrate each range you use with your own kit (about a minute). On the
+2.8" H and the F V2 there are no starters: calibrate first.
+
+## Are calibrations kept on the SD card?
+
+No. They are kept in the unit's own memory. On an H4 with an SD slot (hardware
+4.3 and later), **Settings → Back up to SD** puts a spare copy on the card, and
+**Restore from SD** brings it back.
+
+## My H4 says 128 KB in STM32CubeProgrammer. Can I use it?
+
+Use `dfu-util` instead of STM32CubeProgrammer, which refuses to write the
+file. These units normally work, but one has been reported to lose its
+calibrations at power-off ([issue #34](../../issues/34)). See *128 KB units*
+in the [README](README.md#128-kb-units).
+
+## Does NanoVNA-Saver still work?
+
+Yes, over USB, as with the stock firmware. On the H4, builds before DT-1.10
+froze when a PC program asked for a sweep: update if yours does. On the F V2
+there is no USB connection to PC programs yet.
+
+## Can it measure my radio's power, or field strength?
+
+No. A NanoVNA measures antennas and cables by sending out its own small
+signal. Never connect a transmitter to it: that can damage it. For power you
+need an RF power meter, or a tinySA with enough attenuation in line.
+
+## Why is there no Smith chart on the 2.8" H? Why "Lite"?
+
+The H's chip has about a third of the H4's room, and Lite 0.11 leaves about
+3 KB of it free. The H4 version has the Smith chart, Multi-band Scan, themes,
+help pages and SD backup. Lite keeps the antenna and cable tools.
+
+## My F V2 screen is blank or scrambled after installing
+
+F V2 units are built with several different screens. Switch on holding the
+middle key: the top line of the update screen ends in `LCD:` and six digits.
+DipStick was written and tested on `LCD:004000`. From V0.12 it carries the
+settings for the other screens too, but those are untested on real units. Go
+back to the stock firmware and tell us the six digits in
+[Issues](../../issues).
+
+## Does the F V2 build change anything that stays after I go back to stock?
+
+DipStick keeps its settings and calibrations in a part of the memory the stock
+firmware does not use, and does not write to the part where the stock firmware
+keeps its own. It installs as `update.bin` through the unit's own updater, and
+going back to stock is the same step with the stock file.
+
+## Some builds say "experimental". What does that mean?
+
+It means the build has passed the automatic tests and the PC simulator, but
+has not yet been run on that hardware by us. The changelog and each release
+page say which build was last tested on a real unit. If you try one, a short
+"works on my unit" in Issues helps as much as a bug report.
+
+## Where are the 3D printed stands from the video?
+
+Coming. They will be posted when they are ready.
+
+## I found a bug, or I have an idea
+
+Please open an [issue](../../issues), not a YouTube comment: it stays in one
+place and nothing gets lost. The bug form asks for your model, DipStick
+version and hardware version. Leave out personal details such as addresses
+and serial numbers.
+
+## Can I help?
+
+Yes. Testing pre-releases on your unit is the most useful thing, above all on
+hardware we don't own. Code is welcome too: see
+[CONTRIBUTING.md](CONTRIBUTING.md).
