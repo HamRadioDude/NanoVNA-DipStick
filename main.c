@@ -136,7 +136,7 @@ const char *info_about[]={
 #ifdef __DT_LITE__
   "Dude Tested edition: DipStick " DT_LITE_VERSION,
 #elif defined(__DT_ANALYZER__)
-  "Dude Tested edition DT-1.09 (portrait screens)",
+  "Dude Tested edition DT-1.10 (portrait screens)",
 #endif
   "Donate support:",
 //  "  https://paypal.me/DiSlord",
@@ -3192,6 +3192,9 @@ static bool shell_check_connect(void){
 
 // Init shell I/O connection over USB
 static void shell_init_connection(void){
+  // The queue a PC command waits on while the sweep thread runs it. Without this a USB-only
+  // build (the H4) froze on the first sweep, scan or cal command from a PC program (issue #29).
+  osalThreadQueueObjectInit(&shell_thread);
 /*
  * Initializes and start serial-over-USB CDC driver SDU1, connected to USBD1
  */
