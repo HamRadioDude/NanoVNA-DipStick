@@ -1,5 +1,21 @@
 # Dude Tested firmware changelog
 
+## DipStick Lite 0.14 (2.8" NanoVNA-H, experimental)
+- **Fixed: `touch` then `release` over USB hung the unit** in Lite 0.13 (issue
+  #93, found and traced by pid1). The 0.13 fix for `capture` made every console
+  command wait while one of DipStick's screens was up. After a `touch`, the
+  screen waits for the touch to lift, and the `release` that lifts it was
+  waiting behind it. Now only the commands that use the screen's bus wait:
+  `capture` and the three SD card commands. Everything else runs straight
+  away again, as in 0.12.
+- A touch that is still held no longer keeps a waiting console command out,
+  so `touch`, `capture`, `release` in that order cannot hang either.
+- The `capture` fix from 0.13 stays. It is confirmed on a real 2.8" H: 10
+  captures out of 10 on a live screen (pid1, issue #80).
+- If you installed 0.13 and use a PC program that remote-controls the unit,
+  update to this or go back to 0.12.
+- The corrected fix has not been confirmed on hardware yet.
+
 ## DT-1.14 (4" NanoVNA-H4, experimental)
 - **The main menu is shorter.** It had grown to 11 entries. It now has 8:
   Antenna Check, Multi-band Scan, Tune Mode, Cable Check, Saved Results,
@@ -25,8 +41,13 @@
 - ITU Region 1: 60m now spans the UK allocation, 5.2585 to 5.4065 MHz, which
   also covers the 5.3515 to 5.3665 MHz most of Region 1 has (by tanganyika).
   Regions 2 and 3 are unchanged.
-- Experimental: not yet run on a real H4. DT-1.13 stays the tested version
-  until this one is confirmed.
+- **Known issue:** `touch` then `release` over USB can hang the unit until it
+  is switched off and on, so a PC program that remote-controls it can hang it
+  (issue #93, found on Lite 0.13, which has the same code). Fixed in the next
+  version.
+- Run on one real H4 by cbyrdmo (issue #73): calibration on all three ranges,
+  with the wrong part caught at the SHORT step on HF and VHF/UHF and at the
+  LOAD step on LoRa/33cm. DT-1.13 stays the tested version for now.
 
 ## DipStick Lite 0.13 (2.8" NanoVNA-H, experimental)
 - **Fixed: on a unit with a weak signal near 1 GHz, the LoRa/33cm range could
@@ -55,9 +76,12 @@
   the one measured for 0.12.
 - The Smith chart file is rebuilt with the same fixes:
   `NanoVNA-H_DipStick-Lite-0.13-smith-experimental.bin`.
-- **A test release: neither file has run on a real unit yet.** Both pass the
-  simulator, including the readings from the unit in issue #72. 0.12 stays
-  the tested version until 0.13 is confirmed on hardware.
+- **Known issue:** `touch` then `release` over USB hangs the unit until it is
+  switched off and on, so a PC program that remote-controls it can hang it
+  (issue #93). Fixed in 0.14.
+- Run on a real 2.8" H by pid1: `capture` worked 10 times out of 10 on a live
+  screen. The calibration change has not been reported on yet. 0.12 stays the
+  tested version.
 
 ## DipStick for the NanoVNA-F V2, V0.15 (experimental)
 - **A shorter main menu, and a new Advanced menu**, as in DT-1.14 on the H4.
