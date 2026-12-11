@@ -316,11 +316,11 @@ static void l_open_band(int b) {
   L.marker = sweep_points / 2;
 }
 
-static void l_band_step(int dir) {
-  int b = dt_band + dir;
-  if (b < 0) b = DT_BAND_COUNT - 1;
-  if (b >= DT_BAND_COUNT) b = 0;
-  l_open_band(b);
+static void l_band_step(int dir) {                 // the next band in the list (dt_band_order), wrapping
+  int p = dt_band_pos(dt_band) + dir;
+  if (p < 0) p = DT_BAND_COUNT - 1;
+  if (p >= DT_BAND_COUNT) p = 0;
+  l_open_band(DT_BAND_AT(p));
   L.dirty = true;
 }
 
@@ -590,8 +590,8 @@ static const char *l_cal_value(int i) {
   static const char *const span[L_CAL_PRESETS] = {"1.5-31 MHz", "45-475 MHz", "800-1000"};
   return span[i];
 }
-static const char *l_band_label(int i) { return dt_bands[i].name; }
-static const char *l_band_value(int i) { return dt_band_cal_slot(i) >= 0 ? NULL : "NO CAL"; }
+static const char *l_band_label(int i) { return dt_bands[DT_BAND_AT(i)].name; }   // i: place in the list
+static const char *l_band_value(int i) { return dt_band_cal_slot(DT_BAND_AT(i)) >= 0 ? NULL : "NO CAL"; }
 static const char *l_cal_label(int i) { return l_cal_ranges[i].name; }
 
 // SWR value colour: green to 1.5, yellow to 2, red above
@@ -1206,7 +1206,7 @@ static void l_select(void) {
         case LM_ABOUT: l_go(LV_ABOUT, 0); break;
       }
       break;
-    case LV_BANDS: l_open_band(L.sel); l_go(LV_CHECK, 0); break;
+    case LV_BANDS: l_open_band(DT_BAND_AT(L.sel)); l_go(LV_CHECK, 0); break;
     case LV_CAL_SETUP: l_cal_begin(L.sel); break;
     case LV_CAL_STEP:
       if (L.cal_warn == 4) { L.cal_step = 0; L.cal_warn = 0; L.dirty = true; }
@@ -1265,7 +1265,7 @@ static void l_key(int k) {
   switch (L.view) {
     case LV_CHECK: case LV_CHART: case LV_SMITH:
       if (k == 0) l_band_step(-1);
-      if (k == 1) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
+      if (k == 1) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band_pos(dt_band) : 0); }
       if (k == 2) l_band_step(1);
       if (k == 3) l_back();
       break;

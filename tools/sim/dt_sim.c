@@ -71,17 +71,21 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define VNA_MODE(x) 0
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
-#define DT_BAND_COUNT     24
+#define DT_BAND_COUNT     25
+#define DT_BAND_4M         24
 #define DT_BAND_HF_FIRST    0
 #define DT_BAND_VU_FIRST   10
-#define DT_BAND_LORA_FIRST 16
-#define DT_BAND_SVC_FIRST  19
+#define DT_BAND_LORA_FIRST 17
+#define DT_BAND_SVC_FIRST  20
 enum {
   DT_MODE_BAND = 0, DT_MODE_CW, DT_MODE_DIGI, DT_MODE_SSB, DT_MODE_AM, DT_MODE_FM, DT_MODE_COUNT
 };
 enum { DT_ITU_R1 = 1, DT_ITU_R2 = 2, DT_ITU_R3 = 3 };
 typedef struct { uint8_t flags, stamp; float swr, r, x; freq_t f_dip, bw_lo, bw_hi; } dt_result_t;
 extern const dt_band_t dt_bands[DT_BAND_COUNT];
+extern const uint8_t dt_band_order[DT_BAND_COUNT];
+#define DT_BAND_AT(pos) ((int)dt_band_order[pos])
+int dt_band_pos(int b);
 extern int8_t dt_mode;
 extern int8_t dt_itu;
 freq_t dt_band_lo(int b);
@@ -324,6 +328,12 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 static int fails, shot_n;
 static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV"};
 
+static int band_no(const char *name) {  // a band's number (its place in dt_bands[]), by name
+  for (int b = 0; b < DT_BAND_COUNT; b++) if (!strcmp(dt_bands[b].name, name)) return b;
+  printf("  no band %s\n", name); exit(1);
+}
+static void select_band(const char *name) { dt_select_band(band_no(name)); dt_band = band_no(name); }
+
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
   if (!dt_ui_draw(REDRAW_PLOT)) {}
@@ -534,7 +544,7 @@ static int dt_sim_fv2(void) {
 
   printf("23cm on the 1 to 3 GHz calibration\n");
   res[0] = (typeof(res[0])){1270.0e6, 55, 20};
-  dt_select_band(15); dt_band = 15; dt_go(V_CHECK, 0); loop_once(); loop_once(); dt_build_model();
+  select_band("23cm"); dt_go(V_CHECK, 0); loop_once(); loop_once(); dt_build_model();
   expect("23cm is calibrated", M.cal && !M.uncal);
   snap("fv2_check_23cm");
 
@@ -793,13 +803,15 @@ int main(int argc, char **argv) {
   key(0); key(0); key(0); key(0); expect("down four: 30m", dt_band == 4);
   dt_select_band(9); dt_band = 9; key(2); expect("10m steps up to 6m (VHF/UHF cal)", dt_band == 10);
   dt_select_band(0); dt_band = 0; key(0); expect("160m is the bottom: stays", dt_band == 0);
-  dt_select_band(18); dt_band = 18; key(0); expect("LoRa 915 steps down to LoRa 868, not 33cm", dt_band == 17);
-  dt_select_band(19); dt_band = 19; key(2); expect("Airband up: MURS (services by frequency)", dt_band == 20);
-  dt_select_band(23); dt_band = 23; key(2); expect("CB up: Airband", dt_band == 19);
-  dt_select_band(14); dt_band = 14; key(2); loop_once(); dt_build_model();
-  expect("33cm up opens uncalibrated 23cm anyway", U.view == V_CHECK && dt_band == 15 && frequency0 == 1210000000U);
+  select_band("LoRa 915"); key(0); expect("LoRa 915 steps down to LoRa 868, not 33cm", dt_band == band_no("LoRa 868"));
+  select_band("Airband"); key(2); expect("Airband up: MURS (services by frequency)", dt_band == band_no("MURS"));
+  select_band("CB"); key(2); expect("CB up: Airband", dt_band == band_no("Airband"));
+  select_band("6m"); key(2); expect("6m up: 4m", dt_band == band_no("4m") && frequency0 == 69750000);
+  key(2); expect("4m up: 2m", dt_band == band_no("2m"));
+  select_band("33cm"); key(2); loop_once(); dt_build_model();
+  expect("33cm up opens uncalibrated 23cm anyway", U.view == V_CHECK && dt_band == band_no("23cm") && frequency0 == 1210000000U);
   expect("...showing NO CAL and the CAL key", M.cal == 0 && M.uncal && !strcmp(M.keys[3], "CAL") && !M.stars); shot("check_step_nocal");
-  key(0); loop_once(); dt_build_model(); expect("back down to 33cm: calibrated again", dt_band == 14 && M.cal == 1 && !M.uncal);
+  key(0); loop_once(); dt_build_model(); expect("back down to 33cm: calibrated again", dt_band == band_no("33cm") && M.cal == 1 && !M.uncal);
   key(4); expect_view(V_MENU, M_CHECK);
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
 
@@ -845,6 +857,13 @@ int main(int argc, char **argv) {
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_SAVED); push(); expect_view(V_SAVED, 8);
   dt_build_model(); expect("menu shows the count", 1);
   dt_go(V_MENU, 0); dt_build_model(); expect("menu says 9 saved", !strcmp(M.items[M_SAVED].value, "9 saved"));
+  { // Saved results store the band number, and adding 4m changed none of them
+    dt_saved_t *r = (dt_saved_t *)fake_flash + 9;
+    *r = DT_SAVED_AREA[8]; r->seq = 50; r->band = 11; r->check = dt_saved_sum(r);
+    dt_go(V_SAVED, 9); dt_build_model(); expect("a result saved on band 11 still reads 2m", dt_saved_count() == 10 && !strcmp(M.items[9].label, "#50  2m"));
+    r->band = DT_BAND_4M; r->check = dt_saved_sum(r); dt_build_model();
+    expect("a result on 4m reads 4m", !strcmp(M.items[9].label, "#50  4m"));
+    memset(r, 0xFF, sizeof *r); dt_go(V_MENU, 0); }
   long_push(); res[0] = (typeof(res[0])){14.05e6, 60, 12}; dt_go(V_CHECK, 0); loop_once();
 
   printf("4d. Calibration spike repair\n");
@@ -946,9 +965,9 @@ int main(int argc, char **argv) {
   printf("8. A band with no calibration goes to calibration\n");
   key(1); expect_view(V_GROUPS, 0); jog(1); jog(1); push();       // LoRa / ISM
   expect_view(V_BANDS, 0); push();                                 // LoRa 433: VHF/UHF cal covers 433
-  expect_view(V_CHECK, -1); expect("LoRa 433 uses VHF/UHF slot", dt_band == 16);
+  expect_view(V_CHECK, -1); expect("LoRa 433 uses VHF/UHF slot", dt_band == band_no("LoRa 433"));
   key(1); jog(1); jog(1); jog(1); push(); expect_view(V_BANDS, 0);  // Other services
-  push(); expect_view(V_CHECK, -1); expect("Airband 118-137 inside VHF/UHF cal", dt_band == 19);
+  push(); expect_view(V_CHECK, -1); expect("Airband 118-137 inside VHF/UHF cal", dt_band == band_no("Airband"));
   // wipe VHF slot: Airband now has no calibration
   slot_used[1] = false;
   key(1); jog(1); jog(1); jog(1); push(); push();
@@ -957,13 +976,13 @@ int main(int argc, char **argv) {
 
   printf("8b. CB and 23cm presets\n");
   dt_go(V_GROUPS, 3); push(); for (int i = 0; i < 4; i++) jog(1);
-  expect_view(V_BANDS, 4); push(); expect("CB opens with the HF ALL calibration", U.view == V_CHECK && dt_band == 23 && cal_frequency0 == 1500000);
-  dt_go(V_GROUPS, 1); push(); for (int i = 0; i < 5; i++) jog(1);
-  expect_view(V_BANDS, 5); push(); expect("23cm has no preset cal: goes to This band only", U.view == V_CAL_SETUP && U.sel == 3);
+  expect_view(V_BANDS, 4); push(); expect("CB opens with the HF ALL calibration", U.view == V_CHECK && dt_band == band_no("CB") && cal_frequency0 == 1500000);
+  dt_go(V_GROUPS, 1); push(); for (int i = 0; i < dt_band_pos(band_no("23cm")) - DT_BAND_VU_FIRST; i++) jog(1);
+  expect_view(V_BANDS, dt_band_pos(band_no("23cm")) - DT_BAND_VU_FIRST); push(); expect("23cm has no preset cal: goes to This band only", U.view == V_CAL_SETUP && U.sel == 3);
   push(); expect("23cm cal sweeps 1210-1330 MHz", frequency0 == 1210000000U && frequency1 == 1330000000U);
   attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
-  expect("23cm calibrated into a band slot", U.view == V_CAL_DONE && slot_used[3 + (15 & 3)]);
-  attached = PART_ANTENNA; push(); expect("then Antenna Check on 23cm", U.view == V_CHECK && dt_band == 15);
+  expect("23cm calibrated into a band slot", U.view == V_CAL_DONE && slot_used[3 + (band_no("23cm") & 3)]);
+  attached = PART_ANTENNA; push(); expect("then Antenna Check on 23cm", U.view == V_CHECK && dt_band == band_no("23cm"));
   shot("check_23cm");
 
   printf("8c. Power-on returns to the last band\n");
@@ -978,6 +997,27 @@ int main(int argc, char **argv) {
     dt_ui_start(); loop_once(); dt_build_model();
     expect("if that calibration is gone, the HF starter fills in and 40m still opens", U.view == V_CHECK && dt_band == 3 && slots[0]._reserved == DT_CAL_STARTER && M.cal == 2);
     slots[0] = keep; slot_used[0] = true; dt_select_band(3); }
+
+  printf("8d. 4m: band numbers unchanged, listed between 6m and 2m\n");
+  { static const char *was[] = {"160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "2m", "1.25m", "70cm",
+                                "33cm", "23cm", "LoRa 433", "LoRa 868", "LoRa 915", "Airband", "MURS", "Marine", "GMRS/FRS", "CB"};
+    int same = 0; for (int b = 0; b < 24; b++) same += !strcmp(dt_bands[b].name, was[b]);
+    expect("every band before 4m keeps its number; 4m is the new last one", same == 24 && band_no("4m") == DT_BAND_4M && DT_BAND_4M == DT_BAND_COUNT - 1);
+    int seen[DT_BAND_COUNT] = {0}, perm = 1;
+    for (int p = 0; p < DT_BAND_COUNT; p++) { int b = DT_BAND_AT(p); if (b < 0 || b >= DT_BAND_COUNT || seen[b]++) perm = 0; else if (dt_band_pos(b) != p) perm = 0; }
+    expect("the display order lists every band once", perm);
+    int inorder = 1; for (int p = DT_BAND_VU_FIRST + 1; p < DT_BAND_LORA_FIRST; p++) if (dt_bands[DT_BAND_AT(p)].lo <= dt_bands[DT_BAND_AT(p - 1)].lo) inorder = 0;
+    expect("VHF/UHF lists by frequency: 6m, 4m, 2m ...", inorder && !strcmp(dt_bands[DT_BAND_AT(DT_BAND_VU_FIRST + 1)].name, "4m"));
+    dt_go(V_GROUPS, 1); push(); expect_view(V_BANDS, 0); dt_build_model();
+    expect("the VHF/UHF list has 7 bands, 4m second", M.n_items == 7 && !strcmp(M.items[1].label, "4m") && !strcmp(M.items[2].label, "2m"));
+    jog(1); push(); expect("choosing it opens 4m", U.view == V_CHECK && dt_band == DT_BAND_4M);
+    dt_go(V_GROUPS, 1); push(); expect_view(V_BANDS, 1);              // the list comes back with 4m selected
+    uint8_t bd = DT_CFG_BAND;
+    DT_SET_BAND(band_no("2m") + 1); memset(&U, 0, sizeof U); dt_band = -1; dt_ui_start(); loop_once();
+    expect("a last band of 2m saved before 4m powers up as 2m", dt_band == band_no("2m"));
+    DT_SET_BAND(DT_BAND_4M + 1); memset(&U, 0, sizeof U); dt_band = -1; dt_ui_start(); loop_once();
+    expect("a last band of 4m powers up as 4m", dt_band == DT_BAND_4M);
+    DT_CFG_BAND = bd; dt_select_band(3); dt_band = 3; }
 
   printf("9. Not calibrated warning on Antenna Check\n");
   cal_status = 0; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
@@ -1018,6 +1058,15 @@ int main(int argc, char **argv) {
   jog(1); expect_view(V_SETTINGS, S_ITU); dt_build_model(); expect("ITU starts Region 2", dt_itu == DT_ITU_R2 && !strcmp(M.items[S_ITU].value, "Region 2"));
   push(); dt_build_model(); expect("ITU -> Region 3", dt_itu == DT_ITU_R3 && dt_band_hi(3) == 7200000 && !strcmp(M.items[S_ITU].value, "Region 3"));
   push(); dt_build_model(); expect("ITU -> Region 1", dt_itu == DT_ITU_R1 && dt_band_hi(1) == 3800000 && dt_band_lo(0) == 1810000);
+  { int b4 = band_no("4m"), keep = dt_band, km = dt_mode;
+    select_band("4m"); dt_mode = DT_MODE_BAND; dt_mode_apply();
+    expect("4m: 70.0-70.5 MHz, swept 69.75-70.75, on the VHF/UHF calibration",
+           dt_band_lo(b4) == 70000000 && dt_band_hi(b4) == 70500000 && frequency0 == 69750000 && frequency1 == 70750000 && cal_frequency0 == 45000000);
+    int seen = 0; freq_t want[] = {70200000, 70154000, 70200000, 70450000};   // CW, DIGITAL, SSB, FM (no AM)
+    for (int k = 0; k < 4; k++) { dt_mode_cycle(1); if (dt_target_freq == want[k]) seen++; }
+    dt_mode_cycle(1);
+    expect("4m modes: CW 70.200, DIGITAL 70.154, SSB 70.200, FM 70.450, then back to BAND", seen == 4 && dt_mode == DT_MODE_BAND);
+    dt_select_band(keep); dt_band = keep; dt_mode = km; dt_mode_apply(); }
   { dt_mode = DT_MODE_SSB; dt_select_band(5); expect("R1 20m SSB midpoint", dt_target_freq == 14231000); }
   { int keep = dt_band, km = dt_mode;
     expect("band 2 is 60m", !strcmp(dt_bands[2].name, "60m"));
@@ -1299,7 +1348,7 @@ int main(int argc, char **argv) {
     DT_CFG_FLAGS &= ~DT_FLAG_Z75; }
 
   printf("11c. Busiest status bar\n");
-  { int b = dt_band; dt_band = 18; U.chart = DT_CHART_RX; dt_go(V_CHART, 0); DT_CFG_FLAGS |= DT_FLAG_Z75;
+  { int b = dt_band; dt_band = band_no("LoRa 915"); U.chart = DT_CHART_RX; dt_go(V_CHART, 0); DT_CFG_FLAGS |= DT_FLAG_Z75;
     current_props._reserved = DT_CAL_STARTER; dt_render(); shot("status_busiest");
     DT_CFG_FLAGS &= ~DT_FLAG_Z75; current_props._reserved = 0; dt_band = b; }
 

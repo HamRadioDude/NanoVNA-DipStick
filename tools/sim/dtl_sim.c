@@ -72,17 +72,21 @@ static int sim_serial, sim_console_resets;
 static void apply_VNA_mode(int idx, int op) { if (idx == VNA_MODE_CONNECTION && op == VNA_MODE_TOGGLE) { sim_serial ^= 1; sim_console_resets++; } }
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
-#define DT_BAND_COUNT     24
+#define DT_BAND_COUNT     25
+#define DT_BAND_4M         24
 #define DT_BAND_HF_FIRST    0
 #define DT_BAND_VU_FIRST   10
-#define DT_BAND_LORA_FIRST 16
-#define DT_BAND_SVC_FIRST  19
+#define DT_BAND_LORA_FIRST 17
+#define DT_BAND_SVC_FIRST  20
 enum {
   DT_MODE_BAND = 0, DT_MODE_CW, DT_MODE_DIGI, DT_MODE_SSB, DT_MODE_AM, DT_MODE_FM, DT_MODE_COUNT
 };
 enum { DT_ITU_R1 = 1, DT_ITU_R2 = 2, DT_ITU_R3 = 3 };
 typedef struct { uint8_t flags, stamp; float swr, r, x; freq_t f_dip, bw_lo, bw_hi; } dt_result_t;
 extern const dt_band_t dt_bands[DT_BAND_COUNT];
+extern const uint8_t dt_band_order[DT_BAND_COUNT];
+#define DT_BAND_AT(pos) ((int)dt_band_order[pos])
+int dt_band_pos(int b);
 extern int8_t dt_mode;
 extern int8_t dt_itu;
 freq_t dt_band_lo(int b);
@@ -608,7 +612,7 @@ int main(int argc, char **argv) {
       expect("held 5 s in Tune: speeds up (more than 50 steps)", n > 50); }
     long_push(); L.sel = LM_CHECK; push(); loop_once();
     { int b = dt_band, sv = config_saves; jog_hold(1, 2000);
-      expect("Antenna Check band: no repeat (each band is saved)", dt_band == (b + 1) % DT_BAND_COUNT && config_saves <= sv + 1); }
+      expect("Antenna Check band: no repeat (each band is saved)", dt_band == DT_BAND_AT((dt_band_pos(b) + 1) % DT_BAND_COUNT) && config_saves <= sv + 1); }
     long_push(); L.sel = LM_CABLE; push();
     { int c = L_CFG_COAX; jog_hold(1, 2000); expect("Cable Check coax: no repeat (each step is saved)", L_CFG_COAX == (c + 1) % L_COAX_COUNT); }
     l_open_band(5);
@@ -690,6 +694,21 @@ int main(int argc, char **argv) {
     push(); loop_once(); expect("Antenna Check from there opens the kept band", L.view == LV_CHECK && dt_band == 7);
     long_push(); L.sel = LM_PWR; push(); expect("Power on back to last band", !(L_CFG_BAND & L_BAND_PWR_MENU));
     dt_ui_start(); expect("power on: Antenna Check again", L.view == LV_CHECK && dt_band == 7);
+  }
+  printf("6c. 4m: band numbers unchanged, listed between 6m and 2m\n");
+  {
+    uint8_t bd = L_CFG_BAND; int keep = dt_band, kv = L.view;
+    expect("4m is the last band number, 2m keeps 11", DT_BAND_4M == DT_BAND_COUNT - 1 && !strcmp(dt_bands[DT_BAND_4M].name, "4m") && !strcmp(dt_bands[11].name, "2m"));
+    expect("the band list shows 4m between 6m and 2m", !strcmp(l_band_label(10), "6m") && !strcmp(l_band_label(11), "4m") && !strcmp(l_band_label(12), "2m"));
+    L.view = LV_BANDS; L.sel = 11; push(); expect("choosing it opens 4m", L.view == LV_CHECK && dt_band == DT_BAND_4M);
+    l_open_band(10); l_band_step(1); expect("6m up: 4m", dt_band == DT_BAND_4M);
+    l_band_step(1); expect("4m up: 2m", dt_band == 11);
+    l_band_step(-1); l_band_step(-1); expect("and down again: 6m", dt_band == 10);
+    l_open_band(23); l_band_step(1); expect("CB, the end of the list, wraps to 160m", dt_band == 0);
+    { uint8_t was = L_CFG_BAND = (uint8_t)((L_CFG_BAND & ~0x1F) | 12); int sv = config_saves; dt_ui_start();
+      expect("a last band of 2m saved before 4m is left alone at start-up", L_CFG_BAND == was && config_saves == sv); }
+    if (keep >= 0) l_open_band(keep);
+    L_CFG_BAND = bd; L.view = kv; L.dirty = true;
   }
   printf("7. Battery in the title bar\n");
   {

@@ -31,7 +31,7 @@
 31_menu_link a834005c2a10f79d
 32_menu_link_serial 1d509a7d637299bb
 33_about 95ca2e662289b638
-34_bands f64f81027d46a294
+34_bands 87b6f10f99c963ef
 35_menu_power_on 9fa33e68a080c845
 36_menu_battery f186e4ae48671c3c
 37_menu_battery_full 053de46a400a1327
