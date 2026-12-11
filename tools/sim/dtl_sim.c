@@ -675,6 +675,17 @@ int main(void) {
       screen("chart_labels_30m");
       int dip = 0; for (int y = ly + lh + 1; y < L_KEYS_Y; y++) for (int x = 60; x < 180; x++) if (fb[y][x][0] > 200 && fb[y][x][2] > 200) dip++;
       expect("the dip line sits under the labels, above the keys", dip > 20); }
+    // The same band labels under Antenna Check's chart
+    { int ly = 188 + 62 + 12, lh = 12;
+      res[0].fr = 7.10e6; l_open_band(3); l_go(LV_CHECK, 0); loop_once(); loop_once();
+      int yl = ink_runs(ly, ly + lh, 1), gl = ink_runs(ly, ly + lh, 0);
+      printf("   Antenna Check 40m: %d yellow labels, %d grey\n", yl, gl);
+      expect("Antenna Check: band start, centre, end and both sweep ends", yl == 3 && gl == 2);
+      screen("check_labels_40m");
+      live_check("check with band labels");
+      l_open_band(4); l_go(LV_CHECK, 0); loop_once(); loop_once();
+      expect("Antenna Check 30m: all five", ink_runs(ly, ly + lh, 1) == 3 && ink_runs(ly, ly + lh, 0) == 2);
+      screen("check_labels_30m"); }
     res[0] = keep; n_res = keepn; l_open_band(5);
   }
 

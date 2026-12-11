@@ -600,6 +600,50 @@ static const char *l_band_label(int i) { return dt_bands[i].name; }
 static const char *l_band_value(int i) { return dt_band_cal_slot(i) >= 0 ? NULL : "NO CAL"; }
 static const char *l_cal_label(int i) { return l_cal_ranges[i].name; }
 
+// A frequency label under a chart, unless it would touch one already there (used:
+// the x spans drawn so far). The labels are tried most useful first.
+static void l_flabel(int x, int align, pixel_t c, int y, freq_t f, bool d3, int16_t (*used)[2], int *nu) {
+  char b[12];
+  plot_printf(b, sizeof b, d3 ? "%.3f" : "%.2f", (float)f / 1e6f);
+  int w = l_width_f(l_font(1, b), b);
+  int x0 = align == 1 ? x - w / 2 : align == 2 ? x - w : x;
+  if (x0 < 0) x0 = 0;
+  if (x0 + w > L_W) x0 = L_W - w;
+  for (int i = 0; i < *nu; i++) if (x0 < used[i][1] + 5 && x0 + w + 5 > used[i][0]) return;
+  used[*nu][0] = x0; used[*nu][1] = x0 + w; (*nu)++;
+  l_text(x0, y, 0, 1, c, C_BG, b);
+}
+
+// Under a chart whose bottom edge is at y: the band as a bar with ticks at its
+// start, centre and end, those labelled in yellow, and the sweep's ends in grey.
+// Two decimals (three for a band under 100 kHz wide: 30m, 60m). A label that
+// would touch another is left out: when zoomed out the band is narrow and only its
+// centre is labelled. Needs 24 px under the chart.
+static void l_band_axis(int gx, int y, int gw) {
+  if (frequency1 <= frequency0) return;
+  float sc = (float)(gw - 2) / (float)(frequency1 - frequency0);
+  int16_t used[5][2]; int nu = 0, ly = y + 12;
+  bool d3 = false;
+  if (dt_band >= 0) {
+    freq_t f[3] = {dt_band_lo(dt_band), 0, dt_band_hi(dt_band)};
+    f[1] = f[0] / 2 + f[2] / 2;
+    d3 = f[2] - f[0] < 100000;
+    int x0 = gx + (int)((float)(f[0] > frequency0 ? f[0] - frequency0 : 0) * sc);
+    int x1 = gx + (int)((float)((f[2] < frequency1 ? f[2] : frequency1) - frequency0) * sc);
+    l_fill(x0, y + 4, x1 - x0 + 2, 2, C_ACCENT);
+    static const uint8_t order[3] = {1, 0, 2};               // centre first
+    for (int k = 0; k < 3; k++) {
+      freq_t fk = f[order[k]];
+      if (fk < frequency0 || fk > frequency1) continue;
+      int x = gx + (int)((float)(fk - frequency0) * sc);
+      l_fill(x, y + 1, 2, 9, C_TEXT);
+      l_flabel(x + 1, 1, C_ACCENT, ly, fk, d3, used, &nu);
+    }
+  }
+  l_flabel(gx, 0, C_MUTED, ly, frequency0, false, used, &nu);
+  l_flabel(gx + gw, 2, C_MUTED, ly, frequency1, false, used, &nu);
+}
+
 // SWR value colour: green to 1.5, yellow to 2, red above
 static pixel_t l_swr_color(float swr) { return swr <= 1.5f ? C_GOOD : swr <= 2.0f ? C_ACCENT : C_BAD; }
 // A label on the left and a value on the right, small font
@@ -684,12 +728,13 @@ static void l_check_screen(void) {
   l_textf(8, y, 0, 2, ac, C_BG, L_W - 16, b);
   l_textf(8, y + 24, 0, 1, C_MUTED, C_BG, L_W - 16, sub);
   // SWR across the band, 1:1 to 3:1, with the target marked
-  int gx = 20, gy = 188, gw = L_W - 28, gh = 80;
+  int gx = 20, gy = 188, gw = L_W - 28, gh = 62;          // 24 px under it for the band axis
   const int16_t grid[2] = {(int16_t)(gy + gh - 1), (int16_t)(gy + gh / 2)};   // 1:1, 2:1
   const pixel_t gcol[2] = {C_LINE, C_LINE};
   if (!l_live) {
     l_text(8, gy, 0, 1, C_MUTED, C_BG, "3");
     l_text(8, gy + gh / 2 - 5, 0, 1, C_MUTED, C_BG, "2");
+    l_band_axis(gx, gy + gh, gw);
   }
   if (L.have && sweep_points > 1) {
     int mark = -1;
@@ -738,20 +783,6 @@ static void l_tune_screen(void) {
 
 #define L_CHART_X 22
 #define L_CHART_W (L_W - L_CHART_X - 8)
-// A frequency label under a chart, unless it would touch one already there (used:
-// the x spans drawn so far). The labels are tried most useful first.
-static void l_flabel(int x, int align, pixel_t c, int y, freq_t f, bool d3, int16_t (*used)[2], int *nu) {
-  char b[12];
-  plot_printf(b, sizeof b, d3 ? "%.3f" : "%.2f", (float)f / 1e6f);
-  int w = l_width_f(l_font(1, b), b);
-  int x0 = align == 1 ? x - w / 2 : align == 2 ? x - w : x;
-  if (x0 < 0) x0 = 0;
-  if (x0 + w > L_W) x0 = L_W - w;
-  for (int i = 0; i < *nu; i++) if (x0 < used[i][1] + 5 && x0 + w + 5 > used[i][0]) return;
-  used[*nu][0] = x0; used[*nu][1] = x0 + w; (*nu)++;
-  l_text(x0, y, 0, 1, c, C_BG, b);
-}
-
 static void l_chart_screen(void) {
   char b[40];
   l_title("SWR CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
@@ -767,33 +798,7 @@ static void l_chart_screen(void) {
       plot_printf(b, sizeof b, "%d", k + 1);
       l_text(gx - 6, grid[k] - 5, 2, 1, C_MUTED, C_BG, b);
     }
-    // Under the chart: the band as a bar with ticks at its start, centre and end,
-    // those labelled in yellow, and the sweep's ends in grey. Two decimals (three
-    // for a band under 100 kHz wide: 30m, 60m). A label that would touch another is
-    // left out: at x9 the band is narrow and only its centre is labelled.
-    if (frequency1 > frequency0) {
-      float sc = (float)(gw - 2) / (float)(frequency1 - frequency0);
-      int16_t used[5][2]; int nu = 0, ly = gy + gh + 12;
-      bool d3 = false;
-      if (dt_band >= 0) {
-        freq_t f[3] = {dt_band_lo(dt_band), 0, dt_band_hi(dt_band)};
-        f[1] = f[0] / 2 + f[2] / 2;
-        d3 = f[2] - f[0] < 100000;
-        int x0 = gx + (int)((float)(f[0] > frequency0 ? f[0] - frequency0 : 0) * sc);
-        int x1 = gx + (int)((float)((f[2] < frequency1 ? f[2] : frequency1) - frequency0) * sc);
-        l_fill(x0, gy + gh + 3, x1 - x0 + 2, 5, C_ACCENT);
-        static const uint8_t order[3] = {1, 0, 2};               // centre first
-        for (int k = 0; k < 3; k++) {
-          freq_t fk = f[order[k]];
-          if (fk < frequency0 || fk > frequency1) continue;
-          int x = gx + (int)((float)(fk - frequency0) * sc);
-          l_fill(x, gy + gh + 1, 2, 9, C_TEXT);
-          l_flabel(x + 1, 1, C_ACCENT, ly, fk, d3, used, &nu);
-        }
-      }
-      l_flabel(gx, 0, C_MUTED, ly, frequency0, false, used, &nu);
-      l_flabel(gx + gw, 2, C_MUTED, ly, frequency1, false, used, &nu);
-    }
+    l_band_axis(gx, gy + gh, gw);
   }
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
