@@ -90,7 +90,7 @@
 ## DipStick for the NanoVNA-F V3, V0.2 (experimental)
 - **V0.1 has now run on a real V3**, tested by anribeson on one unit (Rev.B
   board, MAX-type synthesizers, screen ID 008000). The screen and touch work,
-  it calibrates, it read antennas he knows well and a 50 ohm load correctly
+  it calibrates, it read antennas the tester knows well and a 50 ohm load correctly
   after calibrating, and going back to the stock firmware worked. Boards with
   LMX-type synthesizers are still untried.
 - V0.2 has the same signal code as V0.1, with the changes in F V2 V0.15: the

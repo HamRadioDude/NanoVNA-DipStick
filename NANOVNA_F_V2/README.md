@@ -160,7 +160,7 @@ V3 owners who are willing to test and report back.
 
 **What has run on a real V3 so far:** the first build, V0.1, on one unit
 (Rev.B board, MAX-type synthesizers, screen ID 008000), tested by anribeson.
-The screen and the touch panel work, it calibrates, it read antennas he knows
+The screen and the touch panel work, it calibrates, it read antennas the tester knows
 well and a 50 ohm load correctly after calibrating, and going back to the
 stock firmware worked. Boards with LMX-type synthesizers have not been tried.
 
