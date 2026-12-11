@@ -19,6 +19,13 @@
 #define L_FLAG_JOG_REV 0x02                // jog direction reversed
 #define L_FLAG_ITU0    0x04                // ITU region bit 0 (shared with H4)
 #define L_FLAG_METRES  0x20
+// Antenna type for the trim advice, 3 bits: FLAGS 0x08 and 0x80, and bit 6 of the band byte.
+// (FLAGS 0x40 is left alone: other work uses it as a marker.) 0 = percent only.
+#define L_ANT_N        6
+#define L_ANT_TYPE     (((L_CFG_FLAGS >> 3) & 1) | ((L_CFG_FLAGS >> 6) & 2) | ((L_CFG_BAND >> 4) & 4))
+static const char *const l_ant_name[L_ANT_N] = {"% only", "dipole", "1/4 vertical", "EFHW 80m", "EFHW 40m", "EFHW 20m"};
+static const char *const l_ant_what[L_ANT_N] = {"", "each leg", "the radiator", "the wire", "the wire", "the wire"};
+static const freq_t l_efhw_f[3] = {3650000, 7100000, 14150000};   // an EFHW's lowest band: where its wire is 1 half wave
 #define L_BAND_ITU1    0x80
 #define L_BAND_PWR_MENU 0x20               // power on to the menu, not the last band (free on Lite: the H4 keeps custom VF bits here)
 
@@ -58,9 +65,9 @@ enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL
 #define LM_SMITH_E
 #define LM_SMITH_S
 #endif
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_ANT, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Antenna type", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -621,6 +628,7 @@ static const char *l_menu_value(int i) {
   static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
   if (i == LM_CHECK && dt_band >= 0) return dt_bands[dt_band].name;
   if (i == LM_CABLE) return l_coax[L_CFG_COAX % L_COAX_COUNT].name;
+  if (i == LM_ANT) return l_ant_name[L_ANT_TYPE];
   if (i == LM_GEN) return gen[config._band_mode % 3];
   if (i == LM_ROT) return (L_CFG_FLAGS & L_FLAG_ROT_ALT) ? "turned" : "ports up";
   if (i == LM_JOG) return (L_CFG_FLAGS & L_FLAG_JOG_REV) ? "reversed" : "normal";
@@ -672,6 +680,68 @@ static void l_curve(int gx, int gy, int gw, int gh, float top, const int16_t *gr
   }
 }
 
+// Trim advice: how much to shorten or lengthen the antenna to move its SWR dip to
+// the target. A wire cut for resonance is about K / f long, K = 71.5 m MHz for a
+// quarter wave (a dipole leg, a vertical's radiator) and twice that for an EFHW's
+// half-wave wire. So the change is K / f_dip - K / f_target: no length to type in,
+// and an error in K only scales the small change. Plain percent when no type is set.
+// How many half waves an EFHW's wire is on the band of 'target' (1 on its lowest band, 2
+// on the next harmonic, ...), or 0 when that band is not a harmonic of it (30m or 17m
+// on a 40m wire): the amount is not known there, only the percent.
+static int l_efhw_n(int type, freq_t target) {
+  float r = (float)target / (float)l_efhw_f[type - 3];
+  int n = (int)(r + 0.5f);
+  float d = r - (float)n;
+  return n >= 1 && d > -0.25f && d < 0.25f ? n : 0;
+}
+// The change in length, in m, for a dip at f_dip and the wish for 'target'; > 0 is shorten.
+// A quarter wave (a dipole leg, a radiator) is 71.5 / f MHz; an EFHW's wire is n half
+// waves of 143 / f, so on a harmonic band the same percent is n times the length.
+static float l_trim_m(int type, freq_t f_dip, freq_t target) {
+  float k = type < 3 ? 71.5e6f : 143e6f * (float)l_efhw_n(type, target);
+  return k / (float)f_dip - k / (float)target;
+}
+// A length in the Cable Check units: cm (m from 1 m), or inches (ft from 3 ft)
+static void l_fmt_len(char *b, int n, float m) {
+  if (L_CFG_FLAGS & L_FLAG_METRES) {
+    if (m >= 1.0f) plot_printf(b, n, "%.2f m", m);
+    else plot_printf(b, n, m < 0.1f ? "%.1f cm" : "%.0f cm", m * 100.0f);
+  } else {
+    float in = m * 39.3701f;
+    if (in >= 36.0f) plot_printf(b, n, "%.1f ft", in / 12.0f);
+    else plot_printf(b, n, in < 10.0f ? "%.1f in" : "%.0f in", in);
+  }
+}
+// The advice line (b) and the line under it (sb), and the advice's colour
+static pixel_t l_advice(char *b, int n, char *sb, int sn, freq_t target, bool ok) {
+  b[0] = sb[0] = 0;
+  if (!l_cal_ok()) { plot_printf(b, n, "NOT CALIBRATED"); return C_WARN; }
+  if (!ok) return C_MUTED;
+  if (L.res.flags & 0x20) { plot_printf(b, n, "NO DIP"); plot_printf(sb, sn, "Broadband antenna, dummy load or lossy coax."); return C_MUTED; }
+  float ratio = (float)L.res.f_dip / (float)target;
+  float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
+  // A dip at (or within 2 points of) an end of the sweep: the real one may be past
+  // it, so the amount is the least to change. Same advice line either way, so it
+  // stays put while the lowest point moves between the edge and the next points.
+  freq_t edge = 2 * getFrequencyStep();
+  bool at_edge = (L.res.flags & 0x03) || L.res.f_dip <= frequency0 + edge || L.res.f_dip + edge >= frequency1;
+  if (pct < 0.3f && !at_edge) { plot_printf(b, n, "ON TARGET"); return C_GOOD; }
+  int t = L_ANT_TYPE, hn = t >= 3 ? l_efhw_n(t, target) : 1;
+  if (!t || !hn) {
+    plot_printf(b, n, "%s %.1f%%", ratio < 1.0f ? "SHORTEN" : "LENGTHEN", pct);
+    if (t) plot_printf(sb, sn, "No length: this band is not a harmonic.");
+  } else {
+    float m = l_trim_m(t, L.res.f_dip, target);
+    char len[16];
+    l_fmt_len(len, sizeof len, m < 0 ? -m : m);
+    plot_printf(b, n, "%s %s", m > 0 ? "SHORTEN" : "LENGTHEN", len);
+    if (hn > 1) plot_printf(sb, sn, "%s, %d half waves, %.1f%%", l_ant_what[t], hn, pct);
+    else plot_printf(sb, sn, "%s, %.1f%%", l_ant_what[t], pct);
+  }
+  if (at_edge) plot_printf(sb, sn, "or more: the dip is %s the sweep.", ratio < 1.0f ? "below" : "above");
+  return C_ACCENT;
+}
+
 static void l_check_screen(void) {
   char b[32];
   freq_t target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
@@ -710,23 +780,11 @@ static void l_check_screen(void) {
   { int lw = l_text(16, y, 0, 1, C_MUTED, C_BG, "MODE (TAP OR PUSH)");
     l_textf(L_W - 8, y, 2, 1, C_ACCENT, C_BG, L_W - 32 - lw, dt_band >= 0 ? dt_mode_name(dt_mode) : "-"); }
   y += 16;
-  // Trim advice
-  const char *sub = "";
-  pixel_t ac = C_MUTED;
-  b[0] = 0;
-  if (!l_cal_ok()) { strcpy(b, "NOT CALIBRATED"); ac = C_WARN; }
-  else if (ok && !(L.res.flags & 0x20)) {
-    float ratio = (float)L.res.f_dip / (float)target;
-    float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
-    if (L.res.flags & 0x01)      strcpy(b, "SHORTEN");
-    else if (L.res.flags & 0x02) strcpy(b, "LENGTHEN");
-    else if (pct < 0.3f)         strcpy(b, "ON TARGET");
-    else plot_printf(b, sizeof b, "%s %.1f%%", ratio < 1.0f ? "SHORTEN" : "LENGTHEN", pct);
-    ac = pct < 0.3f && !(L.res.flags & 0x03) ? C_GOOD : C_ACCENT;
-    if (L.res.flags & 0x03) sub = "The dip is outside the sweep.";
-  } else if (ok) { strcpy(b, "NO DIP"); sub = "Broadband antenna, dummy load or lossy coax."; }
-  l_textf(8, y, 0, 2, ac, C_BG, L_W - 16, b);
-  l_textf(8, y + 24, 0, 1, C_MUTED, C_BG, L_W - 16, sub);
+  // Trim advice (with a length when an antenna type is set)
+  { char sb[48];
+    pixel_t ac = l_advice(b, sizeof b, sb, sizeof sb, target, ok);
+    l_textf(8, y, 0, 2, ac, C_BG, L_W - 16, b);
+    l_textf(8, y + 24, 0, 1, C_MUTED, C_BG, L_W - 16, sb); }
   // SWR across the band, 1:1 to 3:1, with the target marked
   int gx = 20, gy = 188, gw = L_W - 28, gh = 80;
   const int16_t grid[2] = {(int16_t)(gy + gh - 1), (int16_t)(gy + gh / 2)};   // 1:1, 2:1
@@ -1221,6 +1279,12 @@ static void l_select(void) {
         case LM_CABLE: L.cab_done = 0; l_go(LV_CABLE, 0); break;
         case LM_COAX:  L.cx_step = 0; L.cx_err = 0; if (!L.cx_lstep) L.cx_lstep = 1; l_go(LV_COAX, 0); break;
         case LM_CAL:   l_go(LV_CAL_SETUP, 0); break;
+        case LM_ANT: {
+          int t = (L_ANT_TYPE + 1) % L_ANT_N;
+          L_CFG_FLAGS = (uint8_t)((L_CFG_FLAGS & ~0x88) | ((t & 1) << 3) | ((t & 2) << 6));
+          L_CFG_BAND = (uint8_t)((L_CFG_BAND & ~0x40) | ((t & 4) << 4));
+          config_save(); L.dirty = true; break;
+        }
         case LM_GEN:   config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); config_save(); L.dirty = true; break;
         case LM_ROT:   L_CFG_FLAGS ^= L_FLAG_ROT_ALT; config_save(); l_rotate(); L.dirty = true; break;
         case LM_JOG:   L_CFG_FLAGS ^= L_FLAG_JOG_REV; config_save(); L.dirty = true; break;
