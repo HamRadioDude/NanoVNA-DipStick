@@ -738,10 +738,24 @@ static void l_tune_screen(void) {
 
 #define L_CHART_X 22
 #define L_CHART_W (L_W - L_CHART_X - 8)
+// A frequency label under a chart, unless it would touch one already there (used:
+// the x spans drawn so far). The labels are tried most useful first.
+static void l_flabel(int x, int align, pixel_t c, int y, freq_t f, bool d3, int16_t (*used)[2], int *nu) {
+  char b[12];
+  plot_printf(b, sizeof b, d3 ? "%.3f" : "%.2f", (float)f / 1e6f);
+  int w = l_width_f(l_font(1, b), b);
+  int x0 = align == 1 ? x - w / 2 : align == 2 ? x - w : x;
+  if (x0 < 0) x0 = 0;
+  if (x0 + w > L_W) x0 = L_W - w;
+  for (int i = 0; i < *nu; i++) if (x0 < used[i][1] + 5 && x0 + w + 5 > used[i][0]) return;
+  used[*nu][0] = x0; used[*nu][1] = x0 + w; (*nu)++;
+  l_text(x0, y, 0, 1, c, C_BG, b);
+}
+
 static void l_chart_screen(void) {
   char b[40];
   l_title("SWR CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
-  int gx = L_CHART_X, gy = 50, gw = L_CHART_W, gh = 196, n = sweep_points;
+  int gx = L_CHART_X, gy = 50, gw = L_CHART_W, gh = 186, n = sweep_points;
   int16_t grid[4]; pixel_t gcol[4];
   for (int k = 1; k <= 4; k++) {                               // 1 to 4 : 1
     grid[k - 1] = gy + gh - 1 - (k - 1) * (gh - 1) / 3;
@@ -753,18 +767,33 @@ static void l_chart_screen(void) {
       plot_printf(b, sizeof b, "%d", k + 1);
       l_text(gx - 6, grid[k] - 5, 2, 1, C_MUTED, C_BG, b);
     }
-    // The band under the chart, and the sweep's ends
-    if (dt_band >= 0 && frequency1 > frequency0) {
+    // Under the chart: the band as a bar with ticks at its start, centre and end,
+    // those labelled in yellow, and the sweep's ends in grey. Two decimals (three
+    // for a band under 100 kHz wide: 30m, 60m). A label that would touch another is
+    // left out: at x9 the band is narrow and only its centre is labelled.
+    if (frequency1 > frequency0) {
       float sc = (float)(gw - 2) / (float)(frequency1 - frequency0);
-      freq_t lo = dt_band_lo(dt_band), hi = dt_band_hi(dt_band);
-      int x0 = gx + (int)((float)(lo > frequency0 ? lo - frequency0 : 0) * sc);
-      int x1 = gx + (int)((float)((hi < frequency1 ? hi : frequency1) - frequency0) * sc);
-      l_fill(x0, gy + gh + 3, x1 - x0 + 2, 5, C_ACCENT);
+      int16_t used[5][2]; int nu = 0, ly = gy + gh + 12;
+      bool d3 = false;
+      if (dt_band >= 0) {
+        freq_t f[3] = {dt_band_lo(dt_band), 0, dt_band_hi(dt_band)};
+        f[1] = f[0] / 2 + f[2] / 2;
+        d3 = f[2] - f[0] < 100000;
+        int x0 = gx + (int)((float)(f[0] > frequency0 ? f[0] - frequency0 : 0) * sc);
+        int x1 = gx + (int)((float)((f[2] < frequency1 ? f[2] : frequency1) - frequency0) * sc);
+        l_fill(x0, gy + gh + 3, x1 - x0 + 2, 5, C_ACCENT);
+        static const uint8_t order[3] = {1, 0, 2};               // centre first
+        for (int k = 0; k < 3; k++) {
+          freq_t fk = f[order[k]];
+          if (fk < frequency0 || fk > frequency1) continue;
+          int x = gx + (int)((float)(fk - frequency0) * sc);
+          l_fill(x, gy + gh + 1, 2, 9, C_TEXT);
+          l_flabel(x + 1, 1, C_ACCENT, ly, fk, d3, used, &nu);
+        }
+      }
+      l_flabel(gx, 0, C_MUTED, ly, frequency0, false, used, &nu);
+      l_flabel(gx + gw, 2, C_MUTED, ly, frequency1, false, used, &nu);
     }
-    plot_printf(b, sizeof b, "%.2f", (float)frequency0 / 1e6f);
-    l_text(gx, gy + gh + 11, 0, 1, C_MUTED, C_BG, b);
-    plot_printf(b, sizeof b, "%.2f", (float)frequency1 / 1e6f);
-    l_text(gx + gw, gy + gh + 11, 2, 1, C_MUTED, C_BG, b);
   }
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
@@ -774,7 +803,7 @@ static void l_chart_screen(void) {
     if (!vok) b[0] = 0;
     else if (L.res.flags & 0x03) plot_printf(b, sizeof b, "dip %s", (L.res.flags & 0x01) ? "below" : "above");
     else plot_printf(b, sizeof b, "dip %.3f", (float)L.res.f_dip / 1e6f);
-    l_textf(gx + gw / 2, gy + gh + 11, 1, 1, C_TEXT, C_BG, 110, b);
+    l_textf(gx + gw / 2, gy + gh + 25, 1, 1, C_TEXT, C_BG, 110, b);
     l_curve(gx, gy, gw, gh, 4.0f, grid, gcol, 4, gx + L.marker * (gw - 2) / (n - 1));
     float v = dt_swr_point(L.marker);
     plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);

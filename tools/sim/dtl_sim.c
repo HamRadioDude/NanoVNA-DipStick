@@ -382,6 +382,17 @@ static void live_check(const char *name) {
   memcpy(fb_live, fb, sizeof fb); L.dirty = true; l_render();
   snprintf(m, sizeof m, "%s: sweep redraw matches a full redraw", name); expect(m, memcmp(fb_live, fb, sizeof fb) == 0);
 }
+// Labels in one row of text: runs of ink of one colour, split by gaps over 4 px
+static int ink_runs(int y0, int y1, int yellow) {
+  int runs = 0, gap = 99;
+  for (int x = 0; x < 240; x++) {
+    int ink = 0;
+    for (int y = y0; y < y1; y++) { uint8_t *c = fb[y][x];
+      if (yellow ? (c[0] > 200 && c[1] > 150 && c[2] < 80) : (c[0] > 120 && abs(c[0] - c[1]) < 12 && abs(c[1] - c[2]) < 12)) ink = 1; }
+    if (ink) { if (gap > 4) runs++; gap = 0; } else gap++;
+  }
+  return runs;
+}
 static void screen(const char *name) { lite_overflow = 0; L.dirty = true; l_render(); shot(name); expect(name, lite_overflow == 0); }
 
 int main(void) {
@@ -638,6 +649,32 @@ int main(void) {
     expect("leaving the chart drops the zoom: Antenna Check sweeps the band", L.zoom == 0 && frequency1 - frequency0 < 1.2e6);
     l_go(LV_MENU, LM_CHART); push(); loop_once();
     expect("and the chart opens at x1", L.view == LV_CHART && L.zoom == 0);
+    // Band labels: start, centre and end in yellow, the sweep's ends in grey
+    { int ly = 50 + 186 + 12, lh = 12;
+      l_open_band(3); L.dirty = true; loop_once();
+      int yl = ink_runs(ly, ly + lh, 1), gl = ink_runs(ly, ly + lh, 0);
+      printf("   40m x1: %d yellow labels, %d grey\n", yl, gl);
+      expect("40m x1: band start, centre, end and both sweep ends", yl == 3 && gl == 2);
+      screen("chart_labels_40m_x1");
+      key(1); loop_once(); loop_once(); L.dirty = true; loop_once();
+      yl = ink_runs(ly, ly + lh, 1); gl = ink_runs(ly, ly + lh, 0);
+      printf("   40m x3: %d yellow, %d grey\n", yl, gl);
+      expect("40m x3: the band is 36 px wide, so its centre only, and the sweep ends", yl == 1 && gl == 2);
+      screen("chart_labels_40m_x3");
+      key(1); loop_once(); loop_once(); L.dirty = true; loop_once();
+      yl = ink_runs(ly, ly + lh, 1); gl = ink_runs(ly, ly + lh, 0);
+      printf("   40m x9: %d yellow, %d grey\n", yl, gl);
+      expect("40m x9: the narrow band gets its centre only, and nothing overlaps", yl == 1 && gl == 2);
+      screen("chart_labels_40m_x9");
+      key(1); loop_once();
+      l_open_band(4); L.dirty = true; loop_once();
+      printf("   30m: %.4f-%.4f\n", frequency0 / 1e6, frequency1 / 1e6);
+      yl = ink_runs(ly, ly + lh, 1);
+      gl = ink_runs(ly, ly + lh, 0);
+      expect("30m (50 kHz): three decimals, all three band labels and the sweep ends", yl == 3 && gl == 2);
+      screen("chart_labels_30m");
+      int dip = 0; for (int y = ly + lh + 1; y < L_KEYS_Y; y++) for (int x = 60; x < 180; x++) if (fb[y][x][0] > 200 && fb[y][x][2] > 200) dip++;
+      expect("the dip line sits under the labels, above the keys", dip > 20); }
     res[0] = keep; n_res = keepn; l_open_band(5);
   }
 
