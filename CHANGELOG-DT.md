@@ -1,5 +1,16 @@
 # Dude Tested firmware changelog
 
+## DipStick for the NanoVNA-F V2, next version
+- New: your call sign on the main menu, above the keys, by olibob. Put a text
+  file called `callsign.txt` (up to 50 characters) on the drive `update.bin`
+  goes on, and switch off and on. The stock firmware reads the same file.
+  DipStick only reads the drive.
+- Tested on one Rev.C unit only. **Not yet tried on a Rev.D**: reports are
+  welcome.
+- Not on the H4 (its RAM is nearly full) or DipStick Lite (its flash is nearly
+  full): the little space left is better kept for fixes. Not on the F V3 yet:
+  how its drive's chip is wired has not been checked.
+
 ## DipStick for the NanoVNA-F V3, V0.1 (untested)
 
 - A first build for SYSJOINT's NanoVNA-F V3: `NanoVNA-FV3_DipStick-V0.1-untested.bin`

@@ -89,6 +89,10 @@ enum { M_CHECK, M_MULTI, M_TUNE, M_CABLE, M_COAXT, M_SAVED, M_SWR, M_SMITH, M_RX
 // About line with the screen ID added, filled in by the port at start-up (dt_fv2_set_lcd). The ID
 // is what tells the F V2's different LCD panels apart, so it is the first thing to ask for in a report.
 static char dt_fv2_about[56];
+// callsign.txt from the update drive, for the main menu: read once at start-up (NANOVNA_F_V2/callsign.c).
+// Longer files are ignored, as the stock firmware does.
+#define DT_OWNER_MAX 50
+static char dt_owner[DT_OWNER_MAX + 1];   // "" = none
 static void dt_fv2_set_lcd(const uint8_t id[3]) {
   static const char base[] = DT_FV2_VERSION " \x80 LCD ", hex[] = "0123456789ABCDEF";
   char *q = dt_fv2_about;
@@ -477,6 +481,9 @@ static void dt_build_model(void) {
     M.items[M_CAL].value_good = any_cal && dt_cal_state() == 1;
     M.items[M_CAL].value_warn = !M.items[M_CAL].value_good;
     M.n_items = M_COUNT;
+#ifdef DT_FV2
+    if (dt_owner[0]) M.owner = dt_owner;
+#endif
     M.note = !any_cal ? (dt_any_cal_slot() >= 0
                           ? "Starter calibrations let you measure now, roughly. Calibrate with your kit for real accuracy: about a minute per range."
                           : "No calibration saved yet. Start with Calibrate: it takes about a minute and you only do it once.")

@@ -570,6 +570,9 @@ void dt_ui_start(void);
 void dt_ui_enter(void);
 #include "../vna_modules/dt_analyzer.c"
 #include "../vna_modules/dt_ui.c"
+#include "callsign.c"
+
+static void drive_sector(uint32_t sector, uint8_t *buf) { spi_flash_read(sector * 512u, buf, 512); }
 
 //------------------------------------------------------------------------------
 #define SCB_VTOR     REG(0xE000ED08)
@@ -635,6 +638,9 @@ int main(void) {
   }
   if (!config.touch_ok) ui_touch_cal_exec();
 
+#ifndef DT_FV3                              // how the V3's drive chip is wired has not been checked
+  callsign_read(drive_sector, (uint8_t *)spi_buffer);
+#endif
   dt_ui_start();
   redraw_request = REDRAW_ALL;
   for (;;) {

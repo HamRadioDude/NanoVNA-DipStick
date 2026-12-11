@@ -389,6 +389,67 @@ static void fv2_cal(int range) {
   dt_go(V_CAL_SETUP, range); dt_select();
   attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
 }
+// callsign.txt: a small FAT drive in memory (made-up call sign)
+#include "callsign.c"
+static uint8_t cs_disk[64 * 512], cs_sec[512];
+static void cs_disk_read(uint32_t n, uint8_t *b) { if (n < 64) memcpy(b, cs_disk + n * 512, 512); else memset(b, 0xFF, 512); }
+static void cs_w16(uint8_t *p, int v) { p[0] = v; p[1] = v >> 8; }
+// vol: the volume's first sector (0 = no partition table). Layout: 1 reserved, 2 x 2 FAT, 2 root, then 4-sector clusters
+static uint8_t *cs_mkdisk(int vol, const char *name, const void *txt, int len) {
+  memset(cs_disk, 0, sizeof cs_disk);
+  uint8_t *v = cs_disk + vol * 512;
+  if (vol) { cs_disk[0x1BE + 8] = vol; cs_disk[510] = 0x55; cs_disk[511] = 0xAA; }
+  v[0] = 0xEB; cs_w16(v + 11, 512); v[13] = 4; cs_w16(v + 14, 1); v[16] = 2; cs_w16(v + 17, 32); cs_w16(v + 22, 2);
+  v[510] = 0x55; v[511] = 0xAA;
+  uint8_t *e = v + 5 * 512;
+  memcpy(e, "DRIVE      ", 11); e[11] = 0x08;
+  e += 32; memcpy(e, "CALLSIGNTXT", 11); e[0] = 0xE5;              // deleted
+  e += 32; memcpy(e, "CALLSIGNTXT", 11); e[11] = 0x0F;             // long name
+  e += 32; memcpy(e, "CALLSIGNTXT", 11); e[11] = 0x10;             // folder
+  for (int i = 0; i < 14; i++) { e += 32; memcpy(e, "UPDATE  BIN", 11); }   // into the second sector
+  e += 32; memcpy(e, name, 11); e[11] = 0x20; cs_w16(e + 26, 3); cs_w16(e + 28, len);
+  if (len > 512) len = 512;
+  memcpy(v + (7 + 4) * 512, txt, len);
+  return v;
+}
+static int cs_is(const char *want) {
+  strcpy(dt_owner, "old"); callsign_read(cs_disk_read, cs_sec);
+  return !strcmp(dt_owner, want);
+}
+static void cs_file(const void *txt, int len) { cs_mkdisk(0, "CALLSIGNTXT", txt, len); }
+static void cs_shot(const char *txt, const char *name) {
+  cs_file(txt, strlen(txt)); callsign_read(cs_disk_read, cs_sec);
+  dt_go(V_MENU, M_CHECK); snap(name);
+}
+static void fv2_callsign(void) {
+  static const char ex[] = "N0CALL Alexander Example alex@example.com", fifty[] = "12345678901234567890123456789012345678901234567890!";
+  printf("callsign.txt\n");
+  cs_file(ex, strlen(ex)); expect("read from a plain drive", cs_is(ex));
+  cs_mkdisk(8, "CALLSIGNTXT", ex, strlen(ex)); expect("read from a drive with a partition table", cs_is(ex));
+  cs_mkdisk(0, "CALLSIG2TXT", ex, strlen(ex)); expect("another file is not shown", cs_is(""));
+  cs_file(fifty, 50); { char w[51]; memcpy(w, fifty, 50); w[50] = 0; expect("50 characters are shown", cs_is(w)); }
+  cs_file(fifty, 51); expect("51 are not", cs_is(""));
+  cs_file("", 0); expect("an empty file shows nothing", cs_is(""));
+  { const char *t = "\xEF\xBB\xBF N0CALL\r\nAl\xC3\xA9x\t\x01 X\r\n"; cs_file(t, strlen(t));
+    expect("BOM, line breaks and accents are cleaned up", cs_is("N0CALL Alx X")); }
+  memset(cs_disk, 0xFF, sizeof cs_disk); expect("a blank chip shows nothing", cs_is(""));
+  memset(cs_disk, 0, sizeof cs_disk); expect("no chip shows nothing", cs_is(""));
+  { uint8_t *v = cs_mkdisk(0, "CALLSIGNTXT", ex, strlen(ex)); cs_w16(v + 11, 4096); expect("odd sector size shows nothing", cs_is("")); }
+  { uint8_t *v = cs_mkdisk(0, "CALLSIGNTXT", ex, strlen(ex)); cs_w16(v + 5 * 512 + 18 * 32 + 26, 0xFFFF); expect("a bad file position shows nothing", cs_is("")); }
+  srand(1);                                             // damaged drives: must end, inside its buffers
+  for (int i = 0; i < 20000; i++) {
+    cs_mkdisk(i & 1 ? 8 : 0, "CALLSIGNTXT", ex, strlen(ex));
+    for (int k = 0; k < 6; k++) cs_disk[rand() % (k < 3 ? 64 : (int)sizeof cs_disk)] = rand();
+    callsign_read(cs_disk_read, cs_sec);
+    if (strlen(dt_owner) > DT_OWNER_MAX) { expect("damaged drive", 0); break; }
+  }
+  dt_owner[0] = 0; dt_go(V_MENU, M_CHECK); dt_build_model(); expect("no file: no line on the menu", !M.owner);
+  cs_shot(ex, "fv2_menu_callsign"); expect("the menu shows it", M.owner && !strcmp(M.owner, ex));
+  cs_shot("N0CALL ALEXANDER EXAMPLE ALEX@EXAMPLE.COM", "fv2_menu_callsign_caps");
+  cs_shot("WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "fv2_menu_callsign_wide");
+  dt_go(V_SETTINGS, 0); dt_build_model(); expect("only on the main menu", !M.owner);
+  dt_owner[0] = 0;
+}
 static int dt_sim_fv2(void) {
   printf("FV2. NanoVNA-F V2 build\n");
   dt_ui_start(); loop_once();
@@ -523,6 +584,7 @@ static int dt_sim_fv2(void) {
   key(0);
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
+  fv2_callsign();
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
