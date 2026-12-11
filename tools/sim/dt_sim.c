@@ -179,7 +179,15 @@ static void lcd_setBrightness(int b) { brightness_set = b; }
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 static int sim_finger_down(void);
 static int touch_cal_finger_down;   // times the routine was entered with a finger still on the screen
-static void ui_touch_cal_exec(void) { touch_cal_runs++; if (sim_finger_down()) touch_cal_finger_down++; }
+void dt_ui_landscape(bool on);
+static int touch_cal_rotation;      // the screen rotation while the routine ran
+// as ui.c: the routine turns the screen to landscape itself, and back
+static void ui_touch_cal_exec(void) {
+  dt_ui_landscape(true);
+  touch_cal_runs++; if (sim_finger_down()) touch_cal_finger_down++;
+  touch_cal_rotation = rotation;
+  dt_ui_landscape(false);
+}
 static void *plot_scratch_memory(uint32_t *size) { *size = sizeof scratch; return scratch; }
 static void lcd_bulk(int x, int y, int w, int h) {
   for (int r = 0; r < h; r++)
@@ -1004,6 +1012,7 @@ int main(int argc, char **argv) {
   jog(1); expect("reversed jog moves up instead", U.sel == S_JOG - 1);
   jog(-1); push(); expect("jog normal again", !(DT_CFG_FLAGS & DT_FLAG_JOG_REV));
   jog(1); push(); expect("touch calibration ran and portrait restored", touch_cal_runs == 1 && rotation == DT_ROT_PORTRAIT);
+  expect("and it ran in landscape", touch_cal_rotation != DT_ROT_PORTRAIT && touch_cal_rotation != DT_ROT_PORTRAIT_ALT);
   // issue #19: started by tapping its row, it must wait for that finger to lift before it asks for its first point
   row(S_TOUCH, list_row_h());
   expect("touch calibration by a tap starts only once the finger is up", touch_cal_runs == 2 && touch_cal_finger_down == 0 && U.view == V_SETTINGS && U.sel == S_TOUCH);
@@ -1409,6 +1418,18 @@ int main(int argc, char **argv) {
     int other = dt_select_band(5);
     expect("20m still uses the wide one", other == wide); }
 
+  printf("18. Stock screens (touch calibration, touch test, firmware update, message box): landscape and back\n");
+  { U.active = true; U.dirty = false; rotation = DT_ROT_PORTRAIT;
+    dt_ui_landscape(true);
+    expect("turned to landscape", rotation != DT_ROT_PORTRAIT && rotation != DT_ROT_PORTRAIT_ALT);
+    dt_ui_landscape(false);
+    expect("back to portrait, full redraw asked", rotation == DT_ROT_PORTRAIT && U.dirty);
+    U.dirty = false; dt_ui_redraw();
+    expect("after the message box a full redraw is asked, still portrait", U.dirty && rotation == DT_ROT_PORTRAIT);
+    U.active = false; U.dirty = false; rotation = 0;
+    dt_ui_landscape(true); dt_ui_landscape(false);
+    expect("the classic screens are left alone", rotation == 0 && !U.dirty);
+    U.active = true; }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

@@ -518,25 +518,55 @@ static void ui_draw_button(uint16_t x, uint16_t y, uint16_t w, uint16_t h, butto
   lcd_fill(x + bw, y + bw, w - (bw * 2), h - (bw * 2));
 }
 
+#ifdef __DT_UI__
+// DipStick (Lite and the H4 family): the stock screens it still shows for touch
+// calibration, touch test and firmware update are laid out for landscape. Turn
+// the screen to landscape for them and back afterwards (dtl_ui.c, dt_ui.c), so
+// the USB commands get the same result as the Settings row. The message box is
+// drawn in portrait instead, centred on the portrait screen. Both do nothing
+// while the H4's classic screens are showing.
+#ifdef __DT_LITE__
+void dtl_ui_landscape(bool on);
+void dtl_ui_redraw(void);
+#define UI_LANDSCAPE(on)        dtl_ui_landscape(on)
+#define UI_REDRAW()             dtl_ui_redraw()
+#define UI_BOX_W                LCD_HEIGHT
+#define UI_BOX_H                LCD_WIDTH
+#else
+void dt_ui_landscape(bool on);
+void dt_ui_redraw(void);
+#define UI_LANDSCAPE(on)        dt_ui_landscape(on)
+#define UI_REDRAW()             dt_ui_redraw()
+#define UI_BOX_W                (dt_ui_active() ? LCD_HEIGHT : LCD_WIDTH)
+#define UI_BOX_H                (dt_ui_active() ? LCD_WIDTH : LCD_HEIGHT)
+#endif
+#else
+#define UI_LANDSCAPE(on)        do {} while (0)
+#define UI_REDRAW()             do {} while (0)
+#define UI_BOX_W                LCD_WIDTH
+#define UI_BOX_H                LCD_HEIGHT
+#endif
+
 // Draw message box function
 void ui_message_box(const char *header, const char *text, uint32_t delay) {
   button_t b;
   int x , y;
+  const int W = UI_BOX_W, H = UI_BOX_H;   // portrait on DipStick, as drawn
   b.bg = LCD_MENU_COLOR;
   b.fg = LCD_MENU_TEXT_COLOR;
   b.border = BUTTON_BORDER_FLAT;
   if (header) {// Draw header
-    ui_draw_button((LCD_WIDTH-MESSAGE_BOX_WIDTH)/2, LCD_HEIGHT/2-40, MESSAGE_BOX_WIDTH, 60, &b);
-    x = (LCD_WIDTH-MESSAGE_BOX_WIDTH)/2 + 10;
-    y = LCD_HEIGHT/2-40 + 5;
+    ui_draw_button((W-MESSAGE_BOX_WIDTH)/2, H/2-40, MESSAGE_BOX_WIDTH, 60, &b);
+    x = (W-MESSAGE_BOX_WIDTH)/2 + 10;
+    y = H/2-40 + 5;
     lcd_drawstring(x, y, header);
     request_to_redraw(REDRAW_AREA);
   }
   if (text) {  // Draw window
     lcd_set_colors(LCD_MENU_TEXT_COLOR, LCD_FG_COLOR);
-    lcd_fill((LCD_WIDTH-MESSAGE_BOX_WIDTH)/2+3, LCD_HEIGHT/2-40+FONT_STR_HEIGHT+8, MESSAGE_BOX_WIDTH-6, 60-FONT_STR_HEIGHT-8-3);
-    x = (LCD_WIDTH-MESSAGE_BOX_WIDTH)/2 + 20;
-    y = LCD_HEIGHT/2-40 + FONT_STR_HEIGHT + 8 + 14;
+    lcd_fill((W-MESSAGE_BOX_WIDTH)/2+3, H/2-40+FONT_STR_HEIGHT+8, MESSAGE_BOX_WIDTH-6, 60-FONT_STR_HEIGHT-8-3);
+    x = (W-MESSAGE_BOX_WIDTH)/2 + 20;
+    y = H/2-40 + FONT_STR_HEIGHT + 8 + 14;
     lcd_drawstring(x, y, text);
     request_to_redraw(REDRAW_AREA);
   }
@@ -544,6 +574,7 @@ void ui_message_box(const char *header, const char *text, uint32_t delay) {
   do {
     chThdSleepMilliseconds(delay == 0 ? 50 : delay);
   } while (delay == 0 && btn_check() != EVT_BUTTON_SINGLE_CLICK && touch_check() != EVT_TOUCH_PRESSED);
+  UI_REDRAW();
 }
 
 static void getTouchPoint(uint16_t x, uint16_t y, const char *name, int16_t *data) {
@@ -567,8 +598,10 @@ void ui_touch_cal_exec(void) {
 #ifdef __FLIP_DISPLAY__
   if (VNA_MODE(VNA_MODE_FLIP_DISPLAY)) {p1 = 2, p2 = 0;}
 #endif
+  UI_LANDSCAPE(true);
   getTouchPoint(x1, y1, "UPPER LEFT", &config._touch_cal[p1]);
   getTouchPoint(x2, y2, "LOWER RIGHT", &config._touch_cal[p2]);
+  UI_LANDSCAPE(false);
 }
 
 static void touch_position(int *x, int *y) {
@@ -597,6 +630,7 @@ static void touch_position(int *x, int *y) {
 void ui_touch_draw_test(void) {
   int x0, y0;
   int x1, y1;
+  UI_LANDSCAPE(true);
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
   lcd_clear_screen();
   lcd_drawstring(OFFSETX, LCD_HEIGHT - FONT_GET_HEIGHT, "TOUCH TEST: DRAG PANEL, PRESS BUTTON TO FINISH");
@@ -615,6 +649,7 @@ void ui_touch_draw_test(void) {
       } while (touch_check() != EVT_TOUCH_RELEASED);
     }
   }
+  UI_LANDSCAPE(false);
 }
 
 #ifdef QR_CODE_DRAW
@@ -716,6 +751,7 @@ void ui_enter_dfu(void) {
   int x = 5, y = 20;
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
   // leave a last message 
+  UI_LANDSCAPE(true);
   lcd_clear_screen();
   lcd_drawstring(x, y, "DFU: Device Firmware Update Mode\n"
                        "To exit DFU mode, please reset device yourself.");
