@@ -651,7 +651,7 @@ static void build_cal_step(const dt_model_t *m) {
     dt_rect(35, y + 21, 2, 8, T->bg);
     dt_rect(35, y + 31, 2, 2, T->bg);
     const char *msg = NULL;
-    int warn = m->cal_warn & 0x7F;
+    int warn = m->cal_warn;
     if (warn == 4) {
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, "OPEN read like a LOAD");
       msg = "Put the OPEN back on PORT 1 and press REDO OPEN.";
@@ -661,7 +661,6 @@ static void build_cal_step(const dt_model_t *m) {
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, dt_strdup(b));
       p = cat(b, "Step "); p = dt_fmt_uint(p, m->cal_step + 1); p = cat(p, " needs the ");
       p = cat(p, cal_part[m->cal_step]); cat(p, ". Check the part on PORT 1 and measure again.");
-      if (m->cal_warn & 0x80) msg = "Wrong part on PORT 1? If not, check Settings: Generator chip.";
     }
     wrap(60, y + 40, DT_W - 88, &dt_font_body, T->para, msg ? msg : dt_strdup(b), 17);
   } else {

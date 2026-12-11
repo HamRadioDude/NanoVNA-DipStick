@@ -11,16 +11,14 @@
   on all three ranges, and those readings are now part of the simulator tests.
 - A wrong OPEN is reported at the SHORT step, as "OPEN read like a LOAD". The OPEN
   step itself cannot be judged alone. The calibration screen's tip now says so.
-- When a calibration warning appears on a range that goes above 300 MHz, it also
-  points to **Settings, Generator chip**. With the wrong chip selected, HF reads
-  fine and everything above 300 MHz reads wrong, which shows up as these warnings.
 - Antenna Check: "No dip: dummy load or lossy feedline?" now reads "NO DIP:
   Broadband antenna, dummy load or lossy coax." Broadband antennas with a lossy
   matching unit (the Comet CHA-250B type) really do read flat.
 - The `info` command over USB adds a DipStick support link, and marks the existing
   donation line as NanoVNA-D's (DiSlord's).
 - DT-1.12 was run on a real H4 (4.3_MS) before this: it installs, keeps
-  calibrations, calibrates on all three ranges, and works over USB.
+  calibrations, calibrates on all three ranges, and works over USB. On that
+  unit all three Generator chip settings calibrated and measured correctly.
 
 ## DipStick for the NanoVNA-F V3, V0.1 (untested)
 

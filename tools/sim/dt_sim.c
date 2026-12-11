@@ -654,8 +654,6 @@ int main(void) {
       key(0);
       CALSTART(); attached = PART_OPEN; push(); attached = PART_LOAD; push(); dt_build_model();
       expect(T("LOAD at the SHORT step caught"), U.cal_warn == 3);
-      expect(T("Generator chip hint only above 300 MHz"), ((M.cal_warn & 0x80) != 0) == (r > 0));
-      if (!worse && r == 2) shot("cal_warn_generator_hint");
       key(0);
       CALSTART(); attached = PART_OPEN; push(); push(); expect(T("OPEN left on at the SHORT step caught"), U.cal_warn == 1);
       key(0);

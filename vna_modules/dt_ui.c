@@ -584,10 +584,6 @@ static void dt_build_model(void) {
   case V_CAL_STEP:
     M.screen = DT_SCR_CAL_STEP; M.cal_name = dt_cal_name;
     M.cal_step = U.cal_step; M.cal_done_mask = U.cal_done; M.cal_warn = U.cal_warn; M.cal_busy = U.cal_busy;
-#if !defined(DT_V2)
-    // Above 300 MHz the H4 runs on harmonics: a wrong Generator chip setting makes every part read wrong
-    if (U.cal_warn && U.cal_warn != 4 && get_sweep_frequency(ST_STOP) > 300000000U) M.cal_warn |= 0x80;
-#endif
     M.key_wide_last = 1;
     if (U.cal_busy)      dt_set_keys("BACK", "MEASURING", NULL, NULL);
     else if (U.cal_warn == 4) dt_set_keys("BACK", "IGNORE", "REDO OPEN", NULL);

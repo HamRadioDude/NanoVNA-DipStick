@@ -83,13 +83,12 @@ file. These units normally work, but one has been reported to lose its
 calibrations at power-off ([issue #34](../../issues/34)). See *128 KB units*
 in the [README](README.md#128-kb-units).
 
-## HF reads fine, but everything above 300 MHz is wrong, or calibration keeps warning on VHF/UHF and LoRa
+## What is the Generator chip setting, and which one do I pick?
 
-Check **Settings, Generator chip** on the H4 (and the H). Above 300 MHz the unit
-works from harmonics of its oscillator chip, and DipStick has to know which chip
-is fitted. With the wrong one selected, HF is unaffected and everything higher
-reads wrong: a good LOAD can read 8:1, and the calibration warns that a part
-"reads like" something else. The label on the back tells you which to pick:
+It tells DipStick which oscillator chip your unit has, so it knows how to make
+the frequencies above a few hundred MHz. It is the same setting as MODE under
+EXPERT SETTINGS in the stock NanoVNA-D firmware. The label on the back tells you
+which to pick:
 
 | Back label | Setting |
 |---|---|
@@ -97,7 +96,9 @@ reads wrong: a good LOAD can read 8:1, and the calibration warns that a part
 | 4.4_ZK | SWC5351 |
 | No suffix (older units) | Si5351 |
 
-Change the setting, then calibrate that range again.
+If you change it, calibrate again. On the one H4 tested (4.3_MS), all three
+settings calibrated and measured correctly, so a wrong choice is not always
+visible. Match the label anyway: it is what the firmware was designed around.
 
 ## I put the wrong part on during calibration and it did not warn me
 
