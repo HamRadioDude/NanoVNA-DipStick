@@ -19,6 +19,10 @@
   raveofthewaves). The command now waits for the drawing to finish. The cause
   was found by reading the code; the fix has not yet been confirmed on the
   unit that showed the hang.
+- ITU Region 1: 60m now spans the UK allocation, 5.2585 to 5.4065 MHz, which
+  also covers the 5.3515 to 5.3665 MHz most of Region 1 has (by tanganyika).
+  Regions 2 and 3 are unchanged. Lite shares its band table with the H4, so
+  this came in with 0.13.
 - NickLD's readings are in the simulator tests as a second real unit, next to
   the one measured for 0.12.
 - The Smith chart file is rebuilt with the same fixes:
