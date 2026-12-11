@@ -1581,9 +1581,9 @@ static void dt_kp_enter(uint32_t unit) {
   dt_tune_apply();
 }
 
-// Wait until nothing touches the screen
+// Wait until nothing touches the screen (bounded to avoid hang on noisy touch)
 static void dt_touch_wait_up(void) {
-  while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10);
+  for (int t = 0; t < 200 && touch_check() != EVT_TOUCH_NONE; t++) chThdSleepMilliseconds(10);
 }
 
 static void dt_touch_calibrate(void) {

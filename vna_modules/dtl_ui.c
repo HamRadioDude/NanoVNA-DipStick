@@ -87,7 +87,7 @@ static const freq_t l_tune_steps[] = {1000, 10000, 100000, 1000000};
 
 static struct {
   bool active, dirty, have, live;       // dirty: draw it all; live: only what a sweep changed
-  uint8_t mode, dfu_armed;
+  uint8_t mode, dfu_armed, cfg_dirty;
   uint8_t view, sel, top;
   uint8_t cal_range, cal_step, cal_warn, cal_bad;
   uint8_t tune_step, cab_done, about_taps;
@@ -104,8 +104,10 @@ static struct {
 } L;
 
 bool dt_ui_active(void) { return L.active; }
-// Wait until nothing touches the screen
-static void l_touch_wait_up(void) { while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10); }
+// Wait until nothing touches the screen (bounded to avoid hang on noisy touch)
+static void l_touch_wait_up(void) {
+  for (int t = 0; t < 200 && touch_check() != EVT_TOUCH_NONE; t++) chThdSleepMilliseconds(10);
+}
 
 static void l_rotate(void) { lcd_set_rotation((L_CFG_FLAGS & L_FLAG_ROT_ALT) ? L_ROT_PORTRAIT_ALT : L_ROT_PORTRAIT); }
 
@@ -293,6 +295,7 @@ static void l_draw_stars(int x, int y, int n) {
 // Bands and sweeps
 //------------------------------------------------------------------------------
 static void l_go(uint8_t v, uint8_t sel) {
+  if (L.cfg_dirty) { L.cfg_dirty = 0; config_save(); }
   L.view = v; L.sel = sel; L.top = 0; L.dirty = true; L.about_taps = 0; L.dfu_armed = 0;
 }
 
@@ -411,6 +414,7 @@ static void l_cal_measure(void) {
 // Cable Check: length and far end, from the HF (or VHF) calibration sweep
 //------------------------------------------------------------------------------
 static void l_cable_measure(void) {
+  if (L.cfg_dirty) { L.cfg_dirty = 0; config_save(); }
   l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
   l_text(L_W / 2, L_KEYS_Y + 12, 1, 1, C_ACCENT, C_BG, "Measuring...");
   int s = dt_cal_slot_for(3000000, 28000000);
@@ -969,7 +973,7 @@ static void l_move(int dir) {
       if (f != L.tune_f) { L.tune_f = f; l_tune_apply(); }
       break;
     }
-    case LV_CABLE: L_CFG_COAX = (L_CFG_COAX + L_COAX_COUNT + dir) % L_COAX_COUNT; config_save(); L.dirty = true; break;
+    case LV_CABLE: L_CFG_COAX = (L_CFG_COAX + L_COAX_COUNT + dir) % L_COAX_COUNT; L.cfg_dirty = 1; L.dirty = true; break;
     case LV_COAX:
       if (L.cx_step == 0) {
         int v = L.cx_len10 + dir * l_cx_steps[L.cx_lstep];

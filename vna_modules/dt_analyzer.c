@@ -666,7 +666,9 @@ static float dt_med7(float *v, int n) {
 int dt_cal_repair(void) { return 0; }
 #else
 int dt_cal_repair(void) {
-  static uint8_t bad[SWEEP_POINTS_MAX];
+  static uint8_t bad[(SWEEP_POINTS_MAX + 7) / 8];
+  #define DT_BAD_GET(idx)    ((bad[(idx) >> 3] >> ((idx) & 7)) & 1)
+  #define DT_BAD_SET(idx, v) do { if (v) bad[(idx) >> 3] |= (uint8_t)(1u << ((idx) & 7)); else bad[(idx) >> 3] &= (uint8_t)~(1u << ((idx) & 7)); } while (0)
   int n = cal_sweep_points, fixed = 0;
   if (n > SWEEP_POINTS_MAX) n = SWEEP_POINTS_MAX;
   for (int k = 0; k < 3; k++) {                      // directivity, source match, tracking
@@ -676,13 +678,13 @@ int dt_cal_repair(void) {
       int lo = i - 3 < 0 ? 0 : i - 3, hi = i + 4 > n ? n : i + 4, m = 0;
       for (int j = lo; j < hi; j++, m++) { re[m] = x[j][0]; im[m] = x[j][1]; }
       float dr = x[i][0] - dt_med7(re, m), di = x[i][1] - dt_med7(im, m);
-      bad[i] = dr * dr + di * di > 0.01f;
+      DT_BAD_SET(i, dr * dr + di * di > 0.01f);
     }
     for (int i = 0; i < n; i++) {
-      if (!bad[i]) continue;
+      if (!DT_BAD_GET(i)) continue;
       int a = i - 1, b = i + 1;
-      while (a >= 0 && bad[a]) a--;
-      while (b < n && bad[b]) b++;
+      while (a >= 0 && DT_BAD_GET(a)) a--;
+      while (b < n && DT_BAD_GET(b)) b++;
       for (int c = 0; c < 2; c++) {
         float v;
         if (a < 0 && b >= n) v = x[i][c];
@@ -694,6 +696,8 @@ int dt_cal_repair(void) {
       fixed++;
     }
   }
+  #undef DT_BAD_GET
+  #undef DT_BAD_SET
   if (fixed) DT_LOG("cal repair: %d points", fixed);
   return fixed;
 }
@@ -705,12 +709,17 @@ int dt_select_band(int b) {
   freq_t lo = dt_band_lo(b), hi = dt_band_hi(b);
   freq_t margin = (hi - lo) / 2;                     // show half a band each side
   freq_t start = lo - margin, stop = hi + margin;
-  // Prefer a slot covering the whole view, then one covering at least the band
-  int slot = dt_find_cal_slot(start, stop);
-  if (slot < 0) slot = dt_find_cal_slot(lo, hi);
+  // Prefer the narrowest slot covering the band itself so a dedicated narrow-band
+  // calibration is not silently overridden by a wider HF ALL calibration.
+  int slot = dt_find_cal_slot(lo, hi);
   DT_LOG("band %d slot %d", b, slot);
-  if (slot >= 0) load_properties(slot);
-  else cal_status &= ~CALSTAT_APPLY;                 // a calibration for another range would be wrong here: show NO CAL
+  if (slot >= 0) {
+    load_properties(slot);
+    if (cal_frequency1 > cal_frequency0) {
+      if (start < cal_frequency0) start = cal_frequency0;
+      if (stop > cal_frequency1) stop = cal_frequency1;
+    }
+  } else cal_status &= ~CALSTAT_APPLY;                 // a calibration for another range would be wrong here: show NO CAL
   set_sweep_frequency(ST_START, start);
   set_sweep_frequency(ST_STOP,  stop);
   dt_band = b;

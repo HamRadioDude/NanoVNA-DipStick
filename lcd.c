@@ -1204,10 +1204,12 @@ void testLog(void){
 #define SD_CS_HIGH    palSetPad(GPIOB, GPIOB_SD_CS)
 
 static void SD_Select_SPI(uint32_t speed) {
+  dmaChannelWaitCompletionRxTx();
   while (SPI_IS_BUSY(LCD_SPI));
   LCD_CS_HIGH;               // Unselect LCD
   SPI_BR_SET(SD_SPI, speed); // Set Baud rate control for SD card
   SD_CS_LOW;                 // Select SD Card
+  spi_DropRx();
 }
 
 static void SD_Unselect_SPI(void) {
