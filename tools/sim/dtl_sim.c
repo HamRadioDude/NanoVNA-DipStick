@@ -690,6 +690,109 @@ int main(int argc, char **argv) {
   printf("   1 m jumper: Z0 %.2f, VF %.3f\n", L.cx_z0, 2 * l_cx_len_m() / (299792458.0 * L.cx.delay));
   expect("1 m jumper: Z0 within 5% of 50", fabsf(L.cx_z0 - 50) < 2.5f);
   cab_z0 = 50; attached = PART_ANTENNA; key(3);
+  printf("5c. Trim length by antenna type\n");
+  {
+    uint8_t keepf = L_CFG_FLAGS; typeof(res[0]) keep = res[0]; int keepn = n_res;
+    char b[32], sb[48];
+    L_CFG_FLAGS &= (uint8_t)~(0x88 | L_FLAG_METRES); L_CFG_BAND &= (uint8_t)~0x40;   // feet, no type
+    long_push(); L.sel = LM_ANT;
+    expect("default type: percent only", L_ANT_TYPE == 0 && !strcmp(l_menu_value(LM_ANT), "% only"));
+    n_res = 1; res[0].fr = 7.05e6; res[0].rr = 55; res[0].q = 12;
+    l_open_band(3); l_go(LV_CHECK, 0); loop_once(); loop_once();
+    freq_t tg = dt_target_freq;
+    printf("   40m target %.3f MHz, dip %.4f MHz\n", tg / 1e6, L.res.f_dip / 1e6);
+    l_advice(b, sizeof b, sb, sizeof sb, tg, true);
+    expect("no type: the percent, as before", !strcmp(b, "SHORTEN 1.4%") && !sb[0]);
+    float m = l_trim_m(1, L.res.f_dip, tg);
+    printf("   dipole leg change %.4f m\n", m);
+    expect("dipole: about 14 cm to cut from each leg", m > 0.13f && m < 0.155f);
+    long_push(); L.sel = LM_ANT; push();
+    expect("Antenna type -> dipole, saved", L_ANT_TYPE == 1 && !strcmp(l_menu_value(LM_ANT), "dipole"));
+    l_open_check(); loop_once();
+    l_advice(b, sizeof b, sb, sizeof sb, tg, true); printf("   dipole: \"%s\" / \"%s\"\n", b, sb);
+    expect("dipole, feet: SHORTEN 5.6 in, each leg", !strcmp(b, "SHORTEN 5.6 in") && !strcmp(sb, "each leg, 1.4%"));
+    screen("check_trim_dipole");
+    live_check("check with a trim length");
+    L_CFG_FLAGS |= L_FLAG_METRES;
+    l_advice(b, sizeof b, sb, sizeof sb, tg, true); printf("   dipole, metres: \"%s\"\n", b);
+    expect("dipole, metres: SHORTEN 14 cm", !strcmp(b, "SHORTEN 14 cm"));
+    res[0].fr = 7.25e6; loop_once();
+    l_advice(b, sizeof b, sb, sizeof sb, tg, true); printf("   dip above: \"%s\"\n", b);
+    expect("dip above the target: LENGTHEN", !strncmp(b, "LENGTHEN ", 9) && strstr(b, " cm"));
+    // The dip at the low end of the sweep (6.85 MHz on 40m): one sweep finds it at the
+    // first point, the next at the second. The advice must not change between them.
+    { char b0[32], s0[40]; int same = 1;
+      L_CFG_FLAGS &= (uint8_t)~L_FLAG_METRES;
+      for (int k = 0; k < 4; k++) {
+        res[0].fr = k & 1 ? 6.856e6 : 6.80e6; loop_once();
+        l_advice(b, sizeof b, sb, sizeof sb, tg, true);
+        printf("   dip %s the edge (flags %02x): \"%s\" / \"%s\"\n", k & 1 ? "next to" : "past", L.res.flags, b, sb);
+        if (k && (strcmp(b, b0) || strcmp(sb, s0))) same = 0;
+        strcpy(b0, b); strcpy(s0, sb);
+      }
+      expect("dip at the sweep edge: an amount, the same every sweep", same && !strncmp(b, "SHORTEN ", 8) && strstr(b, " in"));
+      expect("and says it is the least", !strcmp(sb, "or more: the dip is below the sweep."));
+      L_CFG_FLAGS |= L_FLAG_METRES; }
+    res[0].fr = 7.152e6; loop_once();
+    l_advice(b, sizeof b, sb, sizeof sb, tg, true);
+    expect("within 0.3%: ON TARGET", !strcmp(b, "ON TARGET"));
+    res[0].fr = 7.05e6; loop_once();
+    long_push(); L.sel = LM_ANT; push(); l_open_check(); loop_once();
+    l_advice(b, sizeof b, sb, sizeof sb, tg, true); printf("   vertical: \"%s\" / \"%s\"\n", b, sb);
+    expect("1/4 vertical: the radiator, 14 cm", L_ANT_TYPE == 2 && !strcmp(b, "SHORTEN 14 cm") && !strcmp(sb, "the radiator, 1.4%"));
+    // An 80m EFHW checked on 40m: the wire is 2 half waves there, so twice the change
+    long_push(); L.sel = LM_ANT; push(); l_open_check(); loop_once();
+    l_advice(b, sizeof b, sb, sizeof sb, tg, true); printf("   EFHW 80m on 40m: \"%s\" / \"%s\"\n", b, sb);
+    expect("EFHW 80m on 40m: 2 half waves, 4 times a quarter wave", L_ANT_TYPE == 3 && !strcmp(l_menu_value(LM_ANT), "EFHW 80m") &&
+           !strcmp(b, "SHORTEN 57 cm") && !strcmp(sb, "the wire, 2 half waves, 1.4%"));
+    // A 40m EFHW on 40m: its lowest band, 1 half wave
+    long_push(); L.sel = LM_ANT; push(); l_open_check(); loop_once();
+    l_advice(b, sizeof b, sb, sizeof sb, tg, true); printf("   EFHW 40m on 40m: \"%s\" / \"%s\"\n", b, sb);
+    expect("EFHW 40m on 40m: 1 half wave, twice a quarter wave", L_ANT_TYPE == 4 && !strcmp(b, "SHORTEN 28 cm") && !strcmp(sb, "the wire, 1.4%"));
+    screen("check_trim_efhw");
+    // The same 40m wire on 20m: 2 half waves, so a 1.4% dip error is twice the length
+    res[0].fr = 14.05e6; l_open_band(5); l_go(LV_CHECK, 0); loop_once(); loop_once();
+    freq_t tg2 = dt_target_freq; l_advice(b, sizeof b, sb, sizeof sb, tg2, true);
+    printf("   40m EFHW on 20m (target %.3f, dip %.3f): \"%s\" / \"%s\"\n", tg2 / 1e6, L.res.f_dip / 1e6, b, sb);
+    { float want = 2 * 143e6f * (1 / (float)L.res.f_dip - 1 / (float)tg2) * 100;   // cm
+      char w[16]; plot_printf(w, sizeof w, "%.0f cm", want);
+      L_CFG_FLAGS |= L_FLAG_METRES; l_advice(b, sizeof b, sb, sizeof sb, tg2, true);
+      expect("40m EFHW on 20m: 2 half waves, twice the length of its 40m figure", strstr(sb, "the wire, 2 half waves") && !strncmp(b + 8, w, strlen(w)));
+      L_CFG_FLAGS &= (uint8_t)~L_FLAG_METRES; }
+    screen("check_trim_efhw_20m");
+    // And on 30m, not a harmonic of a 40m wire: the percent, and why no length
+    res[0].fr = 10.09e6; l_open_band(4); l_go(LV_CHECK, 0); loop_once(); loop_once();
+    freq_t tg3 = dt_target_freq; l_advice(b, sizeof b, sb, sizeof sb, tg3, true);
+    printf("   40m EFHW on 30m: \"%s\" / \"%s\"\n", b, sb);
+    expect("40m EFHW on 30m: percent only, and says why", !strncmp(b, "SHORTEN ", 8) && strchr(b, '%') && !strcmp(sb, "No length: this band is not a harmonic."));
+    screen("check_trim_efhw_30m");
+    // 15m and 10m on the 40m wire are 3 and 4 half waves; 17m and 12m are not harmonics
+    expect("40m wire: 40m 1, 20m 2, 15m 3, 10m 4 half waves",
+           l_efhw_n(4, 7150000) == 1 && l_efhw_n(4, 14175000) == 2 && l_efhw_n(4, 21225000) == 3 && l_efhw_n(4, 28850000) == 4);
+    expect("40m wire: 30m, 17m and 12m are not harmonics", !l_efhw_n(4, 10125000) && !l_efhw_n(4, 18118000) && !l_efhw_n(4, 24940000));
+    expect("80m wire: 40m 2, 20m 4, 10m 8", l_efhw_n(3, 7150000) == 2 && l_efhw_n(3, 14175000) == 4 && l_efhw_n(3, 28850000) == 8);
+    expect("20m wire: 20m 1, 10m 2, 40m not", l_efhw_n(5, 14175000) == 1 && l_efhw_n(5, 28850000) == 2 && !l_efhw_n(5, 7150000));
+    // All six types stored in the 3 bits, FLAGS 0x40 and the other settings untouched
+    { uint8_t f0 = L_CFG_FLAGS, b0 = L_CFG_BAND, ok = 1; L_CFG_FLAGS |= 0x40; L_CFG_BAND |= L_BAND_PWR_MENU; L_CFG_FLAGS |= L_FLAG_JOG_REV;
+      uint8_t f1 = L_CFG_FLAGS & ~0x88, b1 = L_CFG_BAND & ~0x40;
+      int t0 = L_ANT_TYPE;
+      for (int k = 0; k < L_ANT_N; k++) { long_push(); L.sel = LM_ANT; push(); if ((int)L_ANT_TYPE != (t0 + k + 1) % L_ANT_N) ok = 0; }
+      expect("six types cycle through the 3 bits and wrap", ok && (int)L_ANT_TYPE == t0);
+      expect("the other settings, and FLAGS 0x40, are untouched by it", (L_CFG_FLAGS & ~0x88) == f1 && (L_CFG_BAND & ~0x40) == b1);
+      L_CFG_FLAGS = f0; L_CFG_BAND = b0; }
+    L_CFG_FLAGS &= (uint8_t)~0x88; L_CFG_BAND &= (uint8_t)~0x40; expect("and back to percent only", L_ANT_TYPE == 0);
+    // Lengths in both units, and the longest lines fit the screen
+    { L_CFG_FLAGS &= (uint8_t)~L_FLAG_METRES; l_fmt_len(b, sizeof b, 0.05f);  expect("5 cm -> 2.0 in", !strcmp(b, "2.0 in"));
+      l_fmt_len(b, sizeof b, 2.0f);  expect("2 m -> 6.6 ft", !strcmp(b, "6.6 ft"));
+      L_CFG_FLAGS |= L_FLAG_METRES; l_fmt_len(b, sizeof b, 0.05f); expect("5 cm -> 5.0 cm", !strcmp(b, "5.0 cm"));
+      l_fmt_len(b, sizeof b, 1.234f); expect("1.234 m -> 1.23 m", !strcmp(b, "1.23 m"));
+      int wide = 0; for (int t = 1; t < L_ANT_N; t++) { plot_printf(sb, sizeof sb, "%s, 8 half waves, 99.9%%", l_ant_what[t]); if (l_width_f(&dt_font_smallb, sb) > L_W - 16) wide++; }
+      if (l_width_f(&dt_font_smallb, "No length: this band is not a harmonic.") > L_W - 16) wide++;
+      if (l_width_f(&dt_font_big, "LENGTHEN 99.9 ft") > L_W - 16) wide++;
+      expect("advice lines fit the screen", wide == 0); }
+    L_CFG_FLAGS = keepf; res[0] = keep; n_res = keepn;
+    l_open_band(5);
+  }
   printf("6. Menu, About, easter egg\n");
   long_push(); L.sel = LM_GEN; screen("menu_gen");
   expect("portrait rotation set", rotation == L_ROT_PORTRAIT);
