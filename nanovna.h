@@ -1098,7 +1098,9 @@ typedef struct {
   float r, swr;                // resistance and SWR there
   uint8_t rising;              // X goes from - to + (series resonance); 0: + to - (parallel)
 } dt_reson_t;
-int dt_resonances(dt_reson_t *out, int max, int8_t *side);
+#define DT_X_DEAD      2.0f    // ohms either side of zero that count as neither sign: an antenna...
+#define DT_X_DEAD_STUB 0.2f    // ...and a cable stub, whose X stays within 2 ohms across a narrow band
+int dt_resonances(dt_reson_t *out, int max, int8_t *side, float dead);
 float dt_swr_point(int i);
 // DipStick settings kept in config._reserved (see dt_ui.c)
 #define DT_CFG_FLAGS_RAW  config._reserved[1]

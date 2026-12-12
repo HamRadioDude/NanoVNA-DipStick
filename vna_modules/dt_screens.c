@@ -1029,11 +1029,25 @@ static int rs_graph_y(float v, float s) {
 // "14.162" (MHz): 3 decimals below 100 MHz, 2 above, so 23cm still fits the big font
 static char *fmt_mhz(char *p, uint32_t f) { return dt_fmt_fixed(p, f / 1e6f, f < 100000000U ? 3 : 2); }
 
+// A length to cut to, fine enough for a ruler: "3.490 m", "11.2 cm", "11 ft 5.4 in", "4.41 in"
+static char *fmt_cut(char *p, float m, bool feet) {
+  if (!feet) {
+    if (m < 0.9995f) { p = dt_fmt_fixed(p, m * 100.0f, 1); return cat(p, " cm"); }
+    p = dt_fmt_fixed(p, m, m < 100.0f ? 3 : 1); return cat(p, " m");
+  }
+  float in = m * 39.37008f;
+  if (in < 11.995f) { p = dt_fmt_fixed(p, in, 2); return cat(p, " in"); }
+  uint32_t tenths = (uint32_t)(in * 10.0f + 0.5f);   // rounded first, so never "12.0 in"
+  p = dt_fmt_uint(p, tenths / 120); p = cat(p, " ft ");
+  p = dt_fmt_fixed(p, (tenths % 120) / 10.0f, 1); return cat(p, " in");
+}
+
 static void build_reson(const dt_model_t *m) {
   char b1[32], b2[24];
   int y = DT_STATUS_H, h = 100;
   bool ok = (m->flags & DTM_VALID) && !(m->flags & DTM_OPEN);
   bool have = ok && m->rs_n > 0;
+  bool stub = m->rs_stub != DT_STUB_NONE;
   int mi = m->rs_main < m->rs_n ? m->rs_main : 0;
   // Hero: the resonant frequency
   highlight(y, h, T->accent);
@@ -1041,11 +1055,13 @@ static void build_reson(const dt_model_t *m) {
   if (!(m->flags & DTM_VALID)) {
     dt_text(18, y + 40, &dt_font_big, T->muted, DT_LEFT, "Sweeping...");
   } else if (m->flags & DTM_OPEN) {
-    dt_text(18, y + 26, &dt_font_title, T->warn, DT_LEFT, "No load");
-    dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT, "Check coax and connector");
+    dt_text(18, y + 26, &dt_font_title, T->warn, DT_LEFT, stub ? "No stub" : "No load");
+    dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT, stub ? "Check the connection to PORT 1" : "Check coax and connector");
   } else if (!have) {
     dt_text(18, y + 26, &dt_font_title, T->warn, DT_LEFT, "None in sweep");
     dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT,
+            stub ? (m->rs_side < 0 ? "Too short: resonance is higher" :
+                    m->rs_side > 0 ? "Too long: resonance is lower" : "X stays near zero: not a stub?") :
             m->rs_side < 0 ? "X is negative throughout: it is higher" :
             m->rs_side > 0 ? "X is positive throughout: it is lower" : "X stays near zero: a load, not an antenna?");
   } else {
@@ -1065,21 +1081,26 @@ static void build_reson(const dt_model_t *m) {
     if (sw < 9.995f) dt_fmt_fixed(b1, sw, 2); else strcpy(b1, "HI");
     sc = sw <= 1.5f ? T->good : sw <= 2.0f ? T->text : T->warn;
   }
-  row(y, rh, "SWR AT RESONANCE", have ? dt_strdup(b1) : "-", sc); y += rh;
+  if (stub) {                                       // SWR says nothing about a stub: its cable instead
+    char *q = cat(b1, m->cab_coax); q = cat(q, "  VF "); dt_fmt_fixed(q, m->cab_vf, 2);
+    row(y, rh, "CABLE", dt_strdup(b1), T->accent_text);
+  } else row(y, rh, "SWR AT RESONANCE", have ? dt_strdup(b1) : "-", sc);
+  y += rh;
   dt_fmt_freq(b2, m->target);
   row(y, rh, "TARGET", dt_strdup(b2), T->accent_text); y += rh;
   // The other zero crossings, low to high
   char *p = b1; int shown = 0;
-  for (int i = 0; have && i < m->rs_n; i++) {
+  for (int i = 0; !stub && have && i < m->rs_n; i++) {
     if (i == mi) continue;
     if (shown == 2) { p = cat(p, " +"); p = dt_fmt_uint(p, m->rs_n - 1 - shown); break; }
     if (shown) p = cat(p, "  " MDOT "  ");
     p = fmt_mhz(p, m->rs_f[i]);
     shown++;
   }
-  row(y, rh, "ALSO X = 0 AT", shown ? dt_strdup(b1) : "none", T->text); y += rh;
-  p = fmt_mhz(b1, m->f0); p = cat(p, NDASH); p = fmt_mhz(p, m->f1); cat(p, " MHz");
-  row(y, rh, m->rs_wide ? "SWEEP (WIDE)" : "SWEEP", dt_strdup(b1), T->text); y += rh;
+  if (stub) { fmt_cut(b1, m->rs_goal, m->cab_feet); row(y, rh, "LENGTH AT TARGET", dt_strdup(b1), T->strong); }
+  else row(y, rh, "ALSO X = 0 AT", shown ? dt_strdup(b1) : "none", T->text);
+  y += rh;
+  row(y, rh, "TYPE", m->rs_type, T->accent_text); y += rh;   // the sweep's ends are under the graph
   // Trim hint: move the resonance onto the target
   int ah = 41;
   const char *what = NULL, *r1 = NULL, *r2 = NULL; int dir = 0;
@@ -1090,8 +1111,13 @@ static void build_reson(const dt_model_t *m) {
   } else if (have) {
     float ratio = (float)m->rs_f[mi] / (float)m->target;
     float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
-    if (pct < 0.3f) what = "ON TARGET";
-    else {
+    if (pct < (stub ? 0.1f : 0.3f)) what = "ON TARGET";
+    else if (stub) {
+      float d = m->rs_len - m->rs_goal;
+      dir = d > 0 ? -1 : 1;
+      char *q = cat(b1, d > 0 ? "CUT " : "ADD "); fmt_cut(q, d > 0 ? d : -d, m->cab_feet);
+      what = b1;
+    } else {
       dir = ratio < 1.0f ? -1 : 1;
       char *q = cat(b1, dir < 0 ? "SHORTEN " : "LENGTHEN "); q = dt_fmt_fixed(q, pct, 1); cat(q, "%");
       what = b1;
@@ -1099,6 +1125,8 @@ static void build_reson(const dt_model_t *m) {
       q = cat(b2, "resonance is "); dt_fmt_freq(q, diff);
       r1 = b2; r2 = dir < 0 ? "below target" : "above target";
     }
+    if (stub) { char *q = cat(b2, "now "); fmt_cut(q, m->rs_len, m->cab_feet); r1 = dt_strdup(b2);
+      if (dir) { q = dt_fmt_fixed(b2, pct, 1); cat(q, dir < 0 ? "% too long" : "% too short"); r2 = dt_strdup(b2); } }
   } else if (ok && m->rs_side) {
     dir = m->rs_side < 0 ? 1 : -1;                  // X < 0: too short, resonance above the sweep
     what = dir > 0 ? "LENGTHEN" : "SHORTEN";
@@ -1106,7 +1134,8 @@ static void build_reson(const dt_model_t *m) {
     r2 = m->rs_wide ? "the sweep" : "the sweep: try WIDE";
   } else if (ok) {
     dt_text(18, y + 5, &dt_font_bodyb, T->para, DT_LEFT, "NO RESONANCE");
-    dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, "Dummy load, lossy coax or a broadband antenna.");
+    dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT,
+            stub ? "The far end must be open or shorted, with no load." : "Dummy load, lossy coax or a broadband antenna.");
   }
   if (what) {
     int tx = 40;
@@ -1150,7 +1179,7 @@ static void build_reson(const dt_model_t *m) {
   fmt_mhz(b1, m->f0);
   fmt_mhz(b2, m->f1);
   dt_text(G_X, RG_Y + RG_H + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b1));
-  dt_text(DT_W / 2, RG_Y + RG_H + 4, &dt_font_small, T->muted, DT_CENTER, "MHz");
+  dt_text(DT_W / 2, RG_Y + RG_H + 4, &dt_font_small, T->muted, DT_CENTER, m->rs_wide ? "MHz, wide sweep" : "MHz");
   dt_text(G_X + G_W, RG_Y + RG_H + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b2));
 }
 
@@ -1163,7 +1192,7 @@ static char *fmt_len(char *p, float m, bool feet) {
   return cat(p, feet ? " ft" : " m");
 }
 
-// Box of every coax type, sitting just above the keys. Same geometry as dt_coax_hit.
+// Box of every cable type, sitting just above the keys. Same geometry as dt_coax_hit.
 static int coax_box(const dt_model_t *m, int *head, int *row_h, int *bx, int *bw) {
   int n = m->coax_n < 1 ? 1 : m->coax_n;
   int head_h = 28, gap = 6;
@@ -1186,10 +1215,10 @@ static void build_coax_sheet(const dt_model_t *m) {
   dt_rect(x, top, w, box_h, T->panel);
   dt_rect(x, top, w, 3, T->accent);              // lip: the box is pushed up off the keys
   dt_frame(x, top, w, box_h, 1, T->border);
-  dt_text(x + 14, top + (head - dt_font_bodyb.height) / 2, &dt_font_bodyb, T->accent_text, DT_LEFT, "COAX TYPE");
+  dt_text(x + 14, top + (head - dt_font_bodyb.height) / 2, &dt_font_bodyb, T->accent_text, DT_LEFT, "CABLE TYPE");
   dt_text(x + w - 14, top + (head - dt_font_small.height) / 2, &dt_font_small, T->muted, DT_RIGHT, "VF");
   dt_hline(x + 1, top + head - 1, w - 2, 1, T->rule);
-  const dt_font_t *nf = rh >= dt_font_big.height + 2 ? &dt_font_big : &dt_font_bodyb;
+  const dt_font_t *nf = rh >= dt_font_big.height + 2 ? &dt_font_big : &dt_font_body;   // not bodyb: it has no lower case
   int y = top + head;
   for (int i = 0; i < n; i++, y += rh) {
     bool sel = (i == m->coax_sel);
@@ -1243,7 +1272,7 @@ static void build_vf(const dt_model_t *m) {
     x += dw;
   }
   dt_text(18, y + h - 22, &dt_font_small, m->vf_err ? T->warn : T->muted, DT_LEFT,
-          m->vf_err == 2 ? "0.30 or more: check the coax's spec" : m->vf_err ? "Enter both digits" : "The 0. stays. Type two digits, then OK.");
+          m->vf_err == 2 ? "0.30 or more: check the cable's spec" : m->vf_err ? "Enter both digits" : "The 0. stays. Type two digits, then OK.");
   static const char *lbl[12] = {"1","2","3","4","5","6","7","8","9","<","0","OK"};
   for (int i = 0; i < 12; i++) {
     int c = i % 3, r = i / 3;
@@ -1271,6 +1300,11 @@ static void build_cable(const dt_model_t *m) {
   bool ok = (m->cab_flags & 0x01) && !(m->cab_flags & 0x04) && !m->cab_busy;   // valid, not loaded
   bool alias = m->cab_flags & 0x08, shorted = m->cab_flags & 0x02;
   highlight(y, h, T->accent);
+  if (m->coax_for_stub) {
+    dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "CABLE FOR THE STUB");
+    dt_text(18, y + 36, &dt_font_body, T->para, DT_LEFT, "Its velocity factor (VF) sets the length.");
+    dt_text(18, y + 58, &dt_font_body, T->para, DT_LEFT, "Not listed? Press CUSTOM.");
+  } else {
   dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, shorted ? "DISTANCE TO SHORT" : "LENGTH");
   if (m->cab_busy) dt_text(18, y + 34, &dt_font_big, T->accent_text, DT_LEFT, "Measuring...");
   else if (ok && !alias) {
@@ -1284,11 +1318,12 @@ static void build_cable(const dt_model_t *m) {
     dt_text(DT_W - 14, y + 26, &dt_font_big, shorted ? T->warn : T->good, DT_RIGHT, shorted ? "SHORT" : "OPEN END");
   } else
     dt_text(18, y + 40, &dt_font_big, T->muted, DT_LEFT, m->cab_flags ? (alias ? "Too long" : "Far end loaded") : "-");
+  }
   y += h;
   if (m->coax_open) { build_coax_sheet(m); soft_keys(m); return; }
   int rh = DT_CHECK_ROW_H;
   char *p = cat(b1, m->cab_coax); p = cat(p, "  VF "); dt_fmt_fixed(p, m->cab_vf, 2);
-  row(y, rh, "COAX", dt_strdup(b1), T->accent_text); y += rh;
+  row(y, rh, "CABLE", dt_strdup(b1), T->accent_text); y += rh;
   row(y, rh, "FAR END", !ok ? "-" : shorted ? "short: a fault?" : "open", shorted ? T->warn : T->text); y += rh;
   // Loss on the band in use, then the other side (146 MHz for an HF band, 28 MHz
   // for a VHF/UHF one); TABLE lists every band
@@ -1313,9 +1348,9 @@ static void build_cable(const dt_model_t *m) {
       m->cab_nocal ? "Needs a calibration first: Calibrate > HF all bands (and VHF/UHF for short cables and 146 MHz loss)." :
       (m->cab_flags & 0x04) ? "Most of the signal is soaked up at the far end: an antenna or load is still connected. Disconnect it and measure again." :
       alias ? "Longer than this sweep can follow. Try again: very long runs may need to be checked in sections." :
-      !m->cab_flags ? "Connect the cable to PORT 1 and leave the far end open (nothing on it). Press COAX, tap a cable or press CUSTOM, then press MEASURE." :
+      !m->cab_flags ? "Connect the cable to PORT 1 and leave the far end open (nothing on it). Press CABLE, tap a cable or press CUSTOM, then press MEASURE." :
       shorted ? "The far end reads as a short. If it should be open, there is a short (or crushed spot) at this distance." :
-      "Length uses the coax type's velocity factor. Loss is one way, through the whole cable. TABLE: loss on every band.";
+      "Length uses the cable type's velocity factor. Loss is one way, through the whole cable. TABLE: loss on every band.";
   wrap(18, y, DT_W - 36, &dt_font_body, T->para, msg, 18);
   soft_keys(m);
 }

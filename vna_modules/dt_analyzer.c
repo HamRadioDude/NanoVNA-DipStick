@@ -345,22 +345,21 @@ void dt_analyze(dt_result_t *out) {
 
 //------------------------------------------------------------------------------
 // Resonances: frequencies where the reactance X crosses zero. X only counts as
-// positive or negative once it is clear of a small dead band, so noise around
+// positive or negative once it is clear of a dead band (dead, in ohms), so noise around
 // X = 0 (a dummy load, a flat or lossy response) does not read as a string of
 // resonances. Fills up to max results, low frequency first, and returns how
 // many. With none, *side says which way X sat across the sweep: -1 negative
 // (the resonance is higher, for an antenna below its first resonance),
 // +1 positive (lower), 0 never clear of the dead band.
 //------------------------------------------------------------------------------
-#define DT_X_DEAD 2.0f                               // ohms
 static float dt_x_at(int i) { return reactance(i, measured[0][i]); }
 
-int dt_resonances(dt_reson_t *out, int max, int8_t *side) {
+int dt_resonances(dt_reson_t *out, int max, int8_t *side, float dead) {
   int n = sweep_points, cnt = 0, last = 0;
   int8_t sign = 0;                                 // sign of X at point last
   for (int i = 0; i < n; i++) {
     float x = dt_x_at(i);
-    int8_t s = x > DT_X_DEAD ? 1 : x < -DT_X_DEAD ? -1 : 0;   // NaN counts as neither
+    int8_t s = x > dead ? 1 : x < -dead ? -1 : 0;   // NaN counts as neither
     if (!s) continue;
     if (sign && s != sign && cnt < max) {
       // X changed sign between points last and i: find the neighbours it crossed between
@@ -371,6 +370,10 @@ int dt_resonances(dt_reson_t *out, int max, int8_t *side) {
         if ((xk < 0) != (xk1 < 0)) break;
       }
       if (k >= i) { k = i - 1; xk = dt_x_at(k); xk1 = dt_x_at(i); }
+      // A falling crossing (parallel resonance) is a pole: X runs off to + and comes back
+      // from -, so X itself is no straight line there. The reflection's imaginary part,
+      // which is zero at the same frequency, is.
+      if (sign > 0) { xk = measured[0][k][1]; xk1 = measured[0][k + 1][1]; }
       float t = xk1 != xk ? xk / (xk - xk1) : 0.5f;
       if (!(t > 0.0f)) t = 0.0f;                   // also catches NaN
       if (t > 1.0f) t = 1.0f;

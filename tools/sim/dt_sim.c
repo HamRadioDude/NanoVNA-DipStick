@@ -143,6 +143,8 @@ static inline void vna_sincosf(float a, float *sn, float *cs) { a *= 2 * VNA_PI;
 #define vna_log10f_x_10(x) (10.0f * log10f(x))
 typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;   // as in nanovna.h
 typedef struct { freq_t f; float r, swr; uint8_t rising; } dt_reson_t;   // as in nanovna.h
+#define DT_X_DEAD      2.0f
+#define DT_X_DEAD_STUB 0.2f
 #define DT_CABLE_VALID   0x01
 #define DT_CABLE_SHORT   0x02
 #define DT_CABLE_LOADED  0x04
@@ -394,6 +396,11 @@ static void row(int i, int row_h) { tap(160, DT_STATUS_H + i * row_h + row_h / 2
 static int list_row_h(void) {    // as build_list() lays a settings-style list out
   dt_build_model();
   return M.n_items * DT_LIST_ROW_H > DT_KEYS_Y - DT_STATUS_H ? (DT_KEYS_Y - DT_STATUS_H) / M.n_items : DT_LIST_ROW_H;
+}
+
+static int band_no(const char *name) {  // a band's place in dt_bands[], by name (places move when bands are added)
+  for (int b = 0; b < DT_BAND_COUNT; b++) if (!strcmp(dt_bands[b].name, name)) return b;
+  printf("  no band %s\n", name); exit(1);
 }
 
 // Every help page: all of its text on the page, no paragraph cut for length
@@ -1222,7 +1229,7 @@ int main(int argc, char **argv) {
   expect("40m WIDE: the 40m series resonance is the big number, within 1 kHz", M.rs_n == 1 && (M.rs_rising & 1) && fabs(M.rs_f[0] - x40) < 1000);
   { dt_reson_t rs[DT_RS_MAX]; int8_t side;
     dt_sweep_now(1500000, 31000000, 201);           // 147 kHz between points
-    int n = dt_resonances(rs, DT_RS_MAX, &side);
+    int n = dt_resonances(rs, DT_RS_MAX, &side, DT_X_DEAD);
     expect("1.5-31 MHz: series, parallel, series", n == 3 && rs[0].rising && !rs[1].rising && rs[2].rising);
     expect("...each within 0.2% of the model's, the parallel one with a high R",
            fabs(rs[0].f - x40) < 0.002 * x40 && fabs(rs[1].f - xp) < 0.002 * xp && fabs(rs[2].f - x20) < 0.002 * x20 && rs[1].r > 500); }
@@ -1241,6 +1248,89 @@ int main(int argc, char **argv) {
   keyl("BACK"); expect_view(V_ADV, A_RESON);
   dt_go(V_RESON, 0); long_push(); expect_view(V_ADV, A_RESON);
   { int b = dt_band; dt_band = -1; dt_go(V_ADV, A_RESON); push(); expect_view(V_GROUPS, 0); dt_band = b; }
+  printf("11s. Resonance: cutting a stub\n");
+  { uint8_t th0 = DT_CFG_THEME, fl0 = DT_CFG_FLAGS, bd0 = DT_CFG_BAND; int pts0 = sweep_points;
+    static const struct { const char *name; int idx; double z0, k; } lines[] = {
+      {"RG-58", 0, 50, 0.173}, {"RG-6", 7, 75, 0.06}, {"300" OHM " ribbon", 9, 300, 0.03}, {"450" OHM " ladder", 10, 450, 0.01}, {"Flat ribbon", 11, 105, 0.2}};
+    attached = PART_CABLE; dt_select_band(5); dt_band = 5; dt_mode_apply(); U.rs_wide = 0; U.rs_stub = 0; dt_go(V_RESON, 0); dt_reson_span();
+    dt_build_model(); expect("TYPE starts on Antenna", !strcmp(M.rs_type, "Antenna") && !strcmp(M.title, "RESONANCE"));
+    tap(160, DT_RESON_CABLE_Y + 10); expect("antenna: no CABLE row to tap", U.view == V_RESON);
+    tap(160, DT_RESON_TYPE_Y + 10); dt_build_model();
+    expect("tap TYPE: 1/4 wave open, on WIDE", U.rs_stub == DT_STUB_Q_OPEN && U.rs_wide && frequency0 == 11812500 && !strcmp(M.title, "CUT A STUB"));
+    DT_CFG_FLAGS |= DT_FLAG_METRES;
+    for (unsigned l = 0; l < sizeof lines / sizeof lines[0]; l++) {
+      dt_coax_set(lines[l].idx); cab_z0 = lines[l].z0; cab_k = lines[l].k; cab_vf = dt_coax[lines[l].idx].vf;
+      expect("cable is in the list", !strcmp(dt_coax[lines[l].idx].name, lines[l].name));
+      for (int ty = 1; ty < DT_STUB_COUNT; ty++) {
+        U.rs_stub = ty;
+        double goal = 299792458.0 * cab_vf / 14175000 / (ty >= DT_STUB_H_OPEN ? 2 : 4), worst = 0; int bad = 0;
+        cab_end = ty == DT_STUB_Q_OPEN || ty == DT_STUB_H_OPEN ? 1 : -1;
+        for (double q = 0.88; q < 1.195; q += 0.0137) {          // all inside the WIDE sweep
+          cab_len = goal * q; loop_once(); dt_build_model();
+          if (M.rs_n < 1 || (M.flags & DTM_OPEN)) { bad++; printf("     in: q %.3f n %d side %d flags %x\n", q, M.rs_n, M.rs_side, M.flags); continue; }
+          double e = fabs(M.rs_len - cab_len) / cab_len; if (e > worst) worst = e;
+        }
+        for (double q = 0.70; q < 1.45; q += 0.75 / 11) {        // further out: the direction at least
+          if (q > 0.84 && q < 1.22) continue;
+          cab_len = goal * q; loop_once(); dt_build_model();
+          if (M.rs_n || M.rs_side != (q > 1 ? 1 : -1)) { bad++; printf("     out: q %.3f n %d side %d flags %x f %u\n", q, M.rs_n, M.rs_side, M.flags, M.rs_f[0]); }
+        }
+        char b[96]; snprintf(b, sizeof b, "%s, %s: length within 0.1%% (worst %.2f ppm), directions right", lines[l].name, M.rs_type, worst * 1e6);
+        for (char *c = b; *c; c++) if (*c == 0x7f) *c = 'R';
+        expect(b, !bad && worst < 0.001 && fabs(M.rs_goal - goal) < 0.001);
+      }
+    }
+    // The example from the issue's review: an open 1/2 wave 30% too long has its 3/4 wave crossing in the sweep
+    dt_coax_set(0); cab_z0 = 50; cab_k = 0.173; cab_vf = 0.66; cab_end = 1; U.rs_stub = DT_STUB_H_OPEN;
+    cab_len = 1.3 * 299792458.0 * 0.66 / 14175000 / 2; loop_once(); dt_build_model();
+    expect("1/2 wave open, 30% long: the 3/4 wave crossing is not taken for it", M.rs_n == 0 && M.rs_side == 1);
+    dt_render(); expect("stub_none fits", !dt_gfx_overflow()); shot("stub_none");
+    cab_len /= 1.3 * 0.9; loop_once(); dt_render(); expect("stub_long fits", !dt_gfx_overflow()); shot("stub_long");
+    cab_len *= 0.85; U.rs_wide = 1; loop_once(); dt_render(); shot("stub_short");
+    cab_len = 299792458.0 * 0.66 / 14175000 / 2; loop_once(); dt_render(); shot("stub_on_target");
+    DT_CFG_FLAGS &= ~DT_FLAG_METRES;
+    dt_coax_set(9); cab_z0 = 300; cab_k = 0.03; cab_vf = 0.82; cab_end = -1; U.rs_stub = DT_STUB_Q_SHORT; cab_len = 4.6; loop_once();
+    dt_render(); expect("stub_ribbon_feet fits", !dt_gfx_overflow()); shot("stub_ribbon_feet");
+    keyl("BAND"); loop_once(); dt_build_model(); expect("BAND works for a stub too", !U.rs_wide && U.rs_stub == DT_STUB_Q_SHORT); keyl("WIDE");
+    // 30m is so narrow that X stays within half an ohm of zero across the BAND view
+    dt_select_band(4); dt_band = 4; dt_mode_apply(); U.rs_wide = 0; dt_reson_span(); dt_coax_set(0); cab_z0 = 50; cab_k = 0.173; cab_vf = 0.66; cab_end = 1;
+    U.rs_stub = DT_STUB_Q_OPEN; cab_len = 1.001 * 299792458.0 * 0.66 / 4 / dt_target_freq; loop_once(); dt_build_model();
+    expect("30m BAND view: found, within 1 mm", dt_bands[4].name[0] == '3' && !(M.flags & DTM_OPEN) && M.rs_n == 1 && fabs(M.rs_len - cab_len) < 0.001);
+    // A low loss stub on 70cm: the SWR is off the scale all the way, and it still reads
+    dt_select_band(band_no("70cm")); dt_band = band_no("70cm"); dt_mode_apply(); dt_reson_span(); dt_coax_set(4);
+    cab_z0 = 50; cab_k = 0.01; cab_vf = 0.85; cab_end = 1; U.rs_stub = DT_STUB_Q_OPEN; cab_len = 1.05 * 299792458.0 * 0.85 / 4 / dt_target_freq;
+    loop_once(); dt_build_model();
+    expect("70cm LMR-400: SWR reads infinite, the stub still measures", (U.res.flags & DTM_OPEN) && !(M.flags & DTM_OPEN) && M.rs_n >= 1 && fabs(M.rs_len - cab_len) < 0.001);
+    dt_render(); shot("stub_70cm");
+    attached = PART_NOTHING; loop_once(); dt_build_model(); expect("nothing connected: No stub", (M.flags & DTM_OPEN) != 0);
+    dt_render(); shot("stub_nothing");
+    attached = PART_SHORT; loop_once(); dt_build_model(); expect("a short on the connector: No stub", (M.flags & DTM_OPEN) != 0);
+    attached = PART_LOAD; loop_once(); dt_build_model(); expect("dummy load: no resonance", M.rs_n == 0 && M.rs_side == 0);
+    attached = PART_CABLE;
+    // The cable list, opened from here and back to here
+    tap(160, DT_RESON_CABLE_Y + 10); dt_build_model(); expect("tap CABLE: the list, for the stub", U.view == V_CABLE && M.coax_open && M.coax_for_stub && !strcmp(M.title, "STUB CABLE"));
+    dt_render(); expect("stub cable list fits", !dt_gfx_overflow()); shot("stub_cable_list");
+    { int miss = 0;                                // every character of every name is in the list's font
+      for (int i = 0; i < DT_COAX_COUNT; i++) for (const char *c = dt_coax[i].name; *c; c++) { char one[2] = {*c, 0}; if (dt_text_width(&dt_font_body, one) <= 0) miss++; }
+      expect("cable names: the font has every letter", !miss); }
+    { int yl = -1; for (int y = 0; y < DT_KEYS_Y; y++) if (dt_coax_hit(&M, 160, y) == DT_COAX_COUNT - 1) yl = y;
+      expect("the last cable has a row above the keys", yl > 0); tap(160, yl); }
+    dt_build_model(); expect("pick Flat ribbon: back on the stub with its VF", U.view == V_RESON && !strcmp(M.cab_coax, "Flat ribbon") && fabsf(M.cab_vf - 0.70f) < 0.001f);
+    tap(160, DT_RESON_CABLE_Y + 10); keyl("CANCEL"); expect("CANCEL: back on the stub", U.view == V_RESON && DT_COAX_IDX == 11);
+    tap(160, DT_RESON_CABLE_Y + 10); long_push(); expect("long press: back on the stub", U.view == V_RESON);
+    tap(160, DT_RESON_CABLE_Y + 10); keyl("CUSTOM"); dt_vf_fire(6); dt_vf_fire(2); keyl("OK"); dt_build_model();
+    expect("CUSTOM 0.73: back on the stub with it", U.view == V_RESON && !strcmp(M.cab_coax, "Custom") && fabsf(M.cab_vf - 0.73f) < 0.001f);
+    tap(160, DT_RESON_CABLE_Y + 10); tap(40, 8); expect_view(V_HELP, -1); keyl("BACK"); expect("help from the list: back on the stub", U.view == V_RESON);
+    dt_go(V_MENU, M_CABLE); push(); keyl("CABLE"); dt_build_model(); expect("Cable Check's own list is not the stub's", !M.coax_for_stub); keyl("CANCEL"); expect_view(V_CABLE, -1);
+    dt_go(V_RESON, 0); U.rs_stub = DT_STUB_H_SHORT; tap(160, DT_RESON_TYPE_Y + 10);
+    expect("TYPE goes round to Antenna, band view", !U.rs_stub && !U.rs_wide);
+    // Cable Check on ribbon: longer than a few metres its length holds up
+    dt_go(V_CABLE, 0); dt_coax_set(9); cab_z0 = 300; cab_vf = 0.82; cab_k = 0.03; cab_end = 1;
+    static const double rl[] = {1, 3, 10, 30};
+    for (int i = 0; i < 4; i++) { cab_len = rl[i]; push(); dt_build_model(); printf("     Cable Check, 300 ohm ribbon %.0f m: reads %.2f m flags %x\n", rl[i], M.cab_len, M.cab_flags); }
+    cab_z0 = 50; cab_vf = 0.78; cab_k = 0.05; cab_end = 1; cab_len = 10; U.cab.flags = 0; U.cab.delay = 0; attached = PART_ANTENNA;
+    DT_CFG_THEME = th0; DT_CFG_FLAGS = fl0; DT_CFG_BAND = bd0; sweep_points = pts0;
+    dt_select_band(5); dt_band = 5; dt_mode_apply(); dt_go(V_ADV, A_RESON); }
   DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old Classic flag set", U.active);
   expect("old Classic flag alone keeps Region 2", dt_itu == DT_ITU_R2);
   DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC;
@@ -1336,7 +1426,7 @@ int main(int argc, char **argv) {
   attached = PART_CABLE; push(); dt_build_model();
   float len78 = M.cab_len;
   expect("measured on RG-8X before the list", (M.cab_flags & DT_CABLE_VALID) && fabs(len78 - 10) < 0.15);
-  keyl("COAX"); dt_build_model();
+  keyl("CABLE"); dt_build_model();
   expect("COAX opens the list on the current cable", U.cab_pick && M.coax_open && M.coax_n == DT_COAX_COUNT && M.coax_sel == 1
          && !strcmp(M.coax_name[4], "LMR-400") && !strcmp(M.keys[0], "CANCEL") && !strcmp(M.keys[1], "CUSTOM") && !strcmp(M.keys[2], "SELECT"));
   expect("opening the list does not change the cable", DT_COAX_IDX == 1);
@@ -1352,16 +1442,16 @@ int main(int argc, char **argv) {
     tap(160, y4); }
   dt_build_model();
   expect("tap selects LMR-400 and closes the list", !U.cab_pick && DT_COAX_IDX == 4 && !strcmp(M.cab_coax, "LMR-400"));
-  keyl("COAX"); tap(160, 70); expect("tap above the box cancels", !U.cab_pick && DT_COAX_IDX == 4);
-  keyl("COAX"); jog(1); push(); dt_build_model();
+  keyl("CABLE"); tap(160, 70); expect("tap above the box cancels", !U.cab_pick && DT_COAX_IDX == 4);
+  keyl("CABLE"); jog(1); push(); dt_build_model();
   expect("jog push selects the highlighted cable", !U.cab_pick && DT_COAX_IDX == 5 && !strcmp(M.cab_coax, "RG-174"));
-  keyl("COAX"); long_push(); expect("long press closes the list", U.view == V_CABLE && !U.cab_pick && DT_COAX_IDX == 5);
-  { int s0; keyl("COAX"); s0 = U.cab_pick_sel; jog_hold(1, 800);
+  keyl("CABLE"); long_push(); expect("long press closes the list", U.view == V_CABLE && !U.cab_pick && DT_COAX_IDX == 5);
+  { int s0; keyl("CABLE"); s0 = U.cab_pick_sel; jog_hold(1, 800);
     expect("holding the jog scrolls the list", U.cab_pick && U.cab_pick_sel != s0 && DT_COAX_IDX == 5);
     keyl("CANCEL"); }
   expect("CUSTOM fits a Cancel-sized key", dt_text_width(&dt_font_bodyb, "CUSTOM") < 76 && dt_text_width(&dt_font_bodyb, "CANCEL") < 76);
   { int band0 = DT_CFG_BAND & 0x1F;
-    keyl("COAX"); jog(-1); keyl("CUSTOM"); dt_build_model();
+    keyl("CABLE"); jog(-1); keyl("CUSTOM"); dt_build_model();
     expect("CUSTOM opens a blank 0.XX", U.vf_edit && M.vf_edit && M.vf_n == 0
            && !strcmp(M.title, "CUSTOM VF") && !strcmp(M.keys[0], "CANCEL") && !strcmp(M.keys[1], "OK"));
     dt_render(); expect("custom keypad fits", !dt_gfx_overflow()); shot("cable_vf");
@@ -1374,7 +1464,7 @@ int main(int argc, char **argv) {
     keyl("CUSTOM"); keyl("OK"); dt_build_model();
     expect("OK with nothing returns the last cable", !U.vf_edit && !U.cab_pick && !(DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM)
            && DT_COAX_IDX == 5 && !strcmp(M.cab_coax, "RG-174"));
-    keyl("COAX"); keyl("CUSTOM");
+    keyl("CABLE"); keyl("CUSTOM");
     { int xb = -1, yb = -1, x7 = -1, y7 = -1, x2 = -1, y2 = -1, xok = -1, yok = -1;
       for (int y = DT_KP_Y; y < DT_KP_Y + 4 * DT_KP_ROW_H; y++)
         for (int x = 4; x < DT_W; x += 20) {
@@ -1396,7 +1486,7 @@ int main(int argc, char **argv) {
            && fabs(M.cab_len - len78 * 0.72f / 0.78f) < 0.02f && (DT_CFG_BAND & 0x1F) == band0);
     dt_go(V_MENU, M_CABLE); dt_build_model();
     expect("menu shows Custom", !strcmp(M.items[M_CABLE].value, "Custom"));
-    dt_go(V_CABLE, 0); keyl("COAX"); keyl("CUSTOM"); dt_build_model();
+    dt_go(V_CABLE, 0); keyl("CABLE"); keyl("CUSTOM"); dt_build_model();
     expect("CUSTOM reopens blank", U.vf_edit && M.vf_n == 0 && U.cab_pick_sel == 0);
     for (int i = 0; i < 6; i++) jog(1);
     push(); keyl("OK"); dt_build_model();
@@ -1407,14 +1497,14 @@ int main(int argc, char **argv) {
     expect("back on Custom 0.72", !U.cab_pick && fabs(M.cab_vf - 0.72f) < 0.001f);
     jog(1); dt_build_model();
     expect("jog steps the custom velocity factor", !U.cab_pick && fabs(M.cab_vf - 0.73f) < 0.001f && (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM));
-    keyl("COAX"); keyl("CUSTOM"); dt_vf_digit(2); dt_vf_digit(5); dt_vf_commit(); dt_build_model(); dt_render(); shot("cable_vf_low");
+    keyl("CABLE"); keyl("CUSTOM"); dt_vf_digit(2); dt_vf_digit(5); dt_vf_commit(); dt_build_model(); dt_render(); shot("cable_vf_low");
     expect("0.25 is refused: 0.30 or more", U.vf_edit && M.vf_err == 2 && dt_vf_hh() == 73);
     long_push(); keyl("CANCEL"); dt_build_model();
     expect("still Custom 0.73 after the refusal", !U.cab_pick && !U.vf_edit && fabs(M.cab_vf - 0.73f) < 0.001f);
     for (int i = 0; i < 60; i++) jog(-1);
     dt_build_model();
     expect("the jog stops at 0.30", fabs(M.cab_vf - 0.30f) < 0.001f);
-    keyl("COAX"); keyl("SELECT"); dt_build_model();
+    keyl("CABLE"); keyl("SELECT"); dt_build_model();
     expect("SELECT clears Custom for the named cable", !U.cab_pick && !(DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM)
            && DT_COAX_IDX == 0 && !strcmp(M.cab_coax, "RG-58") && !(DT_CFG_BAND & 0x60) && !(DT_CFG_FLAGS & DT_FLAG_VF_B4));
   }
@@ -1600,6 +1690,8 @@ int main(int argc, char **argv) {
     WAYOUT("Chart from Advanced",      (U.chart_adv = 1, U.chart = DT_CHART_SMITH, dt_go(V_CHART, 0)), "BACK", U.view == V_ADV && U.sel == A_SMITH);
     U.chart_adv = 0; U.chart = DT_CHART_SWR;
     WAYOUT("Resonance",                dt_go(V_RESON, 0),                             "BACK",   U.view == V_ADV && U.sel == A_RESON);
+    WAYOUT("Resonance, a stub's cable list", (dt_go(V_RESON, 0), U.rs_stub = DT_STUB_Q_OPEN, tap(160, DT_RESON_CABLE_Y + 10)), "CANCEL", U.view == V_RESON);
+    U.rs_stub = 0;
     WAYOUT("Cable Check",              dt_go(V_CABLE, 0),                             "MENU",   U.view == V_MENU && U.sel == M_CABLE);
     WAYOUT("Cable Check, coax list",   (dt_go(V_CABLE, 0), dt_coax_open()),           "CANCEL", U.view == V_CABLE && !U.cab_pick);
     WAYOUT("Cable Check, custom VF",   (dt_go(V_CABLE, 0), dt_coax_open(), dt_vf_open()), "CANCEL", U.view == V_CABLE && !U.vf_edit);

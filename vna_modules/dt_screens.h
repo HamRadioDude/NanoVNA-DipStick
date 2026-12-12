@@ -31,6 +31,9 @@ enum {
   DT_SCR_RESON,        // Resonance: where the reactance crosses zero
 };
 
+// What the Resonance screen measures: an antenna, or a cable stub being cut to length
+enum { DT_STUB_NONE = 0, DT_STUB_Q_OPEN, DT_STUB_Q_SHORT, DT_STUB_H_OPEN, DT_STUB_H_SHORT, DT_STUB_COUNT };
+
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
 
 // Analyzer result flags (same meaning as in dt_analyzer.c)
@@ -101,6 +104,10 @@ typedef struct {
   uint32_t mk_f;               // marker frequency
   float ca[DT_CHART_MAX];      // SWR / gamma real / R
   float cb[DT_CHART_MAX];      // -    / gamma imag / X
+  // the cable in use: Cable Check, and Resonance when it measures a stub
+  float cab_vf;
+  const char *cab_coax;
+  uint8_t cab_feet;
   // Fields that only one screen reads. dt_build_model clears the model and fills one
   // screen's fields each time, so these groups share the same bytes.
   union {
@@ -111,19 +118,21 @@ typedef struct {
       uint8_t rs_rising;           // bit per resonance: series (X rising through zero)
       uint32_t rs_f[DT_RS_MAX];    // low to high
       float rs_r, rs_swr;          // at the one in the big number
+      uint8_t rs_stub;             // DT_STUB_*: what is being measured. For a stub, rs_side is -1 too short, +1 too long
+      const char *rs_type;         // the TYPE row
+      float rs_len, rs_goal;       // stub: metres now (0 = no resonance found) and at the target
     };
     struct {
       // cable check
       uint8_t cab_flags;           // DT_CABLE_* (0 = not measured yet), plus busy below
-      uint8_t cab_busy, cab_feet, cab_nocal;
+      uint8_t cab_busy, cab_nocal;
       float cab_len;               // metres
-      float cab_vf;
-      const char *cab_coax;
       float cab_loss_hf, cab_loss_vhf;   // dB one way at 28 and 146 MHz, < 0 = not measured
       const char *cab_band;        // band in use, for the "LOSS ON" row (NULL: none or not measured)
       float cab_loss_band;
       uint8_t cab_band_hf;         // the band in use is below 45 MHz
-      // coax selector pushed up over the rows (coax_open)
+      // cable selector pushed up over the rows (coax_open)
+      uint8_t coax_for_stub;       // picking for a stub: no length measured to show above the list
       uint8_t coax_open, coax_n, coax_sel;
       const char *coax_name[DT_COAX_LIST_MAX];
       float coax_vf[DT_COAX_LIST_MAX];
@@ -186,6 +195,8 @@ void dt_screen_build(const dt_model_t *m);
 #define DT_CHECK_MODE_H   24                              // indented MODE sub-row under TARGET
 #define DT_CHECK_MODE_Y   (DT_CHECK_TARGET_Y + DT_CHECK_ROW_H)
 #define DT_RESON_TARGET_Y (DT_STATUS_H + 100 + 2 * DT_CHECK_ROW_H)   // Resonance: the TARGET row
+#define DT_RESON_CABLE_Y  (DT_STATUS_H + 100 + DT_CHECK_ROW_H)       // ...the CABLE row (stubs only)
+#define DT_RESON_TYPE_Y   (DT_STATUS_H + 100 + 4 * DT_CHECK_ROW_H)   // ...the TYPE row
 #define DT_CABLE_LEN_H    100                             // Cable Check length card
 #define DT_CABLE_COAX_Y   (DT_STATUS_H + DT_CABLE_LEN_H)  // the COAX row under it
 // Coax row under a touch while the selector is open: 0..n-1,

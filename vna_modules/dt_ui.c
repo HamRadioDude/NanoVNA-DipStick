@@ -47,12 +47,16 @@ void lcd_set_flip(bool flip);
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV, V_RESON };
 
 // Main menu entries
-// Cable Check coax types: velocity factor (typical; foam and solid versions differ)
+// Cable types for Cable Check and stubs: velocity factor (typical; foam and solid versions differ).
+// The last three are not coax: 300 ohm twin-lead, 450 ohm window line and flat (IDC) ribbon cable.
+// The choice is saved as an index, so new ones go at the end (16 at most; the list shows DT_COAX_LIST_MAX)
 static const struct { const char *name; float vf; } dt_coax[] = {
   {"RG-58", 0.66f}, {"RG-8X", 0.78f}, {"RG-213", 0.66f}, {"LMR-240", 0.84f},
   {"LMR-400", 0.85f}, {"RG-174", 0.66f}, {"RG-316", 0.69f}, {"RG-6", 0.85f}, {"RG-59", 0.66f},
+  {"300" OHM " ribbon", 0.82f}, {"450" OHM " ladder", 0.91f}, {"Flat ribbon", 0.70f},
 };
 #define DT_COAX_COUNT ((int)(sizeof dt_coax / sizeof dt_coax[0]))
+_Static_assert(sizeof dt_coax / sizeof dt_coax[0] <= DT_COAX_LIST_MAX, "every cable needs a row in the list");
 #define DT_VF_MIN 30                 // custom velocity factor: 0.30 or more (real coax is about 0.60-0.95)
 static int dt_vf_on(void) { return (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM) != 0; }
 static int dt_vf_hh(void) {          // 0-99, only meaningful while dt_vf_on()
@@ -61,6 +65,12 @@ static int dt_vf_hh(void) {          // 0-99, only meaningful while dt_vf_on()
   if (DT_CFG_BAND & 0x20) v |= 0x20;
   if (DT_CFG_BAND & 0x40) v |= 0x40;
   return v > 99 ? 99 : v;
+}
+// The cable in use: its velocity factor and name
+static float dt_cable_vf(const char **name) {
+  if (dt_vf_on()) { *name = "Custom"; return dt_vf_hh() / 100.0f; }
+  *name = dt_coax[DT_COAX_IDX].name;
+  return dt_coax[DT_COAX_IDX].vf;
 }
 static char *dt_cat(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
 
@@ -187,6 +197,8 @@ static struct {
   uint8_t chart, mk, mk_set;           // chart type, marker sample, marker placed by the user
   uint8_t chart_adv;                   // the chart was opened from Advanced: back returns there, not to the main menu
   uint8_t rs_wide;                     // Resonance: sweep well past the band
+  uint8_t rs_stub;                     // ...and what is measured, DT_STUB_* (until power-off)
+  uint8_t rs_pick;                     // the cable list was opened from Resonance: go back there
   uint8_t help_from, help_sel;         // the screen a help page was opened from
   uint8_t dfu_armed;
   uint8_t about_taps;                  // taps on the About screen (easter egg at 5)                   // Settings > Firmware update pressed once
@@ -279,6 +291,7 @@ static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
   U.cab_pick = 0;
+  U.rs_pick = 0;
   U.vf_edit = 0;
   U.about_taps = 0;
   U.view = view;
@@ -423,14 +436,14 @@ static const char *const dt_menu_notes[] = {
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "Step-by-step open, short and load calibration on PORT 1.",
-  "The Smith and R + jX charts and Coax Test, for when you want more than SWR.",
+  "The Smith and R + jX charts, Resonance and Coax Test, for when you want more than SWR.",
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
 };
 _Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one note per main menu entry");
 static const char *const dt_adv_notes[] = {
   "Impedance on the Smith chart, with the 2:1 circle and a marker.",
   "Resistance and reactance across the band, with a marker.",
-  "Where the reactance crosses zero: the antenna's resonant frequency, and how far it is from your target.",
+  "Where the reactance crosses zero: an antenna's resonant frequency, or how much to cut off a cable stub.",
   "A cable's impedance (Z0) from open and shorted readings, and its VF if you know the length.",
 };
 _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one note per Advanced entry");
@@ -438,7 +451,7 @@ _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one not
 // Help pages: '#' starts a heading line, '\n' a new paragraph
 static const char *dt_help_text(uint8_t view) {
   switch (view) {
-  case V_ADV:      return "#ADVANCED\nThe screens here go further than SWR: the Smith chart and R + jX across the band, each with a marker, and Coax Test for a cable's impedance.\n"
+  case V_ADV:      return "#ADVANCED\nThe screens here go further than SWR: the Smith chart and R + jX across the band, each with a marker, Resonance to trim an antenna or a stub, and Coax Test for a cable's impedance.\n"
                           "Nothing here is needed to check an antenna. Antenna Check does that. Hold the push, or press MENU, to return to the main menu.";
   case V_MENU:     return
 #ifdef DT_FV2
@@ -464,8 +477,8 @@ static const char *dt_help_text(uint8_t view) {
                           "USE VF saves the measured VF as Cable Check's custom VF.";
   case V_TUNE:     return "#TUNE MODE\nOne frequency, measured live: for adjusting a tuner, a matching network or a whip while you watch.\n"
                           "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
-  case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it). Press COAX, tap a cable or press CUSTOM, then press MEASURE.\n"
-                          "Length comes from the coax's velocity factor, so the right type matters.\n"
+  case V_CABLE:    return "#CABLE CHECK\nConnect the cable to PORT 1 with the far end open (nothing on it). Press CABLE, tap a cable or press CUSTOM, then press MEASURE.\n"
+                          "Length comes from the cable's velocity factor, so the right type matters.\n"
                           "Loss is one way through the whole run: on the band you last used, and for every band under TABLE. The LoRa rows need a LoRa / 33cm calibration.\n"
                           "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
   case V_CHART:    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
@@ -473,7 +486,8 @@ static const char *dt_help_text(uint8_t view) {
   case V_RESON:    return "#RESONANCE\nThe big number is where the antenna's reactance (X) crosses zero: its resonant frequency. There the impedance is pure resistance, shown under it with the SWR.\n"
                           "Series: X rises through zero, as at a dipole's or vertical's resonance. Parallel: X falls through zero, with a high R, as at the end of a half wave.\n"
                           "The trim hint moves the resonance onto your TARGET. Jog moves the target; tap TARGET to reset it. The arrows step bands.\n"
-                          "WIDE (or push the jog) sweeps well past the band, to find a resonance that is outside it. Best SWR and resonance are often a little apart: Antenna Check shows the SWR.";
+                          "WIDE (or push the jog) sweeps well past the band, to find a resonance that is outside it.\n"
+                          "#CUTTING A STUB\nTap TYPE for a 1/4 or 1/2 wave stub, far end open or shorted, then CABLE for its velocity factor: coax, ribbon or CUSTOM. Start a little long, cut part of what it says, and look again.";
   case V_SAVED:    return "#SAVED RESULTS\nResults you saved in Antenna Check. Select one to lay its curve under a live sweep and see what your last change did.";
   case V_SETTINGS: return "#SETTINGS\nReference 75 " OHM " is for TV coax and 75 " OHM " antennas: SWR and the Smith chart are worked out against 75 " OHM ". Calibrate with your normal 50 " OHM " LOAD as usual.\n"
                           "#ITU REGION\nPicks the IARU band plan for Antenna Check MODE targets and for band edges that differ by region (40m, 80m, 160m, 2m, 70cm). Region 2 is the Americas default.\n"
@@ -787,7 +801,14 @@ static void dt_build_model(void) {
     break;
   }
   case V_RESON: {
-    M.screen = DT_SCR_RESON; M.title = "RESONANCE";
+    static const char *const types[DT_STUB_COUNT] = {"Antenna", "1/4 wave stub, open end", "1/4 wave stub, shorted",
+                                                     "1/2 wave stub, open end", "1/2 wave stub, shorted"};
+    // At its resonance X rises through zero (low R) for an open 1/4 wave and a shorted 1/2
+    // wave, and falls through it (high R) for the other two. The impedance of the cable
+    // does not move the crossing, so this holds for ribbon as well as coax.
+    bool stub = U.rs_stub != DT_STUB_NONE, rise = U.rs_stub == DT_STUB_Q_OPEN || U.rs_stub == DT_STUB_H_SHORT;
+    M.screen = DT_SCR_RESON; M.title = stub ? "CUT A STUB" : "RESONANCE";
+    M.rs_stub = U.rs_stub; M.rs_type = types[U.rs_stub];
     M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.cal = dt_cal_state();
     M.uncal = !dt_cal_ok();
@@ -798,24 +819,54 @@ static void dt_build_model(void) {
     if (U.have && sweep_points >= 2) {
       M.flags = U.res.flags;
       dt_reson_t rs[DT_RS_MAX];
-      int n = dt_resonances(rs, DT_RS_MAX, &M.rs_side);
-      // The big number: the series resonance nearest the target, else the nearest of any
+      bool soaked = false;
+      int n = dt_resonances(rs, DT_RS_MAX, &M.rs_side, stub ? DT_X_DEAD_STUB : DT_X_DEAD);
+      // The big number: the series resonance nearest the target, else the nearest of any.
+      // For a stub only its own kind counts: the other is a quarter wave away
       uint32_t best = 0xFFFFFFFFu; int pick = -1;
-      for (int pass = 0; pass < 2 && pick < 0; pass++)
+      for (int pass = 0; pass < (stub ? 1 : 2) && pick < 0; pass++)
         for (int i = 0; i < n; i++) {
-          if (!pass && !rs[i].rising) continue;
+          if (!pass && rs[i].rising != (stub ? rise : 1)) continue;
           uint32_t d = rs[i].f > M.target ? rs[i].f - M.target : M.target - rs[i].f;
           if (d < best) { best = d; pick = i; }
         }
       for (int i = 0; i < n; i++) { M.rs_f[i] = rs[i].f; if (rs[i].rising) M.rs_rising |= 1 << i; }
+      if (stub) {                                    // a dummy load or an antenna soaks the signal up: no stub
+        float m2 = 0;
+        for (int i = 0; i < sweep_points; i++) m2 += measured[0][i][0] * measured[0][i][0] + measured[0][i][1] * measured[0][i][1];
+        soaked = !(m2 > 0.1f * sweep_points);
+        if (soaked || pick < 0) n = 0;
+      }
       M.rs_n = (uint8_t)n; M.rs_main = pick < 0 ? 0 : (uint8_t)pick;
       if (n) { M.rs_r = rs[M.rs_main].r; M.rs_swr = rs[M.rs_main].swr; }
       int cn = DT_CHART_MAX;
+      float turn = 0;                                // largest imaginary part of the reflection
       for (int i = 0; i < cn; i++) {
         float gr, gi;
         dt_point(i * (sweep_points - 1) / (cn - 1), &gr, &gi, &M.ca[i], &M.cb[i]);
+        if (gi < 0) gi = -gi;
+        if (gi > turn) turn = gi;
       }
       M.chart_n = cn;
+      if (stub) {
+        // A stub reflects nearly everything, so the SWR cannot tell it from an empty
+        // connector; a reflection that never turns away from open or short can
+        M.flags &= (uint8_t)~DTM_OPEN;
+        if (turn < 0.01f) M.flags |= DTM_OPEN;
+        if (!n) {                                    // which way is it out? From X at the target
+          float s, r, x;
+          dt_at_freq(M.target, &s, &r, &x);
+          M.rs_side = soaked ? 0 : x > DT_X_DEAD_STUB ? 1 : x < -DT_X_DEAD_STUB ? -1 : 0;
+          if (!rise) M.rs_side = -M.rs_side;
+        }
+      }
+    }
+    if (stub) {
+      M.cab_vf = dt_cable_vf(&M.cab_coax);
+      M.cab_feet = !(DT_CFG_FLAGS & DT_FLAG_METRES);
+      float k = DT_C_MPS * M.cab_vf / (U.rs_stub >= DT_STUB_H_OPEN ? 2.0f : 4.0f);
+      M.rs_goal = M.target ? k / (float)M.target : 0;
+      if (M.rs_n) M.rs_len = k / (float)M.rs_f[M.rs_main];
     }
     dt_set_keys("BACK", DT_KEY_DOWN, DT_KEY_UP, U.rs_wide ? "BAND" : "WIDE");
     break;
@@ -827,8 +878,9 @@ static void dt_build_model(void) {
     if (ci < 0 || ci >= DT_COAX_COUNT) ci = 0;
     float vf = dt_coax[ci].vf;
     const char *cname = dt_coax[ci].name;
-    if (!U.cab_pick && !U.vf_edit && dt_vf_on()) { vf = dt_vf_hh() / 100.0f; cname = "Custom"; }
-    M.screen = DT_SCR_CABLE; M.title = U.vf_edit ? "CUSTOM VF" : "CABLE CHECK";
+    if (!U.cab_pick && !U.vf_edit) vf = dt_cable_vf(&cname);
+    M.screen = DT_SCR_CABLE; M.title = U.vf_edit ? "CUSTOM VF" : U.rs_pick ? "STUB CABLE" : "CABLE CHECK";
+    M.coax_for_stub = U.rs_pick;
     M.cal = dt_any_cal_slot() >= 0;
     M.cab_busy = U.cab_busy; M.cab_nocal = U.cab_nocal;
     M.cab_flags = U.cab.flags;
@@ -848,7 +900,7 @@ static void dt_build_model(void) {
     M.vf_key = U.vf_key; M.vf_err = U.vf_err;
     if (U.vf_edit)       dt_set_keys("CANCEL", "OK", NULL, NULL);
     else if (U.cab_pick) dt_set_keys("CANCEL", "CUSTOM", "SELECT", NULL);
-    else                 dt_set_keys("MENU", "COAX", M.cab_feet ? "M" : "FT", "TABLE");
+    else                 dt_set_keys("MENU", "CABLE", M.cab_feet ? "M" : "FT", "TABLE");
     if (!U.cab_pick && !U.vf_edit) M.keys[4] = "MEASURE";
     M.key_wide_last = 1;
     break;
@@ -1284,16 +1336,20 @@ static void dt_coax_open(void) {
   U.dirty = true;
 }
 
-static void dt_coax_close(void) {
-  U.cab_pick = 0;
-  U.dirty = true;
-}
-
-static void dt_coax_choose(int c) {
+// Done with the list or the VF keypad: back to Cable Check, or to Resonance if it was opened there
+static void dt_pick_end(void) {
   U.cab_pick = 0;
   U.vf_edit = 0;
-  dt_coax_set(c);
+  U.vf_err = 0;
   U.dirty = true;
+  if (U.rs_pick) dt_go(V_RESON, 0);
+}
+
+static void dt_coax_close(void) { dt_pick_end(); }
+
+static void dt_coax_choose(int c) {
+  dt_coax_set(c);
+  dt_pick_end();
 }
 
 // Custom velocity factor: the box shows a fixed "0." and two blank digits.
@@ -1324,19 +1380,13 @@ static void dt_vf_bs(void) {
 
 static void dt_vf_commit(void) {
   if (U.vf_n == 0) {                       // nothing typed: keep the cable already chosen
-    U.vf_edit = 0;
-    U.cab_pick = 0;
-    U.vf_err = 0;
-    U.dirty = true;
+    dt_pick_end();
     return;
   }
   if (U.vf_n < 2) { U.vf_err = 1; U.dirty = true; return; }
   if (U.vf_d0 * 10 + U.vf_d1 < DT_VF_MIN) { U.vf_err = 2; U.dirty = true; return; }   // no real coax is that slow
   dt_vf_save(U.vf_d0 * 10 + U.vf_d1);
-  U.vf_edit = 0;
-  U.cab_pick = 0;
-  U.vf_err = 0;
-  U.dirty = true;
+  dt_pick_end();
 }
 
 // Keypad order: 1 2 3 / 4 5 6 / 7 8 9 / backspace 0 OK
@@ -1530,6 +1580,14 @@ static void dt_reson_open(void) {
   if (dt_band < 0) { dt_go(V_GROUPS, 0); return; }
   dt_reson_span();
   dt_go(V_RESON, 0);
+}
+
+// TYPE row: antenna, then the four stubs. A stub starts out well off length, so it starts on WIDE
+static void dt_reson_type(void) {
+  uint8_t was = U.rs_stub;
+  U.rs_stub = (U.rs_stub + 1) % DT_STUB_COUNT;
+  if (!was || !U.rs_stub) { U.rs_wide = U.rs_stub != DT_STUB_NONE; dt_reson_span(); }
+  U.dirty = true;
 }
 
 static void dt_open_check(void) {
@@ -2084,7 +2142,7 @@ static void dt_touch_to_portrait(int lx, int ly, int *x, int *y) {
 
 static void dt_help_open(void) {
   if (!dt_help_text(U.view)) return;
-  U.help_from = U.view; U.help_sel = U.sel;
+  U.help_from = U.rs_pick ? V_RESON : U.view; U.help_sel = U.sel;
   dt_go(V_HELP, 0);
 }
 
@@ -2123,6 +2181,11 @@ static void dt_touch(int lx, int ly) {
   if (U.view == V_RESON && y >= DT_RESON_TARGET_Y && y < DT_RESON_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: snap to the mode center
     dt_mode_apply();
     U.dirty = true;
+  }
+  if (U.view == V_RESON && y >= DT_RESON_TYPE_Y && y < DT_RESON_TYPE_Y + DT_CHECK_ROW_H) { dt_reson_type(); return; }
+  if (U.view == V_RESON && U.rs_stub && y >= DT_RESON_CABLE_Y && y < DT_RESON_CABLE_Y + DT_CHECK_ROW_H) {
+    dt_go(V_CABLE, 0); dt_coax_open(); U.rs_pick = 1;   // the cable list, then back here
+    return;
   }
   if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);
   if (U.view == V_TUNE && y >= DT_STATUS_H + 100 && y < DT_STATUS_H + 100 + DT_CHECK_ROW_H) dt_kp_open();   // tap FREQUENCY
