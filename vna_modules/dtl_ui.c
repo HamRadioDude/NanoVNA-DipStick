@@ -366,7 +366,7 @@ static void l_draw_stars(int x, int y, int n) {
 // Bands and sweeps
 //------------------------------------------------------------------------------
 static void l_go(uint8_t v, uint8_t sel) {
-  L.view = v; L.sel = sel; L.top = 0; L.dirty = true; L.about_taps = 0; L.dfu_armed = 0;
+  L.view = v; L.sel = sel; L.top = sel - sel % L_ROWS; L.dirty = true;   // a list opens on the page UP/DOWN would show L.about_taps = 0; L.dfu_armed = 0;
 }
 
 static void l_open_band(int b) {
@@ -1380,12 +1380,25 @@ static void l_move(int dir) {
   }
 }
 
+// UP/DOWN keys on a list: a whole page at a time, onto the page's first row,
+// so a long list is a press or two and a tap. Pages wrap round. UP from a page
+// the jog has scrolled part way goes to the start of that page first. A list
+// that fits on one page keeps one row per press; the jog always moves one row.
+static void l_page(int dir) {
+  int n = l_list_len();
+  if (n <= L_ROWS) { l_move(dir); return; }
+  int pages = (n + L_ROWS - 1) / L_ROWS, p = L.top / L_ROWS;
+  if (dir > 0) p = (p + 1) % pages;
+  else if (L.top % L_ROWS == 0) p = (p + pages - 1) % pages;
+  L.top = p * L_ROWS; L.sel = L.top; L.dfu_armed = 0; L.dirty = true;
+}
+
 static void l_key(int k) {
   int n = l_list_len();
   if (n) {                                         // lists: MENU (not on the main menu), UP, DOWN, the action
     if (k == 0) l_back();
-    if (k == 1) l_move(-1);
-    if (k == 2) l_move(1);
+    if (k == 1) l_page(-1);
+    if (k == 2) l_page(1);
     if (k == 3) l_select();
     return;
   }

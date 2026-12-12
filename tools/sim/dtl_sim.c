@@ -698,6 +698,27 @@ int main(int argc, char **argv) {
   expect("1 m jumper: Z0 within 5% of 50", fabsf(L.cx_z0 - 50) < 2.5f);
   cab_z0 = 50; attached = PART_ANTENNA; keyl("MENU");
   printf("6. Menu, About, easter egg\n");
+  { // UP/DOWN keys page through a list; the jog moves one row
+    __typeof__(L) saved = L;
+    long_push(); L.sel = 0; L.top = 0; loop_once();
+    int pages = (LM_COUNT + L_ROWS - 1) / L_ROWS;
+    expect("the menu is longer than a page", LM_COUNT > L_ROWS);
+    keyl("DOWN"); expect("DOWN: next page, its first row", L.sel == L_ROWS && L.top == L_ROWS && L.view == LV_MENU);
+    for (int i = 1; i < pages; i++) keyl("DOWN");
+    expect("DOWN on the last page wraps to the first", L.sel == 0 && L.top == 0);
+    keyl("UP"); expect("UP on the first page wraps to the last", L.top == (pages - 1) * L_ROWS && L.sel == L.top);
+    jog(-1); expect("the jog still moves one row after paging", L.sel == (pages - 1) * L_ROWS - 1);
+    L.sel = 0; L.top = 0; loop_once();
+    for (int i = 0; i < L_ROWS + 2; i++) jog(1);
+    loop_once(); expect("the jog scrolls the page part way", L.top > 0 && L.top < L_ROWS);
+    keyl("UP"); expect("UP on a part-scrolled page goes to its start", L.top == 0 && L.sel == 0);
+    L.sel = LM_CAL; push(); expect("calibrate list open", L.view == LV_CAL_SETUP);
+    keyl("DOWN"); expect("a list that fits on one page: DOWN still moves one row", L.sel == 1);
+    keyl("UP"); expect("and UP one row", L.sel == 0);
+    l_go(LV_BANDS, L_ROWS + 3); loop_once();
+    expect("opening a list on a row: the page UP/DOWN would show", L.top == L_ROWS && L.sel == L_ROWS + 3);
+    L = saved;
+  }
   long_push(); L.sel = LM_GEN; screen("menu_gen");
   expect("portrait rotation set", rotation == L_ROT_PORTRAIT);
   for (int i = 0; i < 3; i++) jog(1); screen("menu_scrolled");
