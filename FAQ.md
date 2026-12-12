@@ -121,6 +121,15 @@ and points to a calibration done with something connected, or very lossy coax.
 Quick check: with nothing connected the same setup should read a very high SWR,
 and with the 50 ohm load about 1.0.
 
+## Taps land in the wrong place, or a key answers when I press beside it
+
+Run the touch calibration again, and use the stylus or a fingernail for it,
+not a fingertip. These screens sense pressure, and a fingertip presses a wide
+patch, so the unit records a point that is a little off and every tap after
+that is off by the same amount. On the H4 and the F V2 it is under Settings,
+Touch calibration. On the 2.8" H it is Touch cal in the menu. On the H4 and the
+H the calibration screen is drawn sideways: tap each cross where it is drawn.
+
 ## Does NanoVNA-Saver still work?
 
 Yes, over USB, as with the stock firmware. On the H4, builds before DT-1.10
