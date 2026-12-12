@@ -46,7 +46,7 @@ void lcd_set_rotation(uint8_t r);
 #define C_BAD    RGB565(255, 60, 60)
 #define C_KEY    RGB565(40, 40, 40)
 
-enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH, LV_KEYPAD };
+enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH, LV_KEYPAD, LV_SETTINGS };
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
 // that had it on SERIAL before DipStick went in answers nothing over USB, and
 // the stock menu that changes it is gone (issue #20), so the menu lists it.
@@ -58,9 +58,13 @@ enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL
 #define LM_SMITH_E
 #define LM_SMITH_S
 #endif
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+// One table for both lists: the main menu is the entries up to Settings, and
+// the Settings list is the ones after it (LM_GEN on), as on the H4 (issue #97)
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_SET, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+#define LM_MAIN_N  LM_GEN                  // entries on the main menu
+#define LM_SET_N   (LM_COUNT - LM_GEN)     // entries under Settings
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Settings", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -693,6 +697,8 @@ static const char *l_menu_value(int i) {
   if (i == LM_DFU) return L.dfu_armed ? "press again" : "DFU mode";
   return NULL;
 }
+static const char *l_set_label(int i) { return l_menu[LM_GEN + i]; }
+static const char *l_set_value(int i) { return l_menu_value(LM_GEN + i); }
 static const char *l_cal_value(int i) {
   static const char *const span[L_CAL_PRESETS] = {"1.5-31 MHz", "45-475 MHz", "800-1000"};
   return span[i];
@@ -1207,7 +1213,7 @@ static void l_about_screen(void) {
     l_fill(12, 196, L_W - 24, 40, C_ACCENT);
     l_text(L_W / 2, 206, 1, 2, C_BG, C_ACCENT, "DUDE APPROVED");
   }
-  l_keys("MENU", NULL, NULL, NULL);
+  l_keys("BACK", NULL, NULL, NULL);                 // back to Settings
 }
 
 static void l_keypad_screen(void) {
@@ -1230,7 +1236,8 @@ static void l_render(void) {
   l_live = !L.dirty;                     // only a sweep or a value change: no clear, no flash
   L.dirty = L.live = false;
   switch (L.view) {
-    case LV_MENU:      l_list("DIPSTICK LITE", LM_COUNT, l_menu_label, l_menu_value); l_keys(NULL, "UP", "DOWN", "OPEN"); break;
+    case LV_MENU:      l_list("DIPSTICK LITE", LM_MAIN_N, l_menu_label, l_menu_value); l_keys(NULL, "UP", "DOWN", "OPEN"); break;
+    case LV_SETTINGS:  l_list("SETTINGS", LM_SET_N, l_set_label, l_set_value); l_keys("MENU", "UP", "DOWN", "OPEN"); break;
     case LV_BANDS:     l_list("BANDS", DT_BAND_COUNT, l_band_label, l_band_value); l_keys("MENU", "UP", "DOWN", "OPEN"); break;
     case LV_CAL_SETUP: l_list("CALIBRATE", L_CAL_PRESETS, l_cal_label, l_cal_value); l_keys("MENU", "UP", "DOWN", "START"); break;
     case LV_CHECK:     l_check_screen(); break;
@@ -1253,7 +1260,7 @@ static void l_render(void) {
 // Input: jog (up/down/push, long push = back), soft keys and taps
 //------------------------------------------------------------------------------
 static int l_list_len(void) {
-  return L.view == LV_MENU ? LM_COUNT : L.view == LV_BANDS ? DT_BAND_COUNT : L.view == LV_CAL_SETUP ? L_CAL_PRESETS : 0;
+  return L.view == LV_MENU ? LM_MAIN_N : L.view == LV_SETTINGS ? LM_SET_N : L.view == LV_BANDS ? DT_BAND_COUNT : L.view == LV_CAL_SETUP ? L_CAL_PRESETS : 0;
 }
 
 static void l_open_check(void) {
@@ -1271,9 +1278,11 @@ static void l_back(void) {
     case LV_COAX:
       if (L.cx_step == 1 || L.cx_step == 2) { L.cx_step--; L.cx_err = 0; L.dirty = true; break; }
       l_go(LV_MENU, LM_COAX); break;
-    case LV_BANDS: case LV_CHECK: case LV_CHART: case LV_SMITH: case LV_CABLE: case LV_CAL_SETUP: case LV_CAL_DONE: case LV_ABOUT:
+    case LV_SETTINGS: l_go(LV_MENU, LM_SET); break;
+    case LV_ABOUT: l_go(LV_SETTINGS, LM_ABOUT - LM_GEN); break;
+    case LV_BANDS: case LV_CHECK: case LV_CHART: case LV_SMITH: case LV_CABLE: case LV_CAL_SETUP: case LV_CAL_DONE:
       l_go(LV_MENU, L.view == LV_CHECK ? LM_CHECK : L.view == LV_CHART ? LM_CHART : L.view == LV_SMITH ? LM_SMITH : L.view == LV_CABLE ? LM_CABLE :
-                    L.view == LV_ABOUT ? LM_ABOUT : L.view == LV_BANDS ? LM_CHECK : LM_CAL);
+                    L.view == LV_BANDS ? LM_CHECK : LM_CAL);
       break;
     default: break;
   }
@@ -1290,8 +1299,8 @@ void dtl_ui_landscape(bool on) {
 void dtl_ui_redraw(void) { L.dirty = true; }
 static void l_select(void) {
   switch (L.view) {
-    case LV_MENU:
-      switch (L.sel) {
+    case LV_MENU: case LV_SETTINGS:
+      switch (L.view == LV_SETTINGS ? LM_GEN + L.sel : L.sel) {
         case LM_CHECK: l_open_check(); break;
         case LM_TUNE:  l_tune_open(); break;
         case LM_CHART: if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_CHART, 0); break;
@@ -1302,6 +1311,7 @@ static void l_select(void) {
         case LM_CABLE: L.cab_done = 0; l_go(LV_CABLE, 0); break;
         case LM_COAX:  L.cx_step = 0; L.cx_err = 0; if (!L.cx_lstep) L.cx_lstep = 1; l_go(LV_COAX, 0); break;
         case LM_CAL:   l_go(LV_CAL_SETUP, 0); break;
+        case LM_SET:   l_go(LV_SETTINGS, 0); break;
         case LM_GEN:   config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); config_save(); L.dirty = true; break;
         case LM_ROT:   L_CFG_FLAGS ^= L_FLAG_ROT_ALT; config_save(); l_rotate(); L.dirty = true; break;
         case LM_JOG:   L_CFG_FLAGS ^= L_FLAG_JOG_REV; config_save(); L.dirty = true; break;

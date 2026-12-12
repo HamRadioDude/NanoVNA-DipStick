@@ -157,7 +157,7 @@ the `sd_list`, `sd_read` and `sd_delete` console commands and running a
 out for this build. Pick one file or the other: both are DipStick Lite, and
 you can swap between them without losing calibrations.
 
-## What is "PC link" in Lite's menu?
+## What is "PC link" in Lite's Settings?
 
 It chooses how a PC program such as NanoVNA-Saver or VNA Air reaches the H:
 **USB** (the default, and what you want with a USB cable) or **Serial** (the
