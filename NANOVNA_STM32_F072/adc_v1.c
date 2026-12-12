@@ -51,8 +51,13 @@ void adc_init(void)
 
   VNA_ADC->CR |= ADC_CR_ADCAL;
   while (VNA_ADC->CR & ADC_CR_ADCAL);
-  VNA_ADC->CR |= ADC_CR_ADEN;                  // Enable ADC
-  while (!(VNA_ADC->ISR & ADC_ISR_ADRDY));
+  // Enable ADC. STM32F0 erratum: the chip clears ADEN again for 4 ADC clocks after
+  // calibration ends, so a single write can be lost and ADRDY then never comes. That hung
+  // the start (black screen) now and then, mostly after a software reset (issue #80).
+  // ST's workaround: keep setting ADEN until the ADC reports ready.
+  do {
+    VNA_ADC->CR |= ADC_CR_ADEN;
+  } while (!(VNA_ADC->ISR & ADC_ISR_ADRDY));
   // VBATEN enables resiter devider circuit. It consume vbat power.
   ADC->CCR = ADC_CCR_VREFEN | ADC_CCR_VBATEN;
 }
