@@ -394,6 +394,7 @@ static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
 static void jog_hold(int d, int ms) { hold_mask = d > 0 ? BUTTON_UP : BUTTON_DOWN; hold_until = sim_now + ms; jog(d); hold_until = 0; }
 static void tap(int x, int y) { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; /* portrait -> landscape panel */ q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once(); }
 static void key(int k) { tap(k * 60 + 30, 300); }
+#define SX(e) ((e) - LM_GEN)   // a Settings entry's row in the Settings list
 static uint8_t fb_live[320][240][3];
 // A sweep redraws in place: no large clear, and the result must be exactly what
 // a full redraw draws (nothing of the old values left behind)
@@ -598,12 +599,12 @@ int main(int argc, char **argv) {
   jog(1); live_check("tune after a step"); screen("tune");
   printf("4b. Jog held: keeps going\n");
   {
-    long_push(); L.sel = 0;
+    long_push(); l_go(LV_BANDS, 0);           // a list longer than the menu, now that it is short (issue #97)
     jog_hold(1, 300); expect("held 0.3 s: one step", L.sel == 1);
-    jog_hold(1, 1400); printf("     menu held 1.4 s: %d rows\n", L.sel - 1);
-    expect("menu held 1.4 s: about 9 rows, one at a time", L.sel - 1 >= 6 && L.sel - 1 <= 11);
+    jog_hold(1, 1400); printf("     band list held 1.4 s: %d rows\n", L.sel - 1);
+    expect("band list held 1.4 s: about 9 rows, one at a time", L.sel - 1 >= 6 && L.sel - 1 <= 11);
     jog(-1); expect("a plain jog still works after a hold", L.sel >= 6 && L.sel <= 11);
-    L.sel = LM_CHART; push(); loop_once();
+    long_push(); L.sel = LM_CHART; push(); loop_once();
     { int m = L.marker; jog_hold(-1, 1400); printf("     chart marker held 1.4 s: %d points\n", m - L.marker);
       expect("SWR Chart marker keeps moving when held", m - L.marker >= 12); }
     long_push(); L.sel = LM_TUNE; push(); loop_once();
@@ -660,10 +661,10 @@ int main(int argc, char **argv) {
   printf("6. Menu, About, easter egg\n");
   { // UP/DOWN keys page through a list; the jog moves one row
     __typeof__(L) saved = L;
-    long_push(); L.sel = 0; L.top = 0; loop_once();
-    int pages = (LM_COUNT + L_ROWS - 1) / L_ROWS;
-    expect("the menu is longer than a page", LM_COUNT > L_ROWS);
-    key(1); expect("DOWN: next page, its first row", L.sel == L_ROWS && L.top == L_ROWS && L.view == LV_MENU);
+    l_go(LV_BANDS, 0); loop_once();
+    int pages = (DT_BAND_COUNT + L_ROWS - 1) / L_ROWS;
+    expect("the band list is longer than a page", DT_BAND_COUNT > L_ROWS);
+    key(1); expect("DOWN: next page, its first row", L.sel == L_ROWS && L.top == L_ROWS && L.view == LV_BANDS);
     for (int i = 1; i < pages; i++) key(1);
     expect("DOWN on the last page wraps to the first", L.sel == 0 && L.top == 0);
     key(0); expect("UP on the first page wraps to the last", L.top == (pages - 1) * L_ROWS && L.sel == L.top);
@@ -672,31 +673,38 @@ int main(int argc, char **argv) {
     for (int i = 0; i < L_ROWS + 2; i++) jog(1);
     loop_once(); expect("the jog scrolls the page part way", L.top > 0 && L.top < L_ROWS);
     key(0); expect("UP on a part-scrolled page goes to its start", L.top == 0 && L.sel == 0);
-    L.sel = LM_CAL; push(); expect("calibrate list open", L.view == LV_CAL_SETUP);
+    long_push(); L.sel = LM_CAL; push(); expect("calibrate list open", L.view == LV_CAL_SETUP);
     key(1); expect("a list that fits on one page: DOWN still moves one row", L.sel == 1);
     key(0); expect("and UP one row", L.sel == 0);
     l_go(LV_BANDS, L_ROWS + 3); loop_once();
     expect("opening a list on a row: the page UP/DOWN would show", L.top == L_ROWS && L.sel == L_ROWS + 3);
     L = saved;
   }
-  long_push(); L.sel = LM_GEN; screen("menu_gen");
+  // issue #97: the settings live under Settings, as on the H4
+  for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push();
+  expect("main menu: the screens, Calibrate, then Settings", l_list_len() == LM_MAIN_N && !strcmp(l_menu_label(LM_MAIN_N - 1), "Settings") && LM_MAIN_N <= L_ROWS + 1);
+  L.sel = LM_SET; push(); expect("Settings opens its own list", L.view == LV_SETTINGS && L.sel == 0 && l_list_len() == LM_SET_N);
+  expect("Settings lists Generator to About", !strcmp(l_set_label(0), "Generator") && !strcmp(l_set_label(LM_SET_N - 1), "About"));
+  long_push(); expect("long push in Settings: the main menu, on Settings", L.view == LV_MENU && L.sel == LM_SET);
+  push(); key(2); expect("BACK key in Settings: the main menu, on Settings", L.view == LV_MENU && L.sel == LM_SET);
+  push(); L.sel = SX(LM_GEN); screen("menu_gen");
   expect("portrait rotation set", rotation == L_ROT_PORTRAIT);
   for (int i = 0; i < 3; i++) jog(1); screen("menu_scrolled");
-  L.sel = LM_DFU; push(); expect("firmware update asks first", L.dfu_armed && !dfu_entered); screen("menu_dfu_armed");
+  L.sel = SX(LM_DFU); push(); expect("firmware update asks first", L.dfu_armed && !dfu_entered); screen("menu_dfu_armed");
   jog(1); jog(-1); push(); expect("moving away cancels the ask", L.dfu_armed && !dfu_entered);
   push(); expect("second press enters firmware mode", dfu_entered == 1);
   // issue #20: the stock USB / SERIAL connection flag, which DipStick had no way to change
-  L.sel = LM_LINK; { int sv = config_saves; screen("menu_link");
+  L.sel = SX(LM_LINK); { int sv = config_saves; screen("menu_link");
     expect("PC link shown as USB", !strcmp(l_menu_label(LM_LINK), "PC link") && !strcmp(l_menu_value(LM_LINK), "USB"));
     push(); expect("PC link -> serial port, console moved, saved", sim_serial == 1 && sim_console_resets == 1 && config_saves > sv && !strcmp(l_menu_value(LM_LINK), "serial port"));
     screen("menu_link_serial");
     push(); expect("PC link back to USB", sim_serial == 0 && !strcmp(l_menu_value(LM_LINK), "USB")); }
   // issue #19: touch calibration started by tapping its row must wait for that finger to lift
-  L.sel = LM_TOUCH; { int runs = touch_cal_runs, sv = config_saves; push();
+  L.sel = SX(LM_TOUCH); { int runs = touch_cal_runs, sv = config_saves; push();
     expect("touch calibration by the jog push runs, and is saved", touch_cal_runs == runs + 1 && rotation == L_ROT_PORTRAIT && config_saves == sv + 1);
-    loop_once(); tap(120, L_BAR_H + (LM_TOUCH - L.top) * L_ROW_H + L_ROW_H / 2);
-    expect("touch calibration by a tap starts only once the finger is up", L.sel == LM_TOUCH && touch_cal_runs == runs + 2 && touch_cal_finger_down == 0 && rotation == L_ROT_PORTRAIT);
-    jog(-1); expect("the jog still works after it (nothing left waiting for a release)", L.sel == LM_TOUCH - 1); }
+    loop_once(); tap(120, L_BAR_H + (SX(LM_TOUCH) - L.top) * L_ROW_H + L_ROW_H / 2);
+    expect("touch calibration by a tap starts only once the finger is up", L.view == LV_SETTINGS && L.sel == SX(LM_TOUCH) && touch_cal_runs == runs + 2 && touch_cal_finger_down == 0 && rotation == L_ROT_PORTRAIT);
+    jog(-1); expect("the jog still works after it (nothing left waiting for a release)", L.sel == SX(LM_TOUCH) - 1); }
   printf("6a. A touch held over USB does not block a console command (issue #93)\n");
   { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push();
     L.top = 0; L.sel = 0; L.dirty = true; loop_once();
@@ -709,15 +717,17 @@ int main(int argc, char **argv) {
     for (int g = 0; g < 6; g++) { operation_requested |= OP_TOUCH; dt_ui_input(); }
     expect("`release`: lifted, nothing else happened", L.view == LV_TUNE && !sim_finger_down());
     for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); }
-  L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(120, 160);
+  L.sel = LM_SET; push(); L.sel = SX(LM_ABOUT); push(); for (int i = 0; i < 5; i++) tap(120, 160);
   expect("DUDE APPROVED after 5 taps", L.about_taps == 5); screen("about");
+  key(0); expect("BACK on About: Settings, on About", L.view == LV_SETTINGS && L.sel == SX(LM_ABOUT));
+  for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push();
   L.view = LV_BANDS; L.sel = 20; screen("bands");
   printf("6b. Power on: last band (default) or menu\n");
   {
     l_open_band(5); L.view = LV_MENU;
     expect("default is last band", !(L_CFG_BAND & L_BAND_PWR_MENU) && !strcmp(l_menu_value(LM_PWR), "last band"));
     dt_ui_start(); expect("power on with last band: Antenna Check on 20m", L.view == LV_CHECK && dt_band == 5);
-    long_push(); L.sel = LM_PWR; { int sv = config_saves; push();
+    long_push(); L.sel = LM_SET; push(); L.sel = SX(LM_PWR); { int sv = config_saves; push();
       expect("Power on -> menu, saved", (L_CFG_BAND & L_BAND_PWR_MENU) && config_saves == sv + 1 && !strcmp(l_menu_value(LM_PWR), "menu")); }
     screen("menu_power_on");
     l_open_band(7); expect("saving another band keeps the setting", (L_CFG_BAND & L_BAND_PWR_MENU) && (L_CFG_BAND & 0x1F) == 8);
@@ -725,7 +735,7 @@ int main(int argc, char **argv) {
       expect("changing ITU region keeps the setting", L_CFG_BAND & L_BAND_PWR_MENU); }
     dt_ui_start(); expect("power on with menu: the menu, last band still kept", L.view == LV_MENU && L.sel == LM_CHECK && dt_band == 7);
     push(); loop_once(); expect("Antenna Check from there opens the kept band", L.view == LV_CHECK && dt_band == 7);
-    long_push(); L.sel = LM_PWR; push(); expect("Power on back to last band", !(L_CFG_BAND & L_BAND_PWR_MENU));
+    long_push(); L.sel = LM_SET; push(); L.sel = SX(LM_PWR); push(); expect("Power on back to last band", !(L_CFG_BAND & L_BAND_PWR_MENU));
     dt_ui_start(); expect("power on: Antenna Check again", L.view == LV_CHECK && dt_band == 7);
   }
   printf("7. Battery in the title bar\n");

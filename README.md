@@ -68,7 +68,7 @@ velocity factor. Handy for odd or home-made transmission lines.
   dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H_DipStick-Lite-x.y.bin
   ```
   Never flash the H4 file onto an H, or the Lite file onto an H4.
-- **Update mode**: Menu → Firmware (press twice), or hold the jog
+- **Update mode**: Menu → Settings → Firmware (press twice), or hold the jog
   button in while switching on.
 - **Calibrations** already saved on your H aren't erased. DipStick Lite uses
   calibration slots 0 (HF ALL, 1.5 to 31 MHz), 1 (VHF/UHF) and 2 (LoRa/33cm);
