@@ -14,7 +14,9 @@
   captures out of 10 on a live screen (pid1, issue #80).
 - If you installed 0.13 and use a PC program that remote-controls the unit,
   update to this or go back to 0.12.
-- The corrected fix has not been confirmed on hardware yet.
+- The corrected fix is confirmed on a real 2.8" H by pid1 (issue #93, the
+  Smith file): `touch` then `release` 5 times out of 5, `capture` 10 out of
+  10, and `touch`, `capture`, `release` 3 out of 3.
 
 ## DT-1.14 (4" NanoVNA-H4, experimental)
 - **The main menu is shorter.** It had grown to 11 entries. It now has 8:
