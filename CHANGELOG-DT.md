@@ -281,9 +281,12 @@
 
 ## DipStick Lite themes (contribution)
 
-- The main menu `THEME` soft key cycles through Original, Aurora, Ember, Neon,
-  Arctic and Matrix palettes. The selection is saved in the Lite settings and
-  restored on the next start. Other saved settings are preserved.
+- A `Theme` row in the main menu cycles through DT, NIGHT, DAY, PHOSPHOR and
+  CB SAFE palettes, matching the H4 themes. The title bar keeps the `DT` badge
+  and `DIPSTICK LITE` title in every theme.
+- Theme and coax selections share the low and high nibbles of
+  `config._reserved[0]`, as on the H4. Existing Lite coax and theme settings
+  are migrated on first start.
 
 ## DT-1.13 (4" NanoVNA-H4, experimental)
 

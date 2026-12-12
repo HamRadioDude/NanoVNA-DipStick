@@ -56,9 +56,10 @@ The chip has no room for both. SD card support on Lite means the `sd_list`, `sd_
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf). Its pictures still show Lite 0.12's menu and key positions. Installing and going back have not changed. An update for 0.15 is on the way.
 
-**Display themes:** From the main menu, press the `THEME` soft key to cycle
-through Original, Aurora, Ember, Neon, Arctic and Matrix. The selected theme is
-saved with the other Lite settings and restored on the next start.
+**Display themes:** Select the `Theme` row in the main menu to cycle through
+DT, NIGHT, DAY, PHOSPHOR and CB SAFE, matching the H4 themes. The title bar
+keeps the `DT` badge and `DIPSTICK LITE` title in every theme. The selection is
+saved with the coax setting and restored on the next start.
 
 | Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Coax Test | Calibrate |
 |---|---|---|---|---|---|---|
