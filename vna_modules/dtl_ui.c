@@ -117,7 +117,11 @@ bool dt_ui_active(void) { return L.active; }
 static void l_touch_wait_up(void) { while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10); }
 // After a tap has been handled. A console command waiting for this thread ends the wait: with a
 // touch sent over USB, the `release` that lifts it may be queued behind that command (issue #93).
-static void l_touch_wait_up_or_cmd(void) { while (touch_check() != EVT_TOUCH_NONE && !dt_console_waiting()) chThdSleepMilliseconds(10); }
+// It also gives up after 2 seconds, so a panel that reads pressed for good cannot freeze the
+// screen (suggested by Specter242, pull request #37). A touch that is still down does nothing.
+static void l_touch_wait_up_or_cmd(void) {
+  for (int t = 0; t < 200 && touch_check() != EVT_TOUCH_NONE && !dt_console_waiting(); t++) chThdSleepMilliseconds(10);
+}
 
 static void l_rotate(void) { lcd_set_rotation((L_CFG_FLAGS & L_FLAG_ROT_ALT) ? L_ROT_PORTRAIT_ALT : L_ROT_PORTRAIT); }
 

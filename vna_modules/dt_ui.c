@@ -1653,8 +1653,13 @@ static void dt_touch_wait_up(void) {
 // After a tap has been handled. A console command waiting for this thread ends the wait: with a
 // touch sent over USB, the `release` that lifts it may be queued behind that command (issue #93).
 // Nothing acts on a touch that is still down, only on a new press, so leaving early is safe.
+// For the same reason the wait gives up after 2 seconds: a panel that reads pressed for good
+// (stuck, or squeezed by its case) no longer freezes the screen, and the jog keeps working
+// (suggested by Specter242, pull request #37).
+#define DT_TOUCH_WAIT_TICKS 200   // x 10 ms
 static void dt_touch_wait_up_or_cmd(void) {
-  while (touch_check() != EVT_TOUCH_NONE && !dt_console_waiting()) chThdSleepMilliseconds(10);
+  for (int t = 0; t < DT_TOUCH_WAIT_TICKS && touch_check() != EVT_TOUCH_NONE && !dt_console_waiting(); t++)
+    chThdSleepMilliseconds(10);
 }
 
 static void dt_touch_calibrate(void) {

@@ -688,6 +688,15 @@ int main(int argc, char **argv) {
     for (int g = 0; g < 6; g++) { operation_requested |= OP_TOUCH; dt_ui_input(); }
     expect("`release`: lifted, nothing else happened", L.view == LV_TUNE && !sim_finger_down());
     for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); }
+  printf("6b. A panel that reads pressed for good does not freeze the screen (pull request 37)\n");
+  { L.top = 0; L.sel = 0; L.dirty = true; loop_once();
+    sim_touch_stuck = 1;                           // stuck panel, and no console command to end the wait
+    tap(120, L_BAR_H + (LM_TUNE - L.top) * L_ROW_H + L_ROW_H / 2);   // would spin for ever without the time limit
+    expect("the tap was handled, and the wait gave up", L.view == LV_TUNE && sim_finger_down());
+    long_push(); expect("the jog still works with the panel stuck", L.view == LV_MENU);
+    sim_touch_stuck = 0;
+    for (int g = 0; g < 6; g++) { operation_requested |= OP_TOUCH; dt_ui_input(); }
+    expect("freed: lifted, nothing else happened", L.view == LV_MENU && !sim_finger_down()); }
   L.sel = LM_ABOUT; push(); for (int i = 0; i < 5; i++) tap(120, 160);
   expect("DUDE APPROVED after 5 taps", L.about_taps == 5); screen("about");
   L.view = LV_BANDS; L.sel = 20; screen("bands");

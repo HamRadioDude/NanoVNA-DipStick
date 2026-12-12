@@ -1337,6 +1337,17 @@ int main(int argc, char **argv) {
   sim_touch_stuck = 0; sim_console_waiting = 0; operation_requested |= OP_TOUCH; dt_ui_input(); dt_ui_input(); dt_ui_input(); dt_ui_input(); dt_ui_input();
   expect("`release`: lifted, nothing else happened", U.view == V_SETTINGS && !sim_finger_down());
   dt_go(V_MENU, 0);
+  printf("11y. A panel that reads pressed for good does not freeze the screen (pull request 37)\n");
+  dt_go(V_MENU, M_CHECK); loop_once();
+  sim_touch_stuck = 1;                             // stuck panel, and no console command to end the wait
+  tap(160, DT_STATUS_H + M_SETTINGS * DT_MENU_ROW_H + 10);   // would spin for ever without the time limit
+  expect("the tap was handled, and the wait gave up", U.view == V_SETTINGS && U.sel == 0 && sim_finger_down());
+  jog(1); expect("the jog still works with the panel stuck", U.view == V_SETTINGS && U.sel == 1);
+  operation_requested |= OP_TOUCH; dt_ui_input();
+  expect("the stuck touch does nothing more", U.view == V_SETTINGS && U.sel == 1);
+  sim_touch_stuck = 0; operation_requested |= OP_TOUCH; dt_ui_input(); dt_ui_input(); dt_ui_input(); dt_ui_input(); dt_ui_input();
+  expect("freed: lifted, nothing else happened", U.view == V_SETTINGS && U.sel == 1 && !sim_finger_down());
+  dt_go(V_MENU, 0);
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();
   row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);
