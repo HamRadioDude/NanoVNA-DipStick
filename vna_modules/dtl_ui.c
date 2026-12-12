@@ -1168,6 +1168,15 @@ static void l_back(void) {
   }
 }
 
+// The stock screens Lite still shows (ui.c: touch calibration and test,
+// firmware update) are landscape: turn the screen for them and back
+void dtl_ui_landscape(bool on) {
+  if (on) { lcd_set_rotation(0); return; }
+  l_rotate();
+  L.dirty = true;
+}
+// The message box (ui.c) is drawn over the portrait screen: redraw it afterwards
+void dtl_ui_redraw(void) { L.dirty = true; }
 static void l_select(void) {
   switch (L.view) {
     case LV_MENU:
@@ -1199,15 +1208,15 @@ static void l_select(void) {
         case LM_TOUCH:
           // Started by a tap, the finger is still on the row: let it lift first, or the
           // stock routine takes that same tap as its first point and shows only the
-          // second (issue #19). It runs in landscape.
+          // second (issue #19). It runs in landscape and turns back (dtl_ui_landscape).
           l_touch_wait_up();
-          lcd_set_rotation(0); ui_touch_cal_exec(); l_rotate();
+          ui_touch_cal_exec();
           config_save();                             // (it was lost at power-off unless another setting was changed)
           L.dirty = true; break;
         case LM_DFU:                                 // first press asks, second goes dark for a flash
           if (!L.dfu_armed) { L.dfu_armed = 1; L.dirty = true; break; }
 #ifdef __DFU_SOFTWARE_MODE__
-          lcd_set_rotation(0); ui_enter_dfu();
+          ui_enter_dfu();
 #endif
           break;
         case LM_ABOUT: l_go(LV_ABOUT, 0); break;

@@ -761,6 +761,15 @@ int main(int argc, char **argv) {
     tap(120, y0 + 4); expect("same on the band list", L.view == LV_BANDS && L.sel == 0);
     tap(120, y0 - 4); expect("the last row on screen still opens", L.view == LV_CHECK && dt_band == L_ROWS - 1);
   }
+  printf("10. Stock screens (touch calibration, touch test, firmware update): landscape\n");
+  L.dirty = false;
+  dtl_ui_landscape(true);
+  expect("turned to landscape", rotation == 0);
+  dtl_ui_landscape(false);
+  expect("back to portrait, full redraw asked", rotation == L_ROT_PORTRAIT && L.dirty);
+  L.dirty = false;
+  dtl_ui_redraw();
+  expect("after the message box a full redraw is asked, still portrait", rotation == L_ROT_PORTRAIT && L.dirty);
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

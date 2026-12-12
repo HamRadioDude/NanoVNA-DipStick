@@ -294,6 +294,18 @@ static void dt_restore_landscape(void) {
 #endif
 }
 
+// ui.c turns the screen with these around the stock screens laid out for
+// landscape (touch calibration, touch test, firmware update), so the USB
+// commands get the same result as the Settings row. Not for the classic screens.
+void dt_ui_landscape(bool on) {
+  if (!U.active) return;
+  if (on) { dt_restore_landscape(); return; }
+  dt_apply_rotation();
+  U.dirty = true;
+}
+// The message box is drawn over the portrait screen: redraw it afterwards
+void dt_ui_redraw(void) { U.dirty = true; }
+
 //------------------------------------------------------------------------------
 // Saved results: up to DT_SAVED_MAX records in one flash page, oldest first.
 // Read straight from flash (no RAM copy); every change rewrites the page,
@@ -1667,10 +1679,7 @@ static void dt_touch_calibrate(void) {
   // routine takes that same tap as its first point and shows only the second
   // (issue #19)
   dt_touch_wait_up();
-  dt_restore_landscape();
-  ui_touch_cal_exec();
-  dt_apply_rotation();
-  U.dirty = true;
+  ui_touch_cal_exec();    // turns the screen to landscape and back (ui.c)
 }
 
 static void dt_select(void) {
