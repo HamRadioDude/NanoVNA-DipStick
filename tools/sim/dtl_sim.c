@@ -675,6 +675,8 @@ int main(int argc, char **argv) {
     L.sel = LM_CAL; push(); expect("calibrate list open", L.view == LV_CAL_SETUP);
     key(1); expect("a list that fits on one page: DOWN still moves one row", L.sel == 1);
     key(0); expect("and UP one row", L.sel == 0);
+    l_go(LV_BANDS, L_ROWS + 3); loop_once();
+    expect("opening a list on a row: the page UP/DOWN would show", L.top == L_ROWS && L.sel == L_ROWS + 3);
     L = saved;
   }
   long_push(); L.sel = LM_GEN; screen("menu_gen");
