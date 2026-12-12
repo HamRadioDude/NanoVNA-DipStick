@@ -9,7 +9,7 @@
 - **4" H4:** **This band only** now uses slots 4 to 6 (it was 3 to 6).
   Calibrations already there are kept, but one in slot 3 is replaced when you
   calibrate the ADS-B range.
-- Tried on one 4" H4: ADS-B calibration saved and still there after a power
+- Tried on one 4" H4 (hardware 4.3_MS): ADS-B calibration saved and still there after a power
   cycle, and a collapsible antenna read SWR 1.47 on 1090 (6") and 1.93 on 978
   (8"). Accuracy is not checked against a known load at 1 GHz. DipStick Lite,
   the V2 and the F V2 are not tried.
