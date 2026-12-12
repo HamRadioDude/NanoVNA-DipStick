@@ -18,16 +18,28 @@
 //------------------------------------------------------------------------------
 typedef uint32_t freq_t;
 typedef uint32_t systime_t;
+#ifdef DT_H_SD
+#define DT_SIM 1
+#define SWEEP_POINTS_MAX 401
+#else
 #define SWEEP_POINTS_MAX 201
+#endif
 #ifdef DT_V2
 #define SAVEAREA_MAX 5        // the NanoVNA V2_2 port's slots
 #else
 #define SAVEAREA_MAX 7
 #endif
 #define TRACES_MAX 4
+#ifdef DT_H_SD
+#include "../../FatFs/ff.h"
+#define LCD_WIDTH 320
+#define LCD_HEIGHT 240
+#define SPI_BUFFER_SIZE 1088
+#else
 #define LCD_WIDTH 480
 #define LCD_HEIGHT 320
 #define SPI_BUFFER_SIZE 2048
+#endif
 #define INFINITY_F INFINITY
 #define vna_isinff(x) isinf(x)
 #define vna_sqrtf(x) sqrtf(x)
@@ -114,13 +126,18 @@ static struct { bool enabled; int type; } trace[TRACES_MAX] = {{true, 0}, {true,
 static int ui_mode = UI_NORMAL, measure_mode, rotation, brightness_set, touch_cal_runs, config_saves;
 static uint16_t last_button, operation_requested;
 static systime_t sim_now = 1000;
-static uint16_t spi_buffer[SPI_BUFFER_SIZE];
+uint16_t spi_buffer[SPI_BUFFER_SIZE];
 static uint32_t scratch[8020 / 4];
 #ifndef DT_SCALE2
 #define DT_SCALE2 2             // 3: the NanoVNA-F V2's 480 x 720 (build with dt_fonts_x15.c)
 #endif
+#ifdef DT_H_SD
+#define SIM_DW 240
+#define SIM_DH 320
+#else
 #define SIM_DW (320 * DT_SCALE2 / 2)
 #define SIM_DH (480 * DT_SCALE2 / 2)
+#endif
 static uint8_t fb[SIM_DH][SIM_DW][3];
 
 static systime_t chVTGetSystemTimeX(void) { return sim_now; }
@@ -182,6 +199,7 @@ static int touch_cal_finger_down;   // times the routine was entered with a fing
 static void ui_touch_cal_exec(void) { touch_cal_runs++; if (sim_finger_down()) touch_cal_finger_down++; }
 static void *plot_scratch_memory(uint32_t *size) { *size = sizeof scratch; return scratch; }
 static void lcd_bulk(int x, int y, int w, int h) {
+  if (x < 0 || y < 0 || x + w > SIM_DW || y + h > SIM_DH || w*h > SPI_BUFFER_SIZE) abort();
   for (int r = 0; r < h; r++)
     for (int c = 0; c < w; c++) {
       uint16_t v = spi_buffer[r * w + c]; v = (uint16_t)((v >> 8) | (v << 8));
@@ -283,8 +301,9 @@ static void cal_collect(int type) {
   sim_now += 800;
 }
 static void cal_done(void) { cal_status |= CALSTAT_APPLY; }
-static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
+static bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
   set_sweep_points(points); set_sweep_frequency(ST_START, lo); set_sweep_frequency(ST_STOP, hi); sim_sweep();
+  return true;
 }
 
 // Scripted input
@@ -313,8 +332,25 @@ static void touch_position(int *x, int *y) { *x = q_touch_x; *y = q_touch_y; }
 static uint16_t fake_flash[DT_RESULTS_SIZE / 2];
 static int flash_writes;
 static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULTS_SIZE); flash_writes++; }
+#ifdef DT_H_SD
+#include "../../vna_modules/dt_slot.h"
+const dt_slot_info_t *dt_slot_info(unsigned id) {
+  static dt_slot_info_t info;
+  if (id >= SAVEAREA_MAX || !slot_used[id]) return NULL;
+  info = (dt_slot_info_t){slots[id]._cal_frequency0, slots[id]._cal_frequency1,
+                          slots[id]._cal_status, slots[id]._reserved};
+  return &info;
+}
+int dt_sd_results(void *buf, unsigned bytes, bool write) {
+  if (bytes > sizeof fake_flash) abort();
+  if (write) memcpy(fake_flash, buf, bytes);
+  else memcpy(buf, fake_flash, bytes);
+  return 0;
+}
+#else
 #define DT_SAVED_AREA ((const dt_saved_t *)fake_flash)
 #define DT_SAVED_WRITE(buf) sim_flash_write(buf)
+#endif
 #define main dt_unused_main
 // Real firmware sources
 #include "../../vna_modules/dt_analyzer.c"
@@ -349,6 +385,10 @@ static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_B
 static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
 static void jog_hold(int d, int ms) { hold_mask = d > 0 ? BUTTON_UP : BUTTON_DOWN; hold_until = sim_now + ms; jog(d); hold_until = 0; }   // d > 0: down the screen (wheel signal is swapped in portrait)
 static void tap(int x, int y) {   // portrait coordinates -> landscape touch (default orientation)
+#ifdef DT_H_SD
+  x = x * LCD_HEIGHT / DT_W;
+  y = y * LCD_WIDTH / DT_H;
+#endif
   q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; q_touch_phase = 1;
   operation_requested |= OP_TOUCH; dt_ui_input(); loop_once();
 }
@@ -627,7 +667,39 @@ static int dt_sim_fv2(void) {
 #endif
 
 int main(int argc, char **argv) {
-#if defined(DT_FV2)
+#if defined(DT_H_SD)
+  dt_ui_start(); loop_once();
+  expect_view(V_MENU, M_CAL);
+  push(); push();
+  expect_view(V_CAL_STEP, -1);
+  expect("401 calibration points", sweep_points == 401);
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  expect_view(V_CAL_DONE, -1);
+  expect("calibration saved", slot_used[0] && !M.cal_save_bad);
+  attached = PART_ANTENNA;
+  dt_open_band(5); loop_once();
+  expect_view(V_CHECK, -1);
+  expect("401 antenna measurement points", sweep_points == 401);
+  expect("20m antenna minimum SWR 1.20", fabs(M.swr - 1.20) < 0.02);
+  expect("save result", dt_saved_add() == 0 && dt_saved_count() == 1);
+  dt_saved_compare(0); loop_once();
+  expect("comparison survives LCD transfer", M.ref_n == DT_CURVE_MAX && M.ref_curve[0] != 0);
+  for (int chart = 0; chart < DT_CHART_COUNT; chart++) {
+    U.chart = chart;
+    dt_go(V_CHART, 0); loop_once();
+    expect("chart built from the sweep", M.chart == chart && M.chart_n == DT_CHART_MAX);
+    shot(chart == DT_CHART_SMITH ? "smith" : chart == DT_CHART_RX ? "rx" : "swr");
+  }
+  tap(60, 190);
+  expect("small-panel touch places a chart marker", U.mk_set);
+  help_pages();
+  for (int view = V_MENU; view <= V_ADV; view++) {
+    dt_go(view, 0); dt_render(); shot(view_name[view]);
+  }
+  fails += golden_finish(argc, argv);
+  printf("H-SD screen simulator: %d failure(s)\n", fails);
+  return fails != 0;
+#elif defined(DT_FV2)
   return dt_sim_fv2();
 #elif defined(DT_V2)
   return dt_sim_v2();

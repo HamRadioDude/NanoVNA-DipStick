@@ -300,8 +300,9 @@ static void cal_collect(int type) {
   sim_now += 800;
 }
 static void cal_done(void) { cal_status |= CALSTAT_APPLY; }
-static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
+static bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
   set_sweep_points(points); set_sweep_frequency(ST_START, lo); set_sweep_frequency(ST_STOP, hi); sim_sweep();
+  return true;
 }
 
 // Scripted input
