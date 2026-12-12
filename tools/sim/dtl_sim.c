@@ -130,6 +130,7 @@ static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
 static inline void vna_sincosf(float a, float *sn, float *cs) { a *= 2 * VNA_PI; *sn = sinf(a); *cs = cosf(a); }
 #define vna_log10f_x_10(x) (10.0f * log10f(x))
 typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;   // as in nanovna.h
+typedef struct { freq_t f; float r, swr; uint8_t rising; } dt_reson_t;   // as in nanovna.h
 #define DT_CABLE_VALID   0x01
 #define DT_CABLE_SHORT   0x02
 #define DT_CABLE_LOADED  0x04

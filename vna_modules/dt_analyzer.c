@@ -324,6 +324,52 @@ void dt_analyze(dt_result_t *out) {
 }
 
 //------------------------------------------------------------------------------
+// Resonances: frequencies where the reactance X crosses zero. X only counts as
+// positive or negative once it is clear of a small dead band, so noise around
+// X = 0 (a dummy load, a flat or lossy response) does not read as a string of
+// resonances. Fills up to max results, low frequency first, and returns how
+// many. With none, *side says which way X sat across the sweep: -1 negative
+// (the resonance is higher, for an antenna below its first resonance),
+// +1 positive (lower), 0 never clear of the dead band.
+//------------------------------------------------------------------------------
+#define DT_X_DEAD 2.0f                               // ohms
+static float dt_x_at(int i) { return reactance(i, measured[0][i]); }
+
+int dt_resonances(dt_reson_t *out, int max, int8_t *side) {
+  int n = sweep_points, cnt = 0, last = 0;
+  int8_t sign = 0;                                 // sign of X at point last
+  for (int i = 0; i < n; i++) {
+    float x = dt_x_at(i);
+    int8_t s = x > DT_X_DEAD ? 1 : x < -DT_X_DEAD ? -1 : 0;   // NaN counts as neither
+    if (!s) continue;
+    if (sign && s != sign && cnt < max) {
+      // X changed sign between points last and i: find the neighbours it crossed between
+      int k = last;
+      float xk = dt_x_at(k), xk1 = xk;
+      for (; k < i; k++) {
+        xk = dt_x_at(k); xk1 = dt_x_at(k + 1);
+        if ((xk < 0) != (xk1 < 0)) break;
+      }
+      if (k >= i) { k = i - 1; xk = dt_x_at(k); xk1 = dt_x_at(i); }
+      float t = xk1 != xk ? xk / (xk - xk1) : 0.5f;
+      if (!(t > 0.0f)) t = 0.0f;                   // also catches NaN
+      if (t > 1.0f) t = 1.0f;
+      freq_t fk = getFrequency(k), fk1 = getFrequency(k + 1);
+      dt_reson_t *o = &out[cnt++];
+      o->f = fk + (freq_t)(t * (float)(fk1 - fk) + 0.5f);
+      float rk = resistance(k, measured[0][k]), rk1 = resistance(k + 1, measured[0][k + 1]);
+      o->r = rk + t * (rk1 - rk);
+      float sk = dt_swr_at(k), sk1 = dt_swr_at(k + 1);
+      o->swr = vna_isinff(sk) || vna_isinff(sk1) ? (t < 0.5f ? sk : sk1) : sk + t * (sk1 - sk);
+      o->rising = sign < 0;
+    }
+    sign = s; last = i;
+  }
+  if (side) *side = cnt ? 0 : sign;                // no crossing: X kept one sign throughout
+  return cnt;
+}
+
+//------------------------------------------------------------------------------
 // Reference impedance: calibration is always against the 50 ohm LOAD; in 75 ohm
 // mode SWR and the Smith chart are worked out against 75 ohm instead.
 //------------------------------------------------------------------------------

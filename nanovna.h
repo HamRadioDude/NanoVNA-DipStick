@@ -1080,6 +1080,13 @@ typedef struct {
   freq_t f_dip, bw_lo, bw_hi;
 } dt_result_t;
 void  dt_analyze(dt_result_t *out);
+// Resonances: where the reactance X crosses zero in the current sweep
+typedef struct {
+  freq_t f;                    // between sweep points, by straight-line interpolation
+  float r, swr;                // resistance and SWR there
+  uint8_t rising;              // X goes from - to + (series resonance); 0: + to - (parallel)
+} dt_reson_t;
+int dt_resonances(dt_reson_t *out, int max, int8_t *side);
 float dt_swr_point(int i);
 // DipStick settings kept in config._reserved (see dt_ui.c)
 #define DT_CFG_FLAGS_RAW  config._reserved[1]

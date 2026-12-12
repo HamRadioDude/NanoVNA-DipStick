@@ -28,6 +28,7 @@ enum {
   DT_SCR_CABLE,        // cable length, loss and far end
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
+  DT_SCR_RESON,        // Resonance: where the reactance crosses zero
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
@@ -53,6 +54,7 @@ extern uint8_t dt_help_clipped;      // set by the last help page drawn if any o
 
 #define DT_CURVE_MAX  64
 #define DT_CHART_MAX  101
+#define DT_RS_MAX     4         // resonances listed on the Resonance screen
 
 typedef struct {
   const char *label;
@@ -99,6 +101,12 @@ typedef struct {
   uint32_t mk_f;               // marker frequency
   float ca[DT_CHART_MAX];      // SWR / gamma real / R
   float cb[DT_CHART_MAX];      // -    / gamma imag / X
+  // resonance (also uses f0, f1, band_lo, band_hi, target, flags, uncal; X across the sweep in cb, chart_n)
+  uint8_t rs_n, rs_main, rs_wide;   // resonances found, the one in the big number, wide sweep on
+  int8_t rs_side;              // none found: -1 X negative throughout, +1 positive, 0 near zero
+  uint8_t rs_rising;           // bit per resonance: series (X rising through zero)
+  uint32_t rs_f[DT_RS_MAX];    // low to high
+  float rs_r, rs_swr;          // at the one in the big number
   // cable check
   uint8_t cab_flags;           // DT_CABLE_* (0 = not measured yet), plus busy below
   uint8_t cab_busy, cab_feet, cab_nocal;
@@ -159,6 +167,7 @@ void dt_screen_build(const dt_model_t *m);
 #define DT_CHECK_TARGET_Y (DT_STATUS_H + 100 + 4 * DT_CHECK_ROW_H)   // the TARGET row
 #define DT_CHECK_MODE_H   24                              // indented MODE sub-row under TARGET
 #define DT_CHECK_MODE_Y   (DT_CHECK_TARGET_Y + DT_CHECK_ROW_H)
+#define DT_RESON_TARGET_Y (DT_STATUS_H + 100 + 2 * DT_CHECK_ROW_H)   // Resonance: the TARGET row
 #define DT_CABLE_LEN_H    100                             // Cable Check length card
 #define DT_CABLE_COAX_Y   (DT_STATUS_H + DT_CABLE_LEN_H)  // the COAX row under it
 // Coax row under a touch while the selector is open: 0..n-1,

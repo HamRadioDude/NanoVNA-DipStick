@@ -111,6 +111,7 @@ freq_t dt_band_center(int b);
 void dt_mode_apply(void);
 void dt_itu_apply(int region);
 typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;
+typedef struct { freq_t f; float r, swr; uint8_t rising; } dt_reson_t;
 #define DT_CABLE_VALID   0x01
 #define DT_CABLE_SHORT   0x02
 #define DT_CABLE_LOADED  0x04
