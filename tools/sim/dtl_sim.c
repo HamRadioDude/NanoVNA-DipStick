@@ -812,6 +812,34 @@ int main(int argc, char **argv) {
   L.dirty = false;
   dtl_ui_redraw();
   expect("after the message box a full redraw is asked, still portrait", rotation == L_ROT_PORTRAIT && L.dirty);
+  printf("11. The way out is the first key on every screen: MENU goes to the main menu, BACK one step back (issue 100)\n");
+  {
+#define WAYOUT(what, setup, label, ok) do { setup; L.dirty = true; l_render(); \
+      expect(what ": the first key is " label, sim_keys[0] && !strcmp(sim_keys[0], label)); \
+      keyl(label); expect(what ": " label " leads to " #ok, (ok)); } while (0)
+    l_open_band(5);
+    l_go(LV_MENU, 0); L.dirty = true; l_render();
+    expect("Main menu: nothing to leave, then UP, DOWN, OPEN", !sim_keys[0] && !strcmp(sim_keys[1], "UP") && !strcmp(sim_keys[2], "DOWN") && !strcmp(sim_keys[3], "OPEN"));
+    tap(30, 300); expect("...and a tap where the first key would be does nothing", L.view == LV_MENU && L.sel == 0);
+    WAYOUT("Antenna Check",          l_go(LV_CHECK, 0),                                    "MENU", L.view == LV_MENU && L.sel == LM_CHECK);
+    WAYOUT("Band list",              l_go(LV_BANDS, 0),                                    "MENU", L.view == LV_MENU);
+    WAYOUT("Tune Mode",              l_tune_open(),                                        "MENU", L.view == LV_MENU && L.sel == LM_TUNE);
+    WAYOUT("SWR Chart",              l_go(LV_CHART, 0),                                    "MENU", L.view == LV_MENU && L.sel == LM_CHART);
+    WAYOUT("HF Overview",            l_hf_open(),                                          "MENU", L.view == LV_MENU && L.sel == LM_HF);
+    WAYOUT("Cable Check",            l_go(LV_CABLE, 0),                                    "MENU", L.view == LV_MENU && L.sel == LM_CABLE);
+    WAYOUT("Coax Test, length step", (L.cx_step = 0, l_go(LV_COAX, 0)),                    "MENU", L.view == LV_MENU && L.sel == LM_COAX);
+    WAYOUT("Coax Test, open step",   (L.cx_step = 1, l_go(LV_COAX, 0)),                    "BACK", L.view == LV_COAX && L.cx_step == 0);
+    WAYOUT("Coax Test, result",      (L.cx_step = 3, l_go(LV_COAX, 0)),                    "MENU", L.view == LV_MENU && L.sel == LM_COAX);
+    WAYOUT("Calibrate",              l_go(LV_CAL_SETUP, 0),                                "MENU", L.view == LV_MENU && L.sel == LM_CAL);
+    WAYOUT("Calibration step",       (L.cal_warn = 0, L.cal_step = 0, l_go(LV_CAL_STEP, 0)), "BACK", L.view == LV_CAL_SETUP);
+    WAYOUT("Calibrated",             l_go(LV_CAL_DONE, 0),                                 "MENU", L.view == LV_MENU);
+    WAYOUT("About",                  l_go(LV_ABOUT, 0),                                    "MENU", L.view == LV_MENU && L.sel == LM_ABOUT);
+#ifdef DT_LITE_SMITH
+    WAYOUT("Smith Chart",            l_go(LV_SMITH, 0),                                    "MENU", L.view == LV_MENU && L.sel == LM_SMITH);
+#endif
+#undef WAYOUT
+    L.cx_step = 0; l_go(LV_MENU, 0);
+  }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

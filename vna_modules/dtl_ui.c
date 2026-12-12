@@ -750,7 +750,7 @@ static void l_check_screen(void) {
       mark = gx + (int)((float)(target - frequency0) / (float)(frequency1 - frequency0) * (gw - 2));
     l_curve(gx, gy, gw, gh, 3.0f, grid, gcol, 2, mark);
   } else for (int k = 0; k < 2; k++) l_fill(gx, grid[k], gw, 1, gcol[k]);
-  l_keys("BAND-", l_cal_ok() ? "BANDS" : "CAL", "BAND+", "MENU");
+  l_keys("MENU", "BAND-", "BAND+", l_cal_ok() ? "BANDS" : "CAL");
 }
 
 static void l_tune_screen(void) {
@@ -786,7 +786,7 @@ static void l_tune_screen(void) {
   if (L.tune_best > 0 && L.tune_best < 3.0f) l_fill(mx + (int)((L.tune_best - 1.0f) / 2.0f * mw), my - 3, 2, mh + 6, C_TEXT);
   l_text(mx, my + mh + 4, 0, 1, C_MUTED, C_BG, "1"); l_text(mx + mw / 4, my + mh + 4, 1, 1, C_MUTED, C_BG, "1.5");
   l_text(mx + mw / 2, my + mh + 4, 1, 1, C_MUTED, C_BG, "2"); l_text(mx + mw, my + mh + 4, 2, 1, C_MUTED, C_BG, "3+");
-  l_keys("STEP", "-", "+", "MENU");
+  l_keys_plain("MENU", "STEP", "-", "+");
 }
 
 #define L_CHART_X 22
@@ -817,7 +817,7 @@ static void l_chart_screen(void) {
     if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", v); else strcpy(b, "SWR HIGH");
     l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
   } else for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]);
-  l_keys("BAND-", "BANDS", "BAND+", "MENU");
+  l_keys("MENU", "BAND-", "BAND+", "BANDS");
 }
 
 #ifdef DT_LITE_SMITH
@@ -943,7 +943,7 @@ static void l_smith_screen(void) {
       l_textf(L_W - 8, L_BAR_H + 26, 2, 1, C_MUTED, C_BG, 80, "");
     }
   } else if (l_live) l_fill(0, L_BAR_H, L_W, 44, C_BG);
-  l_keys("BAND-", "BANDS", "BAND+", "MENU");
+  l_keys("MENU", "BAND-", "BAND+", "BANDS");
 }
 #endif
 
@@ -954,7 +954,7 @@ static void l_hf_screen(void) {
   if (!L.hf_ok) {
     l_text(8, 30, 0, 2, C_WARN, C_BG, "No HF calibration");
     l_text(8, 58, 0, 1, C_MUTED, C_BG, "Calibrate HF ALL first.");
-    l_keys("CAL", NULL, NULL, "MENU");
+    l_keys("MENU", NULL, NULL, "CAL");
     return;
   }
   // SWR 1 to 4 over 1.5-31 MHz, the same chart geometry as SWR Chart (taps too)
@@ -980,7 +980,7 @@ static void l_hf_screen(void) {
   }
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
-  if (!L.have || n < 2) { for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]); l_keys("ZOOM", NULL, NULL, "MENU"); return; }
+  if (!L.have || n < 2) { for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]); l_keys("MENU", NULL, NULL, "ZOOM"); return; }
   l_curve(gx, gy, gw, gh, 4.0f, grid, gcol, 4, gx + L.marker * (gw - 2) / (n - 1));
   float v = dt_swr_point(L.marker);
   plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);
@@ -995,7 +995,7 @@ static void l_hf_screen(void) {
     if (s < 10.0f) plot_printf(b, sizeof b, "%.1f", s); else strcpy(b, "HIGH");
     l_textf(x + 104, y, 2, 1, s < 10.0f ? l_swr_color(s) : C_BAD, C_BG, 50, b);
   }
-  l_keys("ZOOM", NULL, NULL, "MENU");
+  l_keys("MENU", NULL, NULL, "ZOOM");
 }
 
 static void l_cable_screen(void) {
@@ -1028,7 +1028,7 @@ static void l_cable_screen(void) {
   plot_printf(b, sizeof b, "%s  VF %.2f", l_coax[ci].name, l_coax[ci].vf);
   l_row(y, "COAX (jog)", b, C_ACCENT);
   l_text(8, y + 18, 0, 1, C_MUTED, C_BG, "Length uses the coax's VF.");
-  l_keys("COAX", feet ? "M" : "FT", "MEASURE", "MENU");
+  l_keys("MENU", "COAX", feet ? "M" : "FT", "MEASURE");
 }
 
 static void l_coax_screen(void) {
@@ -1096,7 +1096,7 @@ static void l_coax_screen(void) {
   l_row(y, "DELAY (ONE WAY)", b, C_TEXT); y += 24;
   l_text(8, y, 0, 1, C_MUTED, C_BG, "Z0 from open and short: needs no VF.");
   l_text(8, y + 14, 0, 1, C_MUTED, C_BG, "Most coax is 50 or 75 ohm.");
-  l_keys("AGAIN", feet ? "M" : "FT", NULL, "MENU");
+  l_keys("MENU", feet ? "M" : "FT", NULL, "AGAIN");
 }
 
 static void l_cal_step_screen(void) {
@@ -1138,7 +1138,7 @@ static void l_cal_done_screen(void) {
     l_text(8, 70, 0, 2, C_TEXT, C_BG, l_cal_ranges[L.cal_range].name);
     l_lines(8, 96, 1, C_MUTED, 12, "Every band in this range now\nuses it.");
   }
-  l_keys("REDO", NULL, NULL, "CHECK");
+  l_keys("MENU", "REDO", NULL, "CHECK");
 }
 
 static void l_about_screen(void) {
@@ -1153,16 +1153,16 @@ static void l_about_screen(void) {
     l_fill(12, 196, L_W - 24, 40, C_ACCENT);
     l_text(L_W / 2, 206, 1, 2, C_BG, C_ACCENT, "DUDE APPROVED");
   }
-  l_keys("BACK", NULL, NULL, NULL);
+  l_keys("MENU", NULL, NULL, NULL);
 }
 
 static void l_render(void) {
   l_live = !L.dirty;                     // only a sweep or a value change: no clear, no flash
   L.dirty = L.live = false;
   switch (L.view) {
-    case LV_MENU:      l_list("DIPSTICK LITE", LM_COUNT, l_menu_label, l_menu_value); l_keys("UP", "DOWN", NULL, "OPEN"); break;
-    case LV_BANDS:     l_list("BANDS", DT_BAND_COUNT, l_band_label, l_band_value); l_keys("UP", "DOWN", "BACK", "OPEN"); break;
-    case LV_CAL_SETUP: l_list("CALIBRATE", L_CAL_PRESETS, l_cal_label, l_cal_value); l_keys("UP", "DOWN", "BACK", "START"); break;
+    case LV_MENU:      l_list("DIPSTICK LITE", LM_COUNT, l_menu_label, l_menu_value); l_keys(NULL, "UP", "DOWN", "OPEN"); break;
+    case LV_BANDS:     l_list("BANDS", DT_BAND_COUNT, l_band_label, l_band_value); l_keys("MENU", "UP", "DOWN", "OPEN"); break;
+    case LV_CAL_SETUP: l_list("CALIBRATE", L_CAL_PRESETS, l_cal_label, l_cal_value); l_keys("MENU", "UP", "DOWN", "START"); break;
     case LV_CHECK:     l_check_screen(); break;
     case LV_TUNE:      l_tune_screen(); break;
     case LV_CHART:     l_chart_screen(); break;
@@ -1310,31 +1310,31 @@ static void l_move(int dir) {
 
 static void l_key(int k) {
   int n = l_list_len();
-  if (n) {
-    if (k == 0) l_move(-1);
-    if (k == 1) l_move(1);
-    if (k == 2 && L.view != LV_MENU) l_back();
+  if (n) {                                         // lists: MENU (not on the main menu), UP, DOWN, the action
+    if (k == 0) l_back();
+    if (k == 1) l_move(-1);
+    if (k == 2) l_move(1);
     if (k == 3) l_select();
     return;
   }
   switch (L.view) {
-    case LV_CHECK: case LV_CHART: case LV_SMITH:
-      if (k == 0) l_band_step(-1);
-      if (k == 1) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
+    case LV_CHECK: case LV_CHART: case LV_SMITH:    // MENU, BAND-, BAND+, BANDS (CAL when not calibrated)
+      if (k == 0) l_back();
+      if (k == 1) l_band_step(-1);
       if (k == 2) l_band_step(1);
-      if (k == 3) l_back();
+      if (k == 3) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
       break;
-    case LV_TUNE:
-      if (k == 0) { L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; }
-      if (k == 1) l_move(-1);
-      if (k == 2) l_move(1);
-      if (k == 3) l_back();
+    case LV_TUNE:                                   // MENU, STEP, -, +
+      if (k == 0) l_back();
+      if (k == 1) { L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; }
+      if (k == 2) l_move(-1);
+      if (k == 3) l_move(1);
       break;
-    case LV_CABLE:
-      if (k == 0) l_move(1);
-      if (k == 1) { L_CFG_FLAGS ^= L_FLAG_METRES; config_save(); L.dirty = true; }
-      if (k == 2) l_cable_measure();
-      if (k == 3) l_back();
+    case LV_CABLE:                                  // MENU, COAX, M or FT, MEASURE
+      if (k == 0) l_back();
+      if (k == 1) l_move(1);
+      if (k == 2) { L_CFG_FLAGS ^= L_FLAG_METRES; config_save(); L.dirty = true; }
+      if (k == 3) l_cable_measure();
       break;
     case LV_COAX:
       if (L.cx_step == 0) {
@@ -1345,8 +1345,9 @@ static void l_key(int k) {
       } else if (L.cx_step < 3) {
         if (k == 0) l_back();
         if (k == 3) l_select();
-      } else {
-        if (k == 0) { L.cx_step = 0; L.dirty = true; }
+      } else {                                     // MENU, M or FT, -, AGAIN
+        if (k == 0) l_go(LV_MENU, LM_COAX);
+        if (k == 3) { L.cx_step = 0; L.dirty = true; }
         if (k == 1) {                            // units: keep the length the same
           float m = l_cx_len_m();
           L_CFG_FLAGS ^= L_FLAG_METRES; config_save();
@@ -1354,7 +1355,6 @@ static void l_key(int k) {
           L.cx_len10 = (int16_t)(v * 10.0f + 0.5f);
           L.dirty = true;
         }
-        if (k == 3) l_go(LV_MENU, LM_COAX);
       }
       break;
     case LV_CAL_STEP:
@@ -1362,14 +1362,15 @@ static void l_key(int k) {
       if (k == 1 && L.cal_warn) l_cal_advance();
       if (k == 3) l_select();
       break;
-    case LV_CAL_DONE:
-      if (k == 0) l_cal_begin(L.cal_range);
+    case LV_CAL_DONE:                               // MENU, REDO, -, CHECK
+      if (k == 0) l_back();
+      if (k == 1) l_cal_begin(L.cal_range);
       if (k == 3) l_open_check();
       break;
     case LV_ABOUT: if (k == 0) l_back(); break;
-    case LV_HF:
-      if (k == 0) l_hf_zoom();
-      if (k == 3) l_back();
+    case LV_HF:                                     // MENU, -, -, ZOOM (CAL when there is no HF calibration)
+      if (k == 0) l_back();
+      if (k == 3) l_hf_zoom();
       break;
   }
 }
