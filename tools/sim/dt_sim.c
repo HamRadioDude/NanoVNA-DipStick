@@ -1397,6 +1397,18 @@ int main(int argc, char **argv) {
   dt_build_model();
   expect("saved normally: Calibrated", U.view == V_CAL_DONE && !M.cal_save_bad);
 
+  printf("17. A band's own calibration is used before the wide one (asked in pull request 37)\n");
+  { int wide = dt_select_band(4);                  // 30m, with only the wide HF calibration saved above
+    expect("30m uses the wide HF calibration when it has none of its own", wide >= 0 && slots[wide]._cal_frequency1 - slots[wide]._cal_frequency0 > 20000000U);
+    dt_band = 4; dt_go(V_CAL_SETUP, 0); dt_build_model();
+    dt_go(V_CAL_SETUP, M.n_items - 1); dt_select();  // "This band only"
+    attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+    int own = dt_select_band(4);
+    expect("after This band only, 30m uses its own calibration", own >= 0 && own != wide && slots[own]._cal_frequency1 - slots[own]._cal_frequency0 < 1000000U);
+    expect("the wide calibration is still there", slot_used[wide] && slots[wide]._cal_frequency1 - slots[wide]._cal_frequency0 > 20000000U);
+    int other = dt_select_band(5);
+    expect("20m still uses the wide one", other == wide); }
+
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
