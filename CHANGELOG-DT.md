@@ -179,7 +179,7 @@
 - New: a build for Rev.C units, by olibob (pull request #47), in its own file:
   `NanoVNA-FV2-RevC_DipStick-V0.14.bin` (`make -C NANOVNA_F_V2 REVC=1`). Their
   processor has less memory, so the standard file stops at `Running APP...`.
-  Rev.C also has other signal generator chips above 135 MHz. Tested by him on
+  Rev.C also has other signal generator chips above 135 MHz. Tested by olibob on
   one Rev.C unit, with screen ID `008000`: against the stock firmware on the
   same unit it read SWR 1.07 where stock read 1.1.
 - Which one do you have? Look at the stock firmware's About screen before
@@ -210,7 +210,7 @@
   running the simulators under AddressSanitizer (pull request #38).
 - Fixed: screenshots taken over USB (the `capture` command, used by PC programs
   and VNA Mirror) came out scrambled, because the screen is drawn in portrait
-  and was read in landscape. By ruchirguitar (pull request #40). Tested by him
+  and was read in landscape. By ruchirguitar (pull request #40), who tested it
   on the 2.8" H; not yet tried on an H4.
 - Tests: the simulators now run under AddressSanitizer and UBSan in CI, and an
   out-of-bounds read in one test is fixed (raveofthewaves, pull request #38).
