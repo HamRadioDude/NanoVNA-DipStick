@@ -56,6 +56,11 @@ The chip has no room for both. SD card support on Lite means the `sd_list`, `sd_
 
 **User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf). Its pictures still show Lite 0.12's menu and key positions. Installing and going back have not changed. An update for 0.15 is on the way.
 
+**Display themes:** Select the `Theme` row in the main menu to cycle through
+DT, NIGHT, DAY, PHOSPHOR and CB SAFE, matching the H4 themes. The title bar
+keeps the `DT` badge and `DIPSTICK LITE` title in every theme. The selection is
+saved with the coax setting and restored on the next start.
+
 | Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Coax Test | Calibrate |
 |---|---|---|---|---|---|---|
 | ![Menu](doc/dt-lite/menu.png) | ![Antenna Check](doc/dt-lite/antenna-check.png) | ![Tune Mode](doc/dt-lite/tune.png) | ![SWR Chart](doc/dt-lite/swr-chart.png) | ![Cable Check](doc/dt-lite/cable-check.png) | ![Coax Test](doc/dt-lite/coax-test.png) | ![Calibrate](doc/dt-lite/calibrate.png) |
@@ -487,6 +492,7 @@ Thank you to everyone who has tested, reported and built DipStick.
 - **Kalib-KN4V**: reporting the upside-down screen on ST7789 NanoVNA-Hs (issue #9).
 - **coreymckay4433** (YouTube): the idea for Coax Test (impedance and velocity
   factor of a cable).
+- **superLost2**: five H4-matched display themes for DipStick Lite (PR #86).
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

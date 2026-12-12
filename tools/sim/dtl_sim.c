@@ -449,8 +449,28 @@ static void text_cost(const char *str, int size) {
 
 int main(int argc, char **argv) {
   printf("DipStick Lite simulator\n");
+  expect("theme nibble preserves the coax nibble",
+         l_config_with_theme(0x90, 4) == 0x94 && l_theme_from_config(0x94) == 4);
+  expect("invalid stored theme falls back to DT", l_theme_from_config(0x9F) == 0);
+  config._reserved[0] = 3;                 // previous Lite layout: coax index only
+  config._reserved[1] = 0x84;              // legacy Arctic theme and unrelated flags
+  config._reserved[2] = 0;
   dt_ui_start(); loop_once();
   expect("starts on the menu with no calibration", L.view == LV_MENU);
+  expect("legacy coax and theme settings migrate to the H4 nibble layout",
+         L_CFG_THEME == 0x32 && L_CFG_FLAGS == 0x04 && (L_CFG_BAND & L_BAND_THEME_FMT));
+  {
+    int saves = config_saves;
+    L.sel = LM_THEME;
+    for (unsigned i = 0; i < L_THEME_COUNT; i++) push();
+    expect("theme row cycles through five H4 themes and returns to DAY",
+           l_theme == 2 && l_theme_from_config(L_CFG_THEME) == 2 && (L_CFG_THEME >> 4) == 3 &&
+           config_saves == saves + L_THEME_COUNT);
+    dt_ui_enter();
+    expect("theme and coax are restored from saved settings", l_theme == 2 && l_coax_index() == 3);
+    L_CFG_THEME = l_config_with_theme(L_CFG_THEME, 0);
+    dt_ui_enter();
+  }
   screen("menu");
   printf("1. Calibrate HF ALL\n");
   L.sel = LM_CAL; push(); screen("cal_setup");

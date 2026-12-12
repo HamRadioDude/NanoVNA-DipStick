@@ -14,13 +14,15 @@
 // Settings kept in the config's spare bytes (same places as the H4 build)
 #define L_CFG_FLAGS  config._reserved[1]
 #define L_CFG_BAND   config._reserved[2]   // last band used + 1 (0 = none); bit5 power-on menu; bit7 ITU with FLAGS 0x04
-#define L_CFG_COAX   config._reserved[0]   // Cable Check coax type (the H4 keeps its theme here; Lite has none)
+#define L_CFG_THEME  config._reserved[0]   // low nibble: theme; high nibble: Cable Check coax type, as on H4
+#define L_CFG_COAX   ((L_CFG_THEME >> 4) & 0x0Fu)
 #define L_FLAG_ROT_ALT 0x01                // the other portrait orientation
 #define L_FLAG_JOG_REV 0x02                // jog direction reversed
 #define L_FLAG_ITU0    0x04                // ITU region bit 0 (shared with H4)
 #define L_FLAG_METRES  0x20
 #define L_BAND_ITU1    0x80
 #define L_BAND_PWR_MENU 0x20               // power on to the menu, not the last band (free on Lite: the H4 keeps custom VF bits here)
+#define L_BAND_THEME_FMT 0x40               // Lite config._reserved[0] uses the H4 theme/coax nibble layout
 
 // Portrait: the panel is turned a quarter turn (MADCTL), so the screen is
 // LCD_HEIGHT wide and LCD_WIDTH tall. Same rotation values as the H4 build.
@@ -35,16 +37,41 @@ void lcd_set_rotation(uint8_t r);
 #define L_ROW_H    30                      // list rows
 #define L_ROWS     ((L_KEYS_Y - L_BAR_H) / L_ROW_H)
 
-// Colours (RGB565)
-#define C_BG     RGB565(0, 0, 0)
-#define C_TEXT   RGB565(255, 255, 255)
-#define C_MUTED  RGB565(205, 205, 205)
-#define C_LINE   RGB565(70, 70, 70)
-#define C_ACCENT RGB565(255, 200, 0)
-#define C_GOOD   RGB565(40, 220, 90)
-#define C_WARN   RGB565(255, 140, 0)
-#define C_BAD    RGB565(255, 60, 60)
-#define C_KEY    RGB565(40, 40, 40)
+// LB1YK was here.
+static const pixel_t l_palettes[][10] = {
+  { RGB565(0,0,0), RGB565(232,232,232), RGB565(140,140,140), RGB565(38,38,38), RGB565(255,208,0), RGB565(46,224,127), RGB565(255,158,27), RGB565(255,70,75), RGB565(26,26,26), RGB565(255,208,0) }, // DT
+  { RGB565(0,0,0), RGB565(200,70,58), RGB565(122,42,34), RGB565(34,8,6), RGB565(200,40,28), RGB565(255,138,112), RGB565(255,106,85), RGB565(255,90,74), RGB565(22,4,4), RGB565(255,106,85) }, // NIGHT
+  { RGB565(255,255,255), RGB565(26,26,26), RGB565(94,94,94), RGB565(214,210,198), RGB565(20,70,184), RGB565(11,122,59), RGB565(184,80,0), RGB565(184,40,40), RGB565(241,238,228), RGB565(74,154,108) }, // DAY
+  { RGB565(2,10,4), RGB565(108,240,140), RGB565(47,122,69), RGB565(14,42,22), RGB565(51,255,102), RGB565(184,255,200), RGB565(255,158,27), RGB565(255,80,80), RGB565(10,31,15), RGB565(51,255,102) }, // PHOSPHOR
+  { RGB565(0,0,0), RGB565(232,232,232), RGB565(140,148,158), RGB565(35,42,51), RGB565(255,158,27), RGB565(77,163,255), RGB565(255,179,71), RGB565(255,90,74), RGB565(20,26,36), RGB565(255,179,71) }, // CB SAFE
+};
+#define L_THEME_COUNT (sizeof(l_palettes) / sizeof(l_palettes[0]))
+static const char *const l_theme_names[] = {"DT", "NIGHT", "DAY", "PHOSPHOR", "CB SAFE"};
+_Static_assert(L_THEME_COUNT == sizeof(l_theme_names) / sizeof(l_theme_names[0]), "Theme names and palettes must match");
+static const pixel_t *l_palette = l_palettes[0];
+static unsigned l_theme;
+static unsigned l_theme_from_config(uint8_t settings) {
+  unsigned id = settings & 0x0Fu;
+  return id < L_THEME_COUNT ? id : 0;
+}
+static uint8_t l_config_with_theme(uint8_t settings, unsigned id) {
+  unsigned safe_id = id < L_THEME_COUNT ? id : 0;
+  return (uint8_t)((settings & 0xF0u) | safe_id);
+}
+static void l_set_theme(unsigned id) {
+  l_theme = id < L_THEME_COUNT ? id : 0;
+  l_palette = l_palettes[l_theme];
+}
+#define C_BG (l_palette[0])
+#define C_TEXT (l_palette[1])
+#define C_MUTED (l_palette[2])
+#define C_LINE (l_palette[3])
+#define C_ACCENT (l_palette[4])
+#define C_GOOD (l_palette[5])
+#define C_WARN (l_palette[6])
+#define C_BAD (l_palette[7])
+#define C_KEY (l_palette[8])
+#define C_BEAM (l_palette[9])
 
 enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH, LV_KEYPAD, LV_SETTINGS };
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
@@ -60,11 +87,11 @@ enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL
 #endif
 // One table for both lists: the main menu is the entries up to Settings, and
 // the Settings list is the ones after it (LM_GEN on), as on the H4 (issue #97)
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_SET, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_SET, LM_GEN, LM_ROT, LM_JOG, LM_THEME, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 #define LM_MAIN_N  LM_GEN                  // entries on the main menu
 #define LM_SET_N   (LM_COUNT - LM_GEN)     // entries under Settings
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Settings", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Settings", "Generator", "Screen", "Jog", "Theme", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -94,6 +121,26 @@ static const struct { const char *name; float vf; } l_coax[] = {
   {"RG-174", 0.66f}, {"RG-316", 0.69f}, {"RG-6", 0.85f}, {"RG-59", 0.66f},
 };
 #define L_COAX_COUNT ((int)(sizeof l_coax / sizeof l_coax[0]))
+static unsigned l_coax_index(void) { return L_CFG_COAX % L_COAX_COUNT; }
+static void l_coax_set(unsigned id) {
+  id %= L_COAX_COUNT;
+  L_CFG_THEME = (uint8_t)((L_CFG_THEME & 0x0Fu) | (id << 4));
+}
+static unsigned l_legacy_theme_from_flags(uint8_t flags) {
+  unsigned old = ((flags >> 3) & 1u) | (((flags >> 6) & 3u) << 1);
+  // Map the previous Lite palette choices to the closest matching H4 palette.
+  static const uint8_t map[] = {0, 4, 1, 3, 2, 3};
+  return old < sizeof map ? map[old] : 0;
+}
+static void l_migrate_theme_storage(void) {
+  if (L_CFG_BAND & L_BAND_THEME_FMT) return;
+  unsigned coax = config._reserved[0] % L_COAX_COUNT; // previous Lite stored the coax index alone
+  unsigned theme = l_legacy_theme_from_flags(L_CFG_FLAGS);
+  L_CFG_THEME = (uint8_t)((coax << 4) | theme);
+  L_CFG_FLAGS &= (uint8_t)~0xC8u;                     // release the old theme bits
+  L_CFG_BAND |= L_BAND_THEME_FMT;
+  config_save();
+}
 
 #define L_KP_LEN   9                       // digits and one point in the number pad
 static const freq_t l_tune_steps[] = {1000, 10000, 100000, 1000000};
@@ -345,6 +392,7 @@ static void l_keys5(const char *a, const char *b, const char *c, const char *d, 
     if (!k[i]) continue;
     bool acc = main && i == 3;
     l_fill(i * w + 2, L_KEYS_Y + 3, w - 4, L_KEYS_H - 5, acc ? C_ACCENT : C_KEY);
+    if (l_theme && i != 3) l_fill(i * w + 2, L_KEYS_Y + 3, w - 4, 2, C_BEAM);
     l_text(i * w + w / 2, L_KEYS_Y + (L_KEYS_H - 10) / 2, 1, 1, acc ? C_BG : C_TEXT, acc ? C_ACCENT : C_KEY, k[i]);
   }
 }
@@ -363,7 +411,7 @@ static int l_stars(float swr) {
   return swr < 1.205f ? 5 : swr < 1.505f ? 4 : swr < 2.005f ? 3 : swr < 2.505f ? 2 : 1;
 }
 static void l_draw_stars(int x, int y, int n) {
-  for (int i = 0; i < 5; i++) l_fill(x + i * 14, y, 10, 10, i < n ? C_ACCENT : C_LINE);
+  for (int i = 0; i < 5; i++) l_fill(x + i * 14, l_theme ? y + 4 - i : y, 10, l_theme ? 6 + i : 10, i < n ? C_ACCENT : C_LINE);
 }
 
 //------------------------------------------------------------------------------
@@ -675,7 +723,10 @@ static void l_list(const char *title, int n, const char *(*label)(int), const ch
     pixel_t bg = on ? C_KEY : C_BG;
     l_fill(0, y, L_W, L_ROW_H, bg);
     if (i >= n) continue;
-    if (on) l_fill(0, y, 4, L_ROW_H, C_ACCENT);
+    if (!l_theme) {
+      if (on) l_fill(0, y, 4, L_ROW_H, C_ACCENT);
+    } else if (on) l_fill(2, y + 4, 4, L_ROW_H - 8, C_BEAM);
+    else l_fill(12, y + L_ROW_H - 1, L_W - 20, 1, C_KEY);
     l_text(12, y + 6, 0, 2, on ? C_ACCENT : C_TEXT, bg, label(i));
     if (value) { const char *v = value(i); if (v) l_text(L_W - 8, y + 10, 2, 1, C_MUTED, bg, v); }
   }
@@ -687,8 +738,9 @@ static const char *l_menu_label(int i) { return l_menu[i]; }
 static const char *l_menu_value(int i) {
   static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
   if (i == LM_CHECK && dt_band >= 0) return dt_bands[dt_band].name;
-  if (i == LM_CABLE) return l_coax[L_CFG_COAX % L_COAX_COUNT].name;
+  if (i == LM_CABLE) return l_coax[l_coax_index()].name;
   if (i == LM_GEN) return gen[config._band_mode % 3];
+  if (i == LM_THEME) return l_theme_names[l_theme];
   if (i == LM_ROT) return (L_CFG_FLAGS & L_FLAG_ROT_ALT) ? "turned" : "ports up";
   if (i == LM_JOG) return (L_CFG_FLAGS & L_FLAG_JOG_REV) ? "reversed" : "normal";
   if (i == LM_PWR) return (L_CFG_BAND & L_BAND_PWR_MENU) ? "menu" : "last band";
@@ -1062,7 +1114,7 @@ static void l_cable_screen(void) {
   char b[32];
   l_title("CABLE CHECK", NULL);
   l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
-  int ci = L_CFG_COAX % L_COAX_COUNT;
+  int ci = l_coax_index();
   bool feet = !(L_CFG_FLAGS & L_FLAG_METRES);
   if (!L.cab_done) {
     l_lines(8, 30, 2, C_TEXT, 26, "Far end open,\nthen MEASURE");
@@ -1313,6 +1365,12 @@ static void l_select(void) {
         case LM_CAL:   l_go(LV_CAL_SETUP, 0); break;
         case LM_SET:   l_go(LV_SETTINGS, 0); break;
         case LM_GEN:   config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); config_save(); L.dirty = true; break;
+        case LM_THEME:
+          l_set_theme((l_theme + 1) % L_THEME_COUNT);
+          L_CFG_THEME = l_config_with_theme(L_CFG_THEME, l_theme);
+          config_save();
+          L.dirty = true;
+          break;
         case LM_ROT:   L_CFG_FLAGS ^= L_FLAG_ROT_ALT; config_save(); l_rotate(); L.dirty = true; break;
         case LM_JOG:   L_CFG_FLAGS ^= L_FLAG_JOG_REV; config_save(); L.dirty = true; break;
         case LM_PWR:   L_CFG_BAND ^= L_BAND_PWR_MENU; config_save(); L.dirty = true; break;
@@ -1378,7 +1436,7 @@ static void l_move(int dir) {
       if (f != L.tune_f) { L.tune_f = f; l_tune_apply(); }
       break;
     }
-    case LV_CABLE: L_CFG_COAX = (L_CFG_COAX + L_COAX_COUNT + dir) % L_COAX_COUNT; config_save(); L.dirty = true; break;
+    case LV_CABLE: l_coax_set((l_coax_index() + L_COAX_COUNT + dir) % L_COAX_COUNT); config_save(); L.dirty = true; break;
     case LV_COAX:
       if (L.cx_step == 0) {
         int v = L.cx_len10 + dir * l_cx_steps[L.cx_lstep];
@@ -1578,6 +1636,8 @@ bool dt_ui_draw(uint16_t redraw) {
 }
 
 void dt_ui_enter(void) {
+  l_migrate_theme_storage();
+  l_set_theme(l_theme_from_config(L_CFG_THEME));
   L.active = true;
   l_rotate();
   l_go(LV_MENU, LM_CHECK);
