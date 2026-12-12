@@ -10,8 +10,10 @@
   three SD card commands wait for the screen now. Everything else runs
   straight away again, as in DT-1.13, and a touch that is still held no
   longer keeps a waiting command out. Confirmed on a real 2.8" H with Lite
-  0.14; not yet run on an H4.
-- Not yet run on a real H4. DT-1.13 stays the tested version.
+  0.14.
+- Run on one real H4 by cbyrdmo (issue #73): the SWR Chart is on the main
+  menu, and NanoVNA Saver 0.7.3 works with it over USB. DT-1.13 stays the
+  tested version for now.
 
 ## DipStick Lite 0.14 (2.8" NanoVNA-H, experimental)
 - **Fixed: `touch` then `release` over USB hung the unit** in Lite 0.13 (issue
