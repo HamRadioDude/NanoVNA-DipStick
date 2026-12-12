@@ -54,7 +54,7 @@ The chip has no room for both. SD card support on Lite means the `sd_list`, `sd_
 
 <img src="doc/dt-lite/smith-chart.png" width="240" alt="Smith Chart on DipStick Lite">
 
-**User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf). Its pictures still show Lite 0.12's menu and key positions. Installing and going back have not changed. An update for 0.15 is on the way.
+**User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
 
 | Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Coax Test | Calibrate |
 |---|---|---|---|---|---|---|
