@@ -387,11 +387,12 @@ void dt_enter(void) {
 }
 
 // Saved slot whose calibration covers [lo, hi] with the smallest span
+#include "dt_slot.h"
 static int dt_find_cal_slot(freq_t lo, freq_t hi) {
   int best = -1;
   freq_t best_span = 0;
   for (int id = 0; id < SAVEAREA_MAX; id++) {
-    const properties_t *p = get_properties(id);
+    const dt_slot_info_t *p = dt_slot_info(id);
     if (p == NULL || !(p->_cal_status & CALSTAT_APPLY)) continue;
     if (p->_cal_frequency0 > lo || p->_cal_frequency1 < hi) continue;
     freq_t span = p->_cal_frequency1 - p->_cal_frequency0;
@@ -472,14 +473,18 @@ void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
 // are left out: only those where |Zshort / Zopen| is between 0.1 and 10 count.
 //------------------------------------------------------------------------------
 #define DT_COAX_KEEP 101                        // open-end points kept (every stride-th): 404 bytes
+#if defined(DT_H_SD) && !defined(DT_SIM)
+#define dt_open_g current_props.coax_open
+#else
 static int16_t dt_open_g[DT_COAX_KEEP][2];      // open-end reflection, x 32000
+#endif
 static uint8_t dt_coax_stride;
 static int8_t  dt_coax_slot = -1;
 static uint16_t dt_coax_n;
 
-static void dt_coax_sweep(int slot) {
-  load_properties(slot);
-  dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+static bool dt_coax_sweep(int slot) {
+  if (load_properties(slot)) return false;
+  return dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
 }
 
 int dt_coaxtest_open(dt_cable_t *c) {
@@ -488,13 +493,13 @@ int dt_coaxtest_open(dt_cable_t *c) {
   dt_coax_slot = -1;
   if (sa < 0 && sb < 0) return -1;
   int s = sa >= 0 ? sa : sb;
-  dt_coax_sweep(s);
+  if (!dt_coax_sweep(s)) return -1;
   dt_cable_analyze(c, s == sa ? 3600000 : 50000000, s == sa ? 28000000 : 146000000);
   // Short cables: the VHF/UHF sweep turns the phase further, so it reads finer
   if (s == sa && sb >= 0 && (c->flags & DT_CABLE_VALID) && !(c->flags & DT_CABLE_ALIAS) &&
       299792458.0f * 0.66f * c->delay / 2 < 15.0f) {
     s = sb;
-    dt_coax_sweep(s);
+    if (!dt_coax_sweep(s)) return -1;
     dt_cable_analyze(c, 50000000, 146000000);
   }
   dt_coax_stride = (uint8_t)((sweep_points + DT_COAX_KEEP - 1) / DT_COAX_KEEP);
@@ -507,6 +512,9 @@ int dt_coaxtest_open(dt_cable_t *c) {
       dt_open_g[i][k] = (int16_t)(v * 32000.0f);
     }
   dt_coax_slot = s;
+#if defined(DT_H_SD) && !defined(DT_SIM)
+  hsd_coax_valid = true;
+#endif
   return s;
 }
 
@@ -522,7 +530,10 @@ static void dt_g2z(float gr, float gi, float *zr, float *zi) {
 float dt_coaxtest_z0(dt_cable_t *c) {
   c->flags = 0;
   if (dt_coax_slot < 0) return 0;
-  dt_coax_sweep(dt_coax_slot);
+#if defined(DT_H_SD) && !defined(DT_SIM)
+  if (!hsd_coax_valid) return 0;
+#endif
+  if (!dt_coax_sweep(dt_coax_slot)) return 0;
   dt_cable_analyze(c, frequency0, frequency1);
   if (!(c->flags & DT_CABLE_VALID) || !(c->flags & DT_CABLE_SHORT) || (c->flags & DT_CABLE_LOADED)) return -1;
   int k = 0;
@@ -547,7 +558,7 @@ int dt_band_cal_slot(int b) {
 
 int dt_any_cal_slot(void) {
   for (int id = 0; id < SAVEAREA_MAX; id++) {
-    const properties_t *p = get_properties(id);
+    const dt_slot_info_t *p = dt_slot_info(id);
     if (p && (p->_cal_status & CALSTAT_APPLY)) return id;
   }
   return -1;
@@ -564,7 +575,10 @@ void dt_tune_reset(void) { dt_tune_slot = -2; }
 // Returns the slot in use, or -1 if no calibration covers f.
 int dt_tune_set(freq_t f) {
   int slot = dt_find_cal_slot(f, f);
-  if (slot >= 0 && slot != dt_tune_slot) load_properties(slot);
+  if (slot >= 0 && slot != dt_tune_slot && load_properties(slot)) slot = -1;
+#ifdef DT_H_SD
+  if (slot < 0) cal_status &= ~CALSTAT_APPLY;
+#endif
   dt_tune_slot = slot;
   set_sweep_points(SWEEP_POINTS_MIN);
   set_sweep_frequency(ST_CW, f);
@@ -669,11 +683,15 @@ static float dt_med7(float *v, int n) {
 int dt_cal_repair(void) { return 0; }
 #else
 int dt_cal_repair(void) {
+#ifdef DT_H_SD
+  uint8_t *bad = (uint8_t *)spi_buffer;
+#else
   static uint8_t bad[SWEEP_POINTS_MAX];
+#endif
   int n = cal_sweep_points, fixed = 0;
   if (n > SWEEP_POINTS_MAX) n = SWEEP_POINTS_MAX;
   for (int k = 0; k < 3; k++) {                      // directivity, source match, tracking
-    float (*x)[2] = current_props._cal_data[k];
+    __typeof__(current_props._cal_data[k][0]) *x = current_props._cal_data[k];
     for (int i = 0; i < n; i++) {
       float re[7], im[7];
       int lo = i - 3 < 0 ? 0 : i - 3, hi = i + 4 > n ? n : i + 4, m = 0;
@@ -712,8 +730,11 @@ int dt_select_band(int b) {
   int slot = dt_find_cal_slot(start, stop);
   if (slot < 0) slot = dt_find_cal_slot(lo, hi);
   DT_LOG("band %d slot %d", b, slot);
-  if (slot >= 0) load_properties(slot);
-  else cal_status &= ~CALSTAT_APPLY;                 // a calibration for another range would be wrong here: show NO CAL
+  if (slot >= 0 && load_properties(slot)) slot = -1;
+#ifdef DT_H_SD
+  set_sweep_points(SWEEP_POINTS_MAX); // older SD slots can still have 201 calibration points
+#endif
+  if (slot < 0) cal_status &= ~CALSTAT_APPLY;        // a calibration for another range would be wrong here: show NO CAL
   set_sweep_frequency(ST_START, start);
   set_sweep_frequency(ST_STOP,  stop);
   dt_band = b;

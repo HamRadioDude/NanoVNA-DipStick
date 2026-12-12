@@ -10,6 +10,7 @@
  */
 #ifdef __DT_UI__
 #include "dt_screens.h"
+#include "dt_slot.h"
 
 void lcd_set_rotation(uint8_t r);
 void lcd_set_flip(bool flip);
@@ -112,6 +113,8 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 // listed (their code stays as is); they reuse S_COUNT's number on, so every index
 // stays inside M.items[].
 enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_SCREEN, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
+#elif defined(DT_H_SD)
+enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_BACKUP, S_RESTORE };
 #elif defined(DT_V2)
 // V2_2: no dimmable backlight, no SD card, no H4 generator chip: those entries
 // sit past S_COUNT, so they are never listed (their code stays as is). They
@@ -208,9 +211,18 @@ static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
 
 static dt_model_t M;
 static char dt_cal_name[12];
+#ifdef DT_H_SD
+#define dt_multi_txt M.result_values
+#else
 static char dt_multi_txt[DT_MULTI_MAX][20];
+#endif
 
 bool dt_ui_active(void) { return U.active; }
+#ifdef DT_H_SD
+bool dt_ui_collecting_standards(void) {
+  return U.active && (U.view == V_CAL_STEP || (U.view == V_HELP && U.help_from == V_CAL_STEP));
+}
+#endif
 
 //------------------------------------------------------------------------------
 // Helpers
@@ -228,7 +240,7 @@ static int dt_cal_state(void) { return !dt_cal_ok() ? 0 : current_props._reserve
 // Any calibration made on this unit (not a built-in starter)?
 static bool dt_own_cal(void) {
   for (int id = 0; id < SAVEAREA_MAX; id++) {
-    const properties_t *p = get_properties(id);
+    const dt_slot_info_t *p = dt_slot_info(id);
     if (p && (p->_cal_status & CALSTAT_APPLY) && p->_reserved != DT_CAL_STARTER) return true;
   }
   return false;
@@ -238,15 +250,15 @@ static bool dt_own_cal(void) {
 static const char *dt_slot_name(int slot) {
   static char buf[8];
   if (slot < 0) return NULL;
-  { const properties_t *p = get_properties(slot);
+  { const dt_slot_info_t *p = dt_slot_info(slot);
     if (p && p->_reserved == DT_CAL_STARTER) return "STARTER"; }
   for (int i = 0; i < DT_CAL_PRESETS; i++)
     if (dt_cal_ranges[i].slot == slot) {
-      const properties_t *p = get_properties(slot);
+      const dt_slot_info_t *p = dt_slot_info(slot);
       if (p && p->_cal_frequency0 == dt_cal_ranges[i].lo && p->_cal_frequency1 == dt_cal_ranges[i].hi)
         return dt_cal_ranges[i].name;
     }
-  const properties_t *p = get_properties(slot);
+  const dt_slot_info_t *p = dt_slot_info(slot);
   if (p && p->_reserved == DT_CAL_IMPORTED) return "IMPORTED";
   if (p && p->_reserved == DT_CAL_FROM_SD) return "FROM SD";
   memcpy(buf, "SLOT ", 5);
@@ -275,7 +287,13 @@ static void dt_go(uint8_t view, uint8_t sel) {
   U.dirty = true;
 }
 
-static void dt_save_config(void) { config_save(); }
+static void dt_save_config(void) {
+#ifdef DT_H_SD
+  U.sd_msg = config_save() ? "Settings not saved: check SD card." : NULL;
+#else
+  config_save();
+#endif
+}
 
 static void dt_set_keys(const char *a, const char *b, const char *c, const char *d) {
   M.keys[0] = a; M.keys[1] = b; M.keys[2] = c; M.keys[3] = d; M.keys[4] = NULL;
@@ -310,7 +328,13 @@ typedef struct {
   uint16_t pad;
 } dt_saved_t;
 
-#ifndef DT_SAVED_AREA                   // the PC simulator brings its own
+#if defined(DT_H_SD)
+#define DT_SAVED_AREA ((dt_saved_t *)spi_buffer)
+#undef DT_RESULTS_SIZE
+#define DT_RESULTS_SIZE (sizeof(dt_saved_t) * DT_SAVED_MAX)
+#define DT_SAVED_WRITE(buf) dt_sd_results(buf, DT_RESULTS_SIZE, true)
+_Static_assert(DT_RESULTS_SIZE + sizeof(FATFS) + sizeof(FIL) <= sizeof spi_buffer, "SD image overlaps FatFS");
+#elif !defined(DT_SAVED_AREA)                   // the PC simulator brings its own
 #define DT_SAVED_AREA     ((const dt_saved_t *)DT_RESULTS_ADDR)
 #define DT_SAVED_WRITE(buf) flash_program_half_word_buffer((uint16_t *)DT_RESULTS_ADDR, (uint16_t *)(buf), DT_RESULTS_SIZE)
 #endif
@@ -331,10 +355,18 @@ static bool dt_saved_ok(const dt_saved_t *r) {
 }
 
 // Records are kept packed from the start of the page
-static int dt_saved_count(void) {
+static int dt_saved_read(void) {
+#ifdef DT_H_SD
+  int status = dt_sd_results(spi_buffer, DT_RESULTS_SIZE, false);
+  if (status) return status < 0 ? -1 : 0;
+#endif
   int n = 0;
   while (n < DT_SAVED_MAX && dt_saved_ok(&DT_SAVED_AREA[n])) n++;
   return n;
+}
+static int dt_saved_count(void) {
+  int n = dt_saved_read();
+  return n < 0 ? 0 : n;
 }
 
 static const dt_saved_t *dt_saved_find(uint16_t seq) {
@@ -345,26 +377,34 @@ static const dt_saved_t *dt_saved_find(uint16_t seq) {
 
 // Build the page image in spi_buffer from the old records except `skip`
 // (-1 none). Returns the number copied; the next record slot is free.
-static int dt_saved_image(int skip) {
+static int dt_saved_image(int n, int skip) {
   dt_saved_t *img = (dt_saved_t *)spi_buffer;
+  int k = 0;
+#ifdef DT_H_SD
+  for (int i = 0; i < n; i++) if (i != skip) img[k++] = img[i];
+  memset(img + k, 0xff, DT_RESULTS_SIZE - k * sizeof(*img));
+#else
   memset(img, 0xFF, DT_RESULTS_SIZE);
-  int n = dt_saved_count(), k = 0;
   for (int i = 0; i < n; i++) if (i != skip) img[k++] = DT_SAVED_AREA[i];
+#endif
   return k;
 }
 
 static void dt_saved_delete(int i) {
-  dt_saved_image(i);
+  int n = dt_saved_read();
+  if (i < 0 || i >= n) return;
+  dt_saved_image(n, i);
   DT_SAVED_WRITE(spi_buffer);
 }
 
 // Save the current Antenna Check result; returns its list position or -1
 static int dt_saved_add(void) {
   if (!U.have || !(U.res.flags & DTM_VALID) || (U.res.flags & DTM_OPEN) || dt_band < 0) return -1;
-  int n = dt_saved_count();
+  int n = dt_saved_read();
+  if (n < 0) return -1;
   uint16_t seq = 0;
   for (int i = 0; i < n; i++) if (DT_SAVED_AREA[i].seq > seq) seq = DT_SAVED_AREA[i].seq;
-  int k = dt_saved_image(n >= DT_SAVED_MAX ? 0 : -1);   // full: the oldest goes
+  int k = dt_saved_image(n, n >= DT_SAVED_MAX ? 0 : -1);   // full: the oldest goes
   dt_saved_t *r = (dt_saved_t *)spi_buffer + k;          // built in place, no RAM copy
   memset(r, 0, sizeof *r);
   r->magic = DT_SAVED_MAGIC; r->seq = (uint16_t)(seq + 1) ? (uint16_t)(seq + 1) : 1;   // 0 means none
@@ -377,7 +417,11 @@ static int dt_saved_add(void) {
   }
   r->curve_n = pts;
   r->check = dt_saved_sum(r);
+#ifdef DT_H_SD
+  if (DT_SAVED_WRITE(spi_buffer)) return -1;
+#else
   DT_SAVED_WRITE(spi_buffer);
+#endif
   return k;
 }
 
@@ -399,7 +443,11 @@ static const char *const dt_menu_notes[] = {
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "Step-by-step open, short and load calibration on PORT 1.",
+#ifdef DT_H_SD
+  "Theme, screen orientation, jog, touch and reference. Settings are saved to SD.",
+#else
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
+#endif
   "Charts across the band and Coax Test, for when you want more than the SWR number.",
 };
 _Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one note per main menu entry");
@@ -423,17 +471,25 @@ static const char *dt_help_text(uint8_t view) {
 #else
                           "#GETTING AROUND\nRoll the jog to move (hold it to keep going), push it to open. Hold the push to go back. You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
 #endif
-#ifdef DT_V2
-                          "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then no reading can be trusted.";
+#if defined(DT_V2) || defined(DT_H_SD)
+                           "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then no reading can be trusted.";
 #else
                           "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then the built-in STARTER calibrations give rough readings.";
 #endif
   // (a paragraph must stay under 200 characters, and a page must fit above the keys: the simulator checks both)
+#ifdef DT_H_SD
+  case V_CHECK:    return "#ANTENNA CHECK\nThe big number and stars rate SWR at TARGET. BEST SWR shows the lowest SWR in the sweep and its frequency.\n"
+                          "#TARGET AND MODE\nPush the jog or tap MODE to select CW, DIGITAL, SSB, AM or FM. TARGET centres on that mode in your regional band plan (Settings).\n"
+                          "Roll the jog to adjust the target. Tap TARGET to centre it again.\n"
+                          "#TRIMMING\nSHORTEN: the dip is below target; the antenna is too long. LENGTHEN: it is too short.\n"
+                          "#KEYS\nArrows step bands. BAND opens the list. SAVE keeps a result for comparison.";
+#else
   case V_CHECK:    return "#ANTENNA CHECK\nThe big number is the SWR at your TARGET, rated GOOD / OK / HIGH and in stars. BEST SWR is the lowest point of the sweep and where it is.\n"
                           "#TARGET AND MODE\nMODE is what you'll use the band for (CW, DIGITAL, SSB, AM, FM). TARGET moves to the middle of that part of the band plan for your ITU region (Settings).\n"
                           "Push the jog or tap MODE for the next mode. Tap TARGET to centre it again, or roll the jog to nudge it.\n"
                           "#TRIMMING\nSHORTEN: the dip is below your target, so the antenna is too long. LENGTHEN: it is too short.\n"
                           "#KEYS\nThe arrows step bands, BAND opens the list, SAVE keeps the result to compare later.";
+#endif
   case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
   case V_COAXT:    return "#COAX TEST\nMeasures a cable's impedance (Z0) and, if you know its real length, its velocity factor (VF). Handy for unmarked coax and home-made lines.\n"
                           "Measure with the far end open, then shorted: Z0 = square root of (Z open x Z short), so it needs no length or VF. Needs the HF calibration (and VHF/UHF for short cables).\n"
@@ -449,7 +505,9 @@ static const char *dt_help_text(uint8_t view) {
   case V_SAVED:    return "#SAVED RESULTS\nResults you saved in Antenna Check. Select one to lay its curve under a live sweep and see what your last change did.";
   case V_SETTINGS: return "#SETTINGS\nReference 75 " OHM " is for TV coax and 75 " OHM " antennas: SWR and the Smith chart are worked out against 75 " OHM ". Calibrate with your normal 50 " OHM " LOAD as usual.\n"
                           "#ITU REGION\nPicks the IARU band plan for Antenna Check MODE targets and for band edges that differ by region (40m, 80m, 160m, 2m, 70cm). Region 2 is the Americas default.\n"
-#ifndef DT_V2
+#if defined(DT_H_SD)
+                          "#SD CARD\nSettings, calibrations and saved results live in HSD1 on the card. Copy that folder to back it up."
+#elif !defined(DT_V2)
                           "#SD CARD\nBack up to SD copies every calibration to the card's DIPSTICK folder."
 #endif
                           ;
@@ -528,6 +586,10 @@ static void dt_build_model(void) {
       M.title = title;
       strcpy(lbl, "was "); dt_saved_text(lbl + 4, ref);
       M.ref_curve = ref->curve; M.ref_n = ref->curve_n; M.ref_f0 = ref->f0; M.ref_f1 = ref->f1; M.ref_label = lbl;
+#ifdef DT_H_SD
+      memcpy(M.comparison, ref->curve, sizeof M.comparison);
+      M.ref_curve = M.comparison;
+#endif
     }
     M.f0 = frequency0; M.f1 = frequency1;
     M.target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
@@ -642,11 +704,15 @@ static void dt_build_model(void) {
     break;
   }
   case V_SETTINGS: {
+#ifndef DT_H_SD
     static char bright[8];
     char *p = dt_fmt_uint(bright, config._brightness); p[0] = '%'; p[1] = 0;
+#endif
     M.screen = DT_SCR_LIST; M.title = "SETTINGS";
     M.items[S_THEME].label = "Theme";               M.items[S_THEME].value = dt_themes[M.theme].name;
+#ifndef DT_H_SD
     M.items[S_BRIGHT].label = "Brightness";         M.items[S_BRIGHT].value = bright;
+#endif
 #ifdef DT_V2
     // The SAA-2N's panel sits the other way round from the H4's: its upright
     // view is the alternative rotation, which the V2 host sets as its default
@@ -660,10 +726,12 @@ static void dt_build_model(void) {
 #else
     M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "landscape";
 #endif
+#ifndef DT_H_SD
     M.items[S_BACKUP].label = "Back up to SD";       M.items[S_BACKUP].value = U.sel == S_BACKUP && U.sd_msg ? U.sd_msg : "calibrations";
     M.items[S_RESTORE].label = "Restore from SD";    M.items[S_RESTORE].value = U.sd_armed ? "press again" :
                                                      U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
     M.items[S_RESTORE].value_warn = U.sd_armed;
+#endif
     M.items[S_REF].label = "Reference";             M.items[S_REF].value = (DT_CFG_FLAGS & DT_FLAG_Z75) ? "75 " OHM : "50 " OHM;
     M.items[S_ITU].label = "ITU region";            M.items[S_ITU].value = dt_itu_name(dt_itu);
     { static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
@@ -674,7 +742,11 @@ static void dt_build_model(void) {
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
+#ifdef DT_H_SD
+           : U.sel == S_GEN ? "Match the generator chip fitted to your H. A wrong setting can give bad readings above 300 MHz."
+#else
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
+#endif
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
            : U.sel == S_ITU ? "IARU Region 1 Europe/Africa, 2 Americas, 3 Asia-Pacific. Sets Antenna Check MODE targets and band edges."
@@ -684,6 +756,9 @@ static void dt_build_model(void) {
            : "CHANGE steps through each setting. Screen: change it if the picture is upside down.";
 #else
            : "CHANGE steps through each setting. Screen: pick Flipped if the picture is upside down with the ports on top.";
+#endif
+#ifdef DT_H_SD
+    if (U.sd_msg) M.note = U.sd_msg;
 #endif
     dt_set_keys("UP", "DOWN", "BACK", "CHANGE");
     break;
@@ -695,6 +770,8 @@ static void dt_build_model(void) {
     M.version = dt_fv2_about[0] ? dt_fv2_about : DT_VERSION " \x80 " DT_FV2_NAME DT_FV2_VERSION;
 #elif defined(DT_V2)
     M.version = DT_VERSION " \x80 V2_2 / SAA-2N port";
+#elif defined(DT_H_SD)
+    M.version = DT_VERSION " \x80 H-SD experimental";
 #else
     M.version = DT_VERSION " \x80 NanoVNA-D 1.2.52";
 #endif
@@ -717,6 +794,12 @@ static void dt_build_model(void) {
     M.keys[4] = "MENU";
     break;
   case V_CHART: {
+#ifdef DT_H_SD
+    // Upper end of the shared SPI workspace, beyond the strip and polyline.
+    _Static_assert(sizeof spi_buffer >= 640 * 2 + (DT_CHART_MAX + 1) * 4 + DT_CHART_MAX * 4,
+                   "chart ordinate overlaps the renderer");
+    M.cb = (float *)(void *)(spi_buffer + SPI_BUFFER_SIZE) - DT_CHART_MAX;
+#endif
     static const char *const titles[DT_CHART_COUNT] = {"SWR CHART", "SMITH CHART", "R + jX CHART"};
     M.screen = DT_SCR_CHART; M.title = titles[U.chart];
     M.chart = U.chart;
@@ -809,7 +892,11 @@ static void dt_build_model(void) {
     break;
   }
   case V_CABLE_TBL: {
+#ifdef DT_H_SD
+    char (*txt)[32] = M.loss_text;
+#else
     static char txt[DT_LOSS_TBL][32];
+#endif
     float vf_now = dt_vf_on() ? dt_vf_hh() / 100.0f : dt_coax[DT_COAX_IDX].vf;
     float len = DT_C_MPS * vf_now * U.cab.delay / 2;
     bool feet = !(DT_CFG_FLAGS & DT_FLAG_METRES);
@@ -838,7 +925,11 @@ static void dt_build_model(void) {
     dt_set_keys("BACK", "kHz", "MHz", NULL);
     break;
   case V_SAVED: {
+#ifdef DT_H_SD
+    char (*lbl)[16] = M.result_labels;
+#else
     static char lbl[DT_SAVED_MAX][12];
+#endif
     int n = dt_saved_count();
     M.screen = DT_SCR_LIST; M.title = "SAVED RESULTS";
     for (int i = 0; i < n; i++) {
@@ -873,16 +964,27 @@ static uint16_t dt_dbg_renders, dt_dbg_flushes, dt_dbg_sweeps, dt_dbg_trace = 3;
 #define DT_STEP(...) do {} while (0)
 #endif
 
+#if !defined(DT_H_SD) || defined(DT_H_SD_REFERENCE)
 static void dt_flush(int y, int h, const uint16_t *buf) {
   (void)buf;                       // buf is spi_buffer, which lcd_bulk sends
 #ifdef DT_DEBUG
   if (dt_dbg_trace && y == 0) DT_LOG(" flush y0 h%d", h);
   dt_dbg_flushes++;
 #endif
-  lcd_bulk(0, y, DT_DW, h);   // real pixels (the same as DT_W on the H4)
+  lcd_bulk(0, y, DT_DW, h);
 }
+#endif
 
 static void dt_render(void) {
+#if defined(DT_H_SD) && !defined(DT_H_SD_REFERENCE)
+  // Glyphs and shapes are rasterized directly into the LCD's physical rows.
+  dt_build_model();
+  for (int y = 0; y < DT_DH; y += 2) {
+    dt_gfx_strip(spi_buffer, y, 2);
+    dt_screen_build(&M);
+    lcd_bulk(0, y, DT_DW, 2);
+  }
+#else
   // DipStick's own drawing memory. (It used to borrow the classic plot's
   // trace_index, but that shrinks with the point count: about 4 KB at 201.)
   // 8020 bytes on the H4; a 64-bit host (the simulator) has bigger primitives
@@ -895,6 +997,7 @@ static void dt_render(void) {
   dt_screen_build(&M);
   DT_STEP(" built %d prims ovf%d", dt_gfx_prim_count(), dt_gfx_overflow());
   dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+#endif
   DT_STEP(" rendered");
 #ifdef DT_DEBUG
   dt_dbg_renders++;
@@ -911,6 +1014,15 @@ bool dt_ui_draw(uint16_t redraw) {
       DT_LOG("alive act%d v%d sweeps%u renders%u flushes%u", U.active, U.view, dt_dbg_sweeps, dt_dbg_renders, dt_dbg_flushes); } }
 #endif
   if (!U.active) return false;
+#if defined(DT_H_SD) && !defined(DT_SIM)
+  if (!hsd_samples_valid) {
+    if (U.have) U.dirty = true;
+    U.have = false;
+    U.tune_have = 0;
+    if (!(cal_status & CALSTAT_APPLY)) U.tune_cal = -1;
+    redraw &= ~REDRAW_PLOT;
+  }
+#endif
   if (redraw & REDRAW_PLOT) {            // a sweep finished
     dt_analyze(&U.res);
     U.have = true;
@@ -939,7 +1051,7 @@ bool dt_ui_draw(uint16_t redraw) {
 // Built-in starter calibrations: a range with no calibration at all gets one in
 // its preset slot (only if that slot is free). Calibrating the range replaces it.
 //------------------------------------------------------------------------------
-#ifndef DT_V2
+#if !defined(DT_V2) && !defined(DT_H_SD)
 #include "dt_starter.c"
 
 static void dt_install_starters(void) {
@@ -977,6 +1089,7 @@ void dt_ui_enter(void) {
 void dt_ui_start(void) {
   DT_LOG("dt start flags %x band %d", DT_CFG_FLAGS, DT_CFG_BAND);
   dt_itu_apply(dt_itu_load());                     // band edges + MODE table for the saved region
+#ifndef DT_H_SD
   // Once: bring over calibrations from the stock layout (factory or DipStick 0.6)
   if (!(DT_CFG_FLAGS & DT_FLAG_IMPORTED)) {
     DT_CFG_FLAGS |= DT_FLAG_IMPORTED;              // marked first: never retried, even if it fails
@@ -988,6 +1101,7 @@ void dt_ui_start(void) {
 #ifndef DT_V2
   // Ranges still with nothing: the built-in starter calibrations
   dt_install_starters();
+#endif
 #endif
   dt_ui_enter();
   // Power up on the last band used, if its calibration is still there
@@ -1044,7 +1158,7 @@ static uint8_t dt_cal_check(uint8_t step) {
   int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, judged = 0;
   if (step == 0) return 0;
   for (int i = 0; i < n; i++) {
-    const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
+    const __typeof__(cal_data[0][0][0]) *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
     judged++;
     if (step == 1) {
       float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
@@ -1084,6 +1198,13 @@ static void dt_cal_advance(void) {
   if (U.cal_step < 2) { U.cal_step++; U.dirty = true; return; }
   // All three done: compute and save
   cal_done();
+#if defined(DT_H_SD) && !defined(DT_SIM)
+  if (!hsd_cal_resident || !(cal_status & CALSTAT_APPLY)) {
+    U.cal_save_bad = 1;
+    dt_go(V_CAL_DONE, 0);
+    return;
+  }
+#endif
   dt_cal_repair();                           // spikes where the generator changes mode
 #ifdef DT_V2
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : DT_CAL_BAND_SLOT;
@@ -1108,6 +1229,9 @@ static void dt_cal_measure(void) {
   last_button = 0;
   cal_collect(dt_cal_type[U.cal_step]);
   U.cal_busy = 0;
+#if defined(DT_H_SD) && !defined(DT_SIM)
+  if (!hsd_cal_resident) { U.cal_save_bad = 1; dt_go(V_CAL_DONE, 0); return; }
+#endif
   U.cal_warn = dt_cal_check(U.cal_step);
   if (!U.cal_warn) dt_cal_advance();
   U.dirty = true;
@@ -1148,22 +1272,16 @@ static void dt_cable_measure(void) {
   U.cab_busy = 1;
   dt_render();
   dt_cable_t a = {0}, b = {0}, c = {0};
-  if (sa >= 0) {
-    load_properties(sa);
-    dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+  if (sa >= 0 && !load_properties(sa) && dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX)) {
     dt_cable_analyze(&a, 3600000, 28000000);
     if (!(a.flags & DT_CABLE_LOADED)) { U.cab_loss_hf = a.loss_hi; dt_cable_losses(); }
   }
   float len_a = DT_C_MPS * 0.66f * a.delay / 2;
-  if (sb >= 0) {
-    load_properties(sb);
-    dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+  if (sb >= 0 && !load_properties(sb) && dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX)) {
     dt_cable_analyze(&b, 50000000, 146000000);
     if (!(b.flags & DT_CABLE_LOADED)) { U.cab_loss_vhf = b.loss_hi; dt_cable_losses(); }
   }
-  if (sc >= 0) {                                  // LoRa: loss only (too fine to follow long cables)
-    load_properties(sc);
-    dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+  if (sc >= 0 && !load_properties(sc) && dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX)) {
     dt_cable_analyze(&c, 868000000, 915000000);
     if (!(c.flags & DT_CABLE_LOADED)) dt_cable_losses();
   }
@@ -1297,8 +1415,11 @@ static void dt_multi_scan(void) {
     if (slot < 0) { U.multi_state[i] = 2; continue; }
     U.multi_state[i] = 3;
     dt_render();
-    if (slot != loaded) { load_properties(slot); loaded = slot; }
-    dt_sweep_now(dt_band_lo(b), dt_band_hi(b), 51);
+    if (slot != loaded) {
+      if (load_properties(slot)) { U.multi_state[i] = 2; loaded = -1; continue; }
+      loaded = slot;
+    }
+    if (!dt_sweep_now(dt_band_lo(b), dt_band_hi(b), 51)) { U.multi_state[i] = 2; loaded = -1; continue; }
     int imin = 0;
     float smin = INFINITY;
     for (int k = 0; k < sweep_points; k++) {
@@ -1483,8 +1604,9 @@ static void dt_band_step(int dir) {
 static void dt_saved_compare(int i) {
   if (i >= dt_saved_count()) return;
   const dt_saved_t *r = &DT_SAVED_AREA[i];
+  uint16_t seq = r->seq;
   dt_open_band(r->band);
-  if (U.view == V_CHECK) U.cmp_seq = r->seq;      // not when the band still needs calibrating
+  if (U.view == V_CHECK) U.cmp_seq = seq;      // not when the band still needs calibrating
 }
 
 //------------------------------------------------------------------------------
@@ -1492,7 +1614,7 @@ static void dt_saved_compare(int i) {
 // NanoVNA-D's SAVE CAL, so stock firmware can load them too). The card's file
 // buffers live in spi_buffer, so nothing is drawn while a file is open.
 //------------------------------------------------------------------------------
-#ifdef __USE_SD_CARD__
+#if defined(__USE_SD_CARD__) && !defined(DT_H_SD)
 static void dt_sd_name(char *n, int id) { strcpy(n, "DIPSTICK/SLOT0.CAL"); n[13] = '0' + id; }
 
 // Returns the number of slots written, or -1 with no card
@@ -1948,6 +2070,10 @@ static void dt_key(int k) {
 static void dt_touch_to_portrait(int lx, int ly, int *x, int *y) {
   if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) { *x = ly; *y = LCD_WIDTH - 1 - lx; }
   else                                { *x = LCD_HEIGHT - 1 - ly; *y = lx; }
+#ifdef DT_H_SD
+  *x = *x * DT_W / LCD_HEIGHT;
+  *y = *y * DT_H / LCD_WIDTH;
+#endif
 }
 
 static void dt_help_open(void) {

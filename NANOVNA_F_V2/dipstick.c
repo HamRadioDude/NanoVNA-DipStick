@@ -312,11 +312,11 @@ static bool sweep(bool break_on_operation) {
   }
   return true;
 }
-static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
+static bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
   set_sweep_points(points);
   set_sweep_frequency(ST_START, lo);
   set_sweep_frequency(ST_STOP, hi);
-  sweep(false);
+  return sweep(false);
 }
 
 static void eterm_set(int term, float re, float im) {

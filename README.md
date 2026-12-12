@@ -83,6 +83,43 @@ velocity factor. Handy for odd or home-made transmission lines.
   and small tweaks. New features go to the H4 version first and come to Lite
   only if they fit. The H4 still has room to grow.
 
+### Experimental H-SD build: full DipStick screens on the 2.8″ H
+
+`make -j TARGET=F072 HSD=1` produces `build/hsd/H-SD.bin` (tested with Arm GNU
+14.3.Rel1). This is a separate image for the **STM32F072 NanoVNA-H with an SD
+slot**. It acquires 401 frequencies on both S11 and S21, calibrates at all 401,
+and runs the H4 DipStick screens, including the
+Smith and R+jX charts, multi-band scan, themes, help and result comparison.
+The 240×320 renderer draws two rows at a time with fonts rasterized for the H panel. Calibration coefficients are
+stored at half precision and promoted to float for correction. During a sweep
+the two float traces share RAM with a 48-point window into the calibration
+on SD. While collecting standards that memory holds all five calibration terms
+instead. Multi-band Scan still uses 51 points per band for speed. Older
+201-point H-SD calibrations work on the new grid by interpolation; recalibrate
+to measure each standard at all 401 frequencies. Sweep speed and RF accuracy on a physical
+H have not been verified.
+
+**Before installing, back up all 131,072 bytes using the H backup command
+above and check the file size.** H-SD uses the old internal calibration and
+settings area for code. Keep the full backup to return to your previous
+firmware **with its calibrations**. Use the H DFU procedure with `H-SD.bin`;
+do not use the H4 image. Start with a writable FAT16/FAT32 card and calibrate
+each range on your own H. This build does not import stock/Lite calibrations
+or apply another board's starter coefficients.
+
+Settings, seven calibration slots and saved results live under `HSD1/` on the
+card. Copy the whole folder to back it up, and reboot after swapping cards.
+With no card, the H boots with defaults; saves cannot persist.
+
+**Simulator:** `sh tools/sim/run_hsd.sh` exercises the real FatFS store on a
+disposable FAT image (including interrupted writes), and compares the H
+renderer pixel-for-pixel to a native-resolution display-list reference. Requires a
+host C compiler and `mkfs.fat`; pass an output directory to keep the PPM
+screenshots. With `mtools` and Python packages `unicorn>=2.1,<3` and `pyelftools`,
+`python tools/sim/hsd_arm.py build/hsd/H-SD.elf` also runs the linked
+calibration solver, both RF sweep channels, FatFS reader and menu renderer in a Cortex-M0 emulator
+with the H's actual flash and SRAM bounds.
+
 ## Other hardware: NanoVNA-F V2 (experimental)
 
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way

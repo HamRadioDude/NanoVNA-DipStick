@@ -64,7 +64,7 @@
 #endif
 
 // LCD display buffer
-pixel_t spi_buffer[SPI_BUFFER_SIZE];
+_Alignas(4) pixel_t spi_buffer[SPI_BUFFER_SIZE]; // also holds floats and FatFS objects
 // Default foreground & background colors
 pixel_t foreground_color = 0;
 pixel_t background_color = 0;

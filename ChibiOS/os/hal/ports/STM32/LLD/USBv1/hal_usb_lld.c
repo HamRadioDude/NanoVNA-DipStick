@@ -120,9 +120,20 @@ static uint32_t usb_pm_alloc(USBDriver *usbp, size_t size) {
  *
  * @notapi
  */
-#define STM32_USB_USE_WORD_COPY
+/* PMA needs halfword accesses; caller buffers (including flash descriptors)
+   have only byte alignment. Cortex-M0 faults on unaligned LDRH/STRH. */
+static void usb_copy_from_pma(uint8_t *buf, const volatile stm32_usb_pma_t *pmap, size_t n) {
+  while (n >= 2) {
+    uint16_t w = *pmap++;
+    *buf++ = (uint8_t)w;
+    *buf++ = (uint8_t)(w >> 8);
+    n -= 2;
+  }
+  if (n) *buf = (uint8_t)*pmap;
+}
+
 static size_t usb_packet_read_to_buffer(usbep_t ep, uint8_t *buf) {
-  size_t i, n;
+  size_t n;
   stm32_usb_descriptor_t *udp = USB_GET_DESCRIPTOR(ep);
   stm32_usb_pma_t *pmap = USB_ADDR2PTR(udp->RXADDR0);
 #if STM32_USB_USE_ISOCHRONOUS
@@ -143,23 +154,7 @@ static size_t usb_packet_read_to_buffer(usbep_t ep, uint8_t *buf) {
   n = (size_t)udp->RXCOUNT0 & RXCOUNT_COUNT_MASK;
 #endif
 
-#ifndef STM32_USB_USE_WORD_COPY
-  i = n;
-  while (i >= 2) {
-    uint32_t w = *pmap++;
-    *buf++ = (uint8_t)w;
-    *buf++ = (uint8_t)(w >> 8);
-    i -= 2;
-  }
-
-  if (i >= 1) {
-    *buf = (uint8_t)*pmap;
-  }
-#else
-  for (i = 0; i < (n>>1); i++)
-    ((uint16_t *)buf)[i] = pmap[i];
-  if (n&1) buf[i*2] = (uint8_t)pmap[i];
-#endif
+  usb_copy_from_pma(buf, pmap, n);
   return n;
 }
 
@@ -177,7 +172,7 @@ static void usb_packet_write_from_buffer(usbep_t ep,
                                          const uint8_t *buf,
                                          size_t n) {
   stm32_usb_descriptor_t *udp = USB_GET_DESCRIPTOR(ep);
-  stm32_usb_pma_t *pmap = USB_ADDR2PTR(udp->TXADDR0);
+  volatile stm32_usb_pma_t *pmap = USB_ADDR2PTR(udp->TXADDR0);
 
 #if STM32_USB_USE_ISOCHRONOUS
   uint32_t epr = STM32_USB->EPR[ep];
@@ -196,20 +191,12 @@ static void usb_packet_write_from_buffer(usbep_t ep,
   udp->TXCOUNT0 = (stm32_usb_pma_t)n;
 #endif
 
-#ifndef STM32_USB_USE_WORD_COPY
-  int i = (int)n;
-  while (i > 0) {
-    uint32_t w;
-
-    w  = *buf++;
-    w |= *buf++ << 8;
-    *pmap++ = (stm32_usb_pma_t)w;
-    i -= 2;
+  while (n >= 2) {
+    *pmap++ = (stm32_usb_pma_t)(buf[0] | ((uint16_t)buf[1] << 8));
+    buf += 2;
+    n -= 2;
   }
-#else
-  for (size_t i = 0; i < ((n+1)>>1); i++)
-    pmap[i] = ((uint16_t *)buf)[i];
-#endif
+  if (n) *pmap = *buf;
 }
 
 /**
@@ -646,9 +633,7 @@ void usb_lld_read_setup(USBDriver *usbp, usbep_t ep, uint8_t *buf) {
 
   stm32_usb_descriptor_t *udp = USB_GET_DESCRIPTOR(ep);
   stm32_usb_pma_t *pmap = USB_ADDR2PTR(udp->RXADDR0);
-  uint32_t n;
-  for (n = 0; n < 4; n++)
-    ((uint16_t *)buf)[n] = pmap[n];
+  usb_copy_from_pma(buf, pmap, 8);
 }
 
 /**

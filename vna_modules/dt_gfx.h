@@ -25,8 +25,15 @@
 #define DT_SCALE2 2
 #endif
 #define DT_PX(v) (((v) * DT_SCALE2) >> 1)     // layout coordinate -> real pixel
-#define DT_DW DT_PX(DT_W)                     // real pixels across and down
-#define DT_DH DT_PX(DT_H)
+#ifdef DT_H_SD
+#define DT_X(v) (((v) * 3) >> 2)
+#define DT_Y(v) (((v) * 2) / 3)
+#else
+#define DT_X(v) DT_PX(v)
+#define DT_Y(v) DT_PX(v)
+#endif
+#define DT_DW DT_X(DT_W)
+#define DT_DH DT_Y(DT_H)
 
 typedef uint16_t dt_color_t;                 // standard RGB565
 #define DT_RGB(r, g, b) ((dt_color_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
@@ -40,6 +47,9 @@ void dt_gfx_set_memory(void *mem, uint32_t size);
 
 // Start a new frame (clears the display list)
 void dt_gfx_begin(dt_color_t background);
+#ifdef DT_H_SD
+void dt_gfx_strip(uint16_t *buf, int y, int rows);
+#endif
 
 // Primitives (coordinates in portrait pixels, 320 x 480)
 void dt_rect(int x, int y, int w, int h, dt_color_t c);
