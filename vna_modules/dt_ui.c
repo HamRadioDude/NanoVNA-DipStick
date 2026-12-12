@@ -428,7 +428,7 @@ _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one not
 static const char *dt_help_text(uint8_t view) {
   switch (view) {
   case V_ADV:      return "#ADVANCED\nThe screens here go further than SWR: the Smith chart and R + jX across the band, each with a marker, and Coax Test for a cable's impedance.\n"
-                          "Nothing here is needed to check an antenna. Antenna Check does that. Hold the push, or press BACK, to return to the main menu.";
+                          "Nothing here is needed to check an antenna. Antenna Check does that. Hold the push, or press MENU, to return to the main menu.";
   case V_MENU:     return
 #ifdef DT_FV2
                           "#GETTING AROUND\nThe left and right keys move (hold one to keep going), the middle key opens. Hold the middle key to go back. Where a screen says jog, it means those keys.\n"
@@ -512,7 +512,7 @@ static void dt_build_model(void) {
                           ? "Starter calibrations let you measure now, roughly. Calibrate with your kit for real accuracy: about a minute per range."
                           : "No calibration saved yet. Start with Calibrate: it takes about a minute and you only do it once.")
                       : dt_menu_notes[U.sel < M_COUNT ? U.sel : 0];
-    dt_set_keys("UP", "DOWN", "BACK", "OPEN");
+    dt_set_keys("BACK", "UP", "DOWN", "OPEN");
     break;
   }
   case V_ADV: {
@@ -524,7 +524,7 @@ static void dt_build_model(void) {
     M.items[A_COAXT].value = "Z0, VF";
     M.n_items = A_COUNT;
     M.note = dt_adv_notes[U.sel < A_COUNT ? U.sel : 0];
-    dt_set_keys("UP", "DOWN", "BACK", "OPEN");
+    dt_set_keys("MENU", "UP", "DOWN", "OPEN");
     break;
   }
   case V_CHECK: {
@@ -534,8 +534,8 @@ static void dt_build_model(void) {
     M.uncal = !dt_cal_ok();
     const dt_saved_t *ref = U.cmp_seq ? dt_saved_find(U.cmp_seq) : NULL;
     if (!ref || ref->band != dt_band) { ref = NULL; U.cmp_seq = 0; }
-    dt_set_keys(DT_KEY_DOWN, ref ? "CLEAR" : "BAND", DT_KEY_UP, M.uncal ? "CAL" : "SAVE");
-    M.keys[4] = "MENU";
+    dt_set_keys("MENU", DT_KEY_DOWN, ref ? "CLEAR" : "BAND", DT_KEY_UP);
+    M.keys[4] = M.uncal ? "CAL" : "SAVE";
     if (ref) {
       static char title[12], lbl[24];
       strcpy(title, "COMPARE #"); dt_fmt_uint(title + 9, ref->seq);
@@ -589,7 +589,7 @@ static void dt_build_model(void) {
     M.n_items = U.multi_n;
     M.note = U.multi_busy ? "Scanning, one band at a time..." :
              "Best SWR and its frequency in MHz. Select a band to tune it. GROUP picks HF, VHF/UHF, LoRa or other.";
-    dt_set_keys("GROUP", "SCAN", "BACK", "OPEN");
+    dt_set_keys("MENU", "GROUP", "SCAN", "OPEN");
     break;
   }
   case V_GROUPS:
@@ -597,7 +597,7 @@ static void dt_build_model(void) {
     for (int i = 0; i < DT_GROUPS; i++) { M.items[i].label = dt_groups[i].name; M.items[i].value = dt_groups[i].span; }
     M.n_items = DT_GROUPS;
     M.note = "Pick a group, then a band. Bands without a calibration go straight to the calibration steps.";
-    dt_set_keys("UP", "DOWN", "BACK", "SELECT");
+    dt_set_keys(dt_band >= 0 ? "BACK" : "MENU", "UP", "DOWN", "SELECT");
     break;
   case V_BANDS: {
     M.screen = DT_SCR_LIST; M.title = dt_groups[U.group].name;
@@ -609,7 +609,7 @@ static void dt_build_model(void) {
       M.items[i].value_warn = slot < 0;
     }
     M.n_items = n;
-    dt_set_keys("UP", "DOWN", "BACK", "SELECT");
+    dt_set_keys("BACK", "UP", "DOWN", "SELECT");
     break;
   }
   case V_CAL_SETUP:
@@ -622,7 +622,7 @@ static void dt_build_model(void) {
     M.n_items = DT_CAL_PRESETS;
     if (dt_band >= 0) { M.items[DT_CAL_PRESETS].label = "This band only"; M.items[DT_CAL_PRESETS].value = dt_bands[dt_band].name; M.n_items = DT_CAL_PRESETS + 1; }
     M.note = "You need the OPEN, SHORT and LOAD from the kit. Takes about a minute, and every band in the range is then ready to measure.";
-    dt_set_keys("UP", "DOWN", "BACK", "START");
+    dt_set_keys("MENU", "UP", "DOWN", "START");
     break;
   case V_CAL_STEP:
     M.screen = DT_SCR_CAL_STEP; M.cal_name = dt_cal_name;
@@ -652,7 +652,7 @@ static void dt_build_model(void) {
       M.cal_bands = span;
     } else M.cal_bands = "-";
     M.key_wide_last = 1;
-    dt_set_keys("REDO", "MENU", "ANTENNA CHECK", NULL);
+    dt_set_keys("MENU", "REDO", "ANTENNA CHECK", NULL);
     break;
   }
   case V_SETTINGS: {
@@ -699,7 +699,7 @@ static void dt_build_model(void) {
 #else
            : "CHANGE steps through each setting. Screen: pick Flipped if the picture is upside down with the ports on top.";
 #endif
-    dt_set_keys("UP", "DOWN", "BACK", "CHANGE");
+    dt_set_keys("MENU", "UP", "DOWN", "CHANGE");
     break;
   }
   case V_ABOUT:
@@ -727,8 +727,8 @@ static void dt_build_model(void) {
       M.tune_best = U.tune_best;
       if (!(M.flags & DTM_OPEN) && !M.uncal) M.stars = dt_stars(U.tune_swr);
     }
-    dt_set_keys("STEP", "\x81", "+", "FREQ");
-    M.keys[4] = "MENU";
+    dt_set_keys("MENU", "STEP", "\x81", "+");
+    M.keys[4] = "FREQ";
     break;
   case V_CHART: {
     static const char *const titles[DT_CHART_COUNT] = {"SWR CHART", "SMITH CHART", "R + jX CHART"};
@@ -762,7 +762,7 @@ static void dt_build_model(void) {
       M.mk_f = getFrequency(k);
     }
     M.note = !M.cal ? "NO CAL: readings are rough" : "Jog moves the marker. Push: next chart";
-    dt_set_keys(DT_KEY_DOWN, "CHART", DT_KEY_UP, "MENU");
+    dt_set_keys(U.chart_adv ? "BACK" : "MENU", DT_KEY_DOWN, DT_KEY_UP, "CHART");
     break;
   }
   case V_CABLE: {
@@ -793,7 +793,7 @@ static void dt_build_model(void) {
     M.vf_key = U.vf_key; M.vf_err = U.vf_err;
     if (U.vf_edit)       dt_set_keys("CANCEL", "OK", NULL, NULL);
     else if (U.cab_pick) dt_set_keys("CANCEL", "CUSTOM", "SELECT", NULL);
-    else                 dt_set_keys("COAX", M.cab_feet ? "M" : "FT", "TABLE", "MENU");
+    else                 dt_set_keys("MENU", "COAX", M.cab_feet ? "M" : "FT", "TABLE");
     if (!U.cab_pick && !U.vf_edit) M.keys[4] = "MEASURE";
     M.key_wide_last = 1;
     break;
@@ -816,10 +816,10 @@ static void dt_build_model(void) {
     M.cx_z0 = U.cx_z0; M.cx_delay = U.cx.delay / 2;
     float lm = dt_cx_len_m();
     M.cx_vf = lm > 0 && U.cx.delay > 0 ? 2.0f * lm / (DT_C_MPS * U.cx.delay) : 0;
-    if (U.cx_step == 0)      { dt_set_keys("MENU", "STEP", "\x81", "+"); M.keys[4] = "NEXT"; }
+    if (U.cx_step == 0)      { dt_set_keys("BACK", "STEP", "\x81", "+"); M.keys[4] = "NEXT"; }
     else if (U.cx_step < 3)  { dt_set_keys("BACK", "MEASURE", NULL, NULL); M.key_wide_last = 1; }
-    else if (dt_cx_vf_ok())  dt_set_keys("AGAIN", feet ? "M" : "FT", "USE VF", "MENU");
-    else                     dt_set_keys("AGAIN", feet ? "M" : "FT", "MENU", NULL);
+    else if (dt_cx_vf_ok())  dt_set_keys("BACK", feet ? "M" : "FT", "AGAIN", "USE VF");
+    else                     dt_set_keys("BACK", feet ? "M" : "FT", "AGAIN", NULL);
     break;
   }
   case V_CABLE_TBL: {
@@ -870,8 +870,8 @@ static void dt_build_model(void) {
     M.note = n ? "COMPARE lays the saved curve under a live sweep of the same band. The newest 10 are kept."
                : "Nothing saved yet. In Antenna Check, press SAVE to keep a result to compare against later.";
     M.key_wide_last = 1;
-    if (n) dt_set_keys(U.del_armed ? "DELETE?" : "DELETE", "BACK", "COMPARE", NULL);
-    else   dt_set_keys("BACK", NULL, NULL, NULL);
+    if (n) dt_set_keys("MENU", U.del_armed ? "DELETE?" : "DELETE", "COMPARE", NULL);
+    else   dt_set_keys("MENU", NULL, NULL, NULL);
     break;
   }
   }
@@ -1827,14 +1827,15 @@ static void dt_move(int dir) {
 // Soft key k pressed on the current view
 static void dt_key(int k) {
   switch (U.view) {
-  case V_CHECK:
-    if (k == 0) dt_band_step(-1);
-    if (k == 1) {
+  case V_CHECK:                                    // MENU, down, BAND or CLEAR, up, SAVE or CAL
+    if (k == 0) dt_go(V_MENU, M_CHECK);
+    if (k == 1) dt_band_step(-1);
+    if (k == 2) {
       if (U.cmp_seq) { U.cmp_seq = 0; U.dirty = true; }   // CLEAR the saved curve
       else dt_go(V_GROUPS, 0);
     }
-    if (k == 2) dt_band_step(1);
-    if (k == 3) {
+    if (k == 3) dt_band_step(1);
+    if (k == 4) {
       if (!dt_cal_ok()) {                           // CAL: calibrate this band's range
         int sel = dt_band >= 0 ? 3 : 0;
         for (int i = 0; dt_band >= 0 && i < DT_CAL_PRESETS; i++)
@@ -1845,13 +1846,12 @@ static void dt_key(int k) {
         if (i >= 0) { U.del_armed = 0; dt_go(V_SAVED, i); }
       }
     }
-    if (k == 4) dt_go(V_MENU, M_CHECK);
     break;
   case V_MULTI:
     if (U.multi_busy) break;
-    if (k == 0) { U.multi_group = (U.multi_group + 1) % DT_GROUPS; dt_multi_reset(); U.sel = 0; U.dirty = true; dt_multi_scan(); }
-    if (k == 1) dt_multi_scan();
-    if (k == 2) dt_back();
+    if (k == 0) dt_back();
+    if (k == 1) { U.multi_group = (U.multi_group + 1) % DT_GROUPS; dt_multi_reset(); U.sel = 0; U.dirty = true; dt_multi_scan(); }
+    if (k == 2) dt_multi_scan();
     if (k == 3) dt_select();
     break;
   case V_CAL_STEP:
@@ -1862,16 +1862,16 @@ static void dt_key(int k) {
     else dt_cal_measure();
     break;
   case V_CAL_DONE:
-    if (k == 0) dt_cal_begin(U.cal_range);
-    if (k == 1) dt_go(V_MENU, M_CHECK);
+    if (k == 0) dt_go(V_MENU, M_CHECK);
+    if (k == 1) dt_cal_begin(U.cal_range);
     if (k == 2) dt_open_check();
     break;
   case V_ABOUT:
     dt_back();
     break;
   case V_SAVED:
-    if (!dt_saved_count()) { dt_back(); break; }
-    if (k == 0) {
+    if (!dt_saved_count() || k == 0) { dt_back(); break; }
+    if (k == 1) {
       if (!U.del_armed) U.del_armed = 1;            // first press asks, second deletes
       else {
         U.del_armed = 0;
@@ -1881,21 +1881,20 @@ static void dt_key(int k) {
       }
       U.dirty = true;
     }
-    if (k == 1) dt_back();
     if (k == 2) dt_saved_compare(U.sel);
     break;
   case V_TUNE:
-    if (k == 0) { U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; }
-    if (k == 1) dt_tune_move(-1);
-    if (k == 2) dt_tune_move(1);
-    if (k == 3) dt_kp_open();
-    if (k == 4) dt_go(V_MENU, M_TUNE);
+    if (k == 0) dt_go(V_MENU, M_TUNE);
+    if (k == 1) { U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; }
+    if (k == 2) dt_tune_move(-1);
+    if (k == 3) dt_tune_move(1);
+    if (k == 4) dt_kp_open();
     break;
   case V_CHART:
-    if (k == 0) { dt_band_step(-1); U.mk_set = 0; }
-    if (k == 1) { U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; }
+    if (k == 0) dt_back();
+    if (k == 1) { dt_band_step(-1); U.mk_set = 0; }
     if (k == 2) { dt_band_step(1); U.mk_set = 0; }
-    if (k == 3) dt_back();
+    if (k == 3) { U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; }
     break;
   case V_CABLE:
     if (U.cab_busy) break;
@@ -1910,10 +1909,10 @@ static void dt_key(int k) {
       if (k == 2) dt_coax_choose(U.cab_pick_sel);
       break;
     }
-    if (k == 0) dt_coax_open();
-    if (k == 1) { DT_CFG_FLAGS ^= DT_FLAG_METRES; dt_save_config(); U.dirty = true; }
-    if (k == 2) dt_go(V_CABLE_TBL, 0);
-    if (k == 3) dt_go(V_MENU, M_CABLE);
+    if (k == 0) dt_go(V_MENU, M_CABLE);
+    if (k == 1) dt_coax_open();
+    if (k == 2) { DT_CFG_FLAGS ^= DT_FLAG_METRES; dt_save_config(); U.dirty = true; }
+    if (k == 3) dt_go(V_CABLE_TBL, 0);
     if (k == 4) dt_cable_measure();
     break;
   case V_CABLE_TBL:
@@ -1929,7 +1928,7 @@ static void dt_key(int k) {
     break;
   case V_COAXT:
     if (U.cx_busy) break;
-    if (U.cx_step == 0) {                          // MENU, STEP, -, +, NEXT
+    if (U.cx_step == 0) {                          // BACK, STEP, -, +, NEXT
       if (k == 0) dt_back();
       if (k == 1) { U.cx_lstep = (U.cx_lstep + 1) % 3; U.dirty = true; }
       if (k == 2) dt_move(-1);
@@ -1939,8 +1938,9 @@ static void dt_key(int k) {
       if (k == 0) dt_back();
       if (k == 1) dt_select();
     } else {
-      bool use = dt_cx_vf_ok();
-      if (k == 0) { U.cx_step = 0; U.dirty = true; }
+      bool use = dt_cx_vf_ok();                    // BACK, M or FT, AGAIN, USE VF
+      if (k == 0) dt_go(V_ADV, A_COAXT);
+      if (k == 2) { U.cx_step = 0; U.dirty = true; }
       if (k == 1) {                                // units: keep the length the same
         float lm = dt_cx_len_m();
         DT_CFG_FLAGS ^= DT_FLAG_METRES; dt_save_config();
@@ -1948,14 +1948,13 @@ static void dt_key(int k) {
         U.cx_len10 = (int16_t)(v * 10.0f + 0.5f);
         U.dirty = true;
       }
-      if (k == 2 && use) dt_cx_use_vf();
-      if ((k == 2 && !use) || k == 3) dt_go(V_ADV, A_COAXT);
+      if (k == 3 && use) dt_cx_use_vf();
     }
     break;
-  default:                                         // lists: UP DOWN BACK SELECT
-    if (k == 0) dt_move(-1);
-    if (k == 1) dt_move(1);
-    if (k == 2) dt_back();
+  default:                                         // lists: BACK or MENU, UP, DOWN, SELECT
+    if (k == 0) dt_back();
+    if (k == 1) dt_move(-1);
+    if (k == 2) dt_move(1);
     if (k == 3) dt_select();
     break;
   }
