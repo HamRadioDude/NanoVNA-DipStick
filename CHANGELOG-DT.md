@@ -14,6 +14,8 @@
   press kHz or MHz. It can be anywhere in the sweep on screen. RESET puts the
   target back to the MODE's frequency, which is what a tap on TARGET used to
   do. The jog still nudges it.
+- The rating is drawn as five squares, as on DipStick Lite, in place of the
+  stars. What earns each step is unchanged.
 - **Fixed: a touch that never lifts could freeze DipStick.** After a tap,
   DipStick waits for the finger to lift before it reads the next one. A panel
   that kept reporting a touch held it there, and the jog did nothing either.
@@ -63,6 +65,8 @@
 - **New: type an exact TARGET in Antenna Check** (issue #68, asked for by
   doodlecomms). Tap the TARGET row for the number pad, type the frequency and
   press kHz or MHz. RESET puts the target back to the MODE's frequency.
+- The rating is drawn as five squares, as on DipStick Lite, in place of the
+  stars. What earns each step is unchanged.
 - **Fixed: a white screen on a Rev.D unit with `LCD:008000`** (issue #30,
   reported and tested by sorensandvold-spec). On a Rev.D board, for any
   screen other than `004000`, DipStick now leaves the screen as the

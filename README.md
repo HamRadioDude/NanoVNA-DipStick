@@ -130,7 +130,7 @@ report its bugs, there, not here.
 - **Calibration wizard**: an arrow points at PORT 1, then OPEN, SHORT, LOAD.
   If you attach the wrong part it tells you ("That reads like an OPEN").
   Calibrations are saved by range: HF all bands, VHF/UHF, LoRa/33cm, or one band.
-- **Antenna Check**: large SWR at your target frequency with a star rating,
+- **Antenna Check**: large SWR at your target frequency with a five-square rating,
   the best SWR and where it is (flagged when the dip is past the sweep edge),
   impedance at the target, 2:1 bandwidth, SWR at both band edges, and a
   **lengthen / shorten** hint. **MODE** (tap it or push the jog) moves the
@@ -154,8 +154,8 @@ report its bugs, there, not here.
   USE VF saves it as Cable Check's custom VF. Handy for unmarked coax and
   home-made transmission lines.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
-  multiband antennas, each with a 0-5 star rating.
-- **Tune Mode**: one frequency, live. Big SWR with a star rating, impedance, series L or C, return
+  multiband antennas, each with a rating of up to five squares.
+- **Tune Mode**: one frequency, live. Big SWR with a five-square rating, impedance, series L or C, return
   loss, |Z|, phase and Q, and an SWR meter with a best-seen mark, for adjusting a tuner, a whip or
   a matching network. Jog or the - / + keys move the frequency, or press FREQ
   to type one in (e.g. 14.074 MHz).

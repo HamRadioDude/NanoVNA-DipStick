@@ -1417,6 +1417,17 @@ int main(int argc, char **argv) {
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());
   }
+  // The rating is five squares a row: the fullest lists are 10 rated bands and 10 rated saved results
+  { dt_go(V_MULTI, 0); U.multi_group = 0; U.multi_n = dt_groups[0].count < DT_LIST_MAX ? dt_groups[0].count : DT_LIST_MAX; U.multi_busy = 0;
+    for (int i = 0; i < U.multi_n; i++) { U.multi_state[i] = 1; U.multi_swr[i] = 1.10f; U.multi_f[i] = 14200000; }
+    dt_render();
+    char b[64]; snprintf(b, sizeof b, "Multi-band Scan, every band rated: %d items, no overflow", dt_gfx_prim_count());
+    expect(b, !dt_gfx_overflow() && U.multi_n >= 10);
+    dt_multi_reset();
+    while (dt_saved_count() < DT_SAVED_MAX) { dt_go(V_CHECK, 0); loop_once(); if (dt_saved_add() < 0) break; }
+    dt_go(V_SAVED, 0); dt_render();
+    snprintf(b, sizeof b, "Saved Results, %d rated rows: %d items, no overflow", dt_saved_count(), dt_gfx_prim_count());
+    expect(b, !dt_gfx_overflow() && dt_saved_count() == DT_SAVED_MAX); }
 
   printf("15. Soft keys in every theme\n");
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
