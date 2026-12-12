@@ -14,6 +14,11 @@
  * Rev.C (DT_FV2_REVC): GigaDevice Cortex-M3 (very likely a GD32F103VE) at 84 MHz, 512 KB flash,
  * 64 KB RAM, another screen (ID 008000). The Artery-only register bits must not be used there.
  *
+ * Original NanoVNA-F (DT_F1, built with DT_FV2_REVC from ../NANOVNA_F): NEVER RUN ON A REAL UNIT. From
+ * the maker's public source (github.com/flyoob/NanoVNA-F, GPL v3): STM32F103VE, 12.288 MHz crystal,
+ * the same screen bus, screen reset, keys, touch pins and battery pin as the F V2; backlight PA2 on
+ * timer 2, buzzer PA10. The screen is left as the bootloader set it up, as on Rev.C.
+ *
  * NanoVNA-F V3 (DT_FV3): NEVER RUN ON A REAL UNIT. From the maker's stock firmware (App v0.6.0): the
  * same processor family, clock, screen bus, panels, keys, touch pins and battery pin as the F V2.
  * Different: the backlight is on PA2 and PA10 is the buzzer; the screen is always reset (PD13)
@@ -94,7 +99,17 @@ int hw_clock_init(void) {
   FLASH_ACR = 0x12;
   RCC_CR |= 1u << 16;                           /* crystal on */
   if (wait_set(&RCC_CR, 1u << 17, 1u << 17, 3000000)) {
-#ifdef DT_FV2_REVC
+#ifdef DT_F1
+    /* Original NanoVNA-F: 12.288 MHz x 6 = 73.728 MHz, APB1 /2, APB2 /2, ADC = APB2 /4 = 9.2 MHz,
+       the stock firmware's own clock plan (public source, main.c) */
+    RCC_CFGR = (4u << 18) | (1u << 16) | (4u << 8) | (4u << 11) | (1u << 14);
+    RCC_CR |= 1u << 24;
+    if (wait_set(&RCC_CR, 1u << 25, 1u << 25, 3000000)) {
+      RCC_CFGR |= 2;
+      if (wait_set(&RCC_CFGR, 0xC, 8, 3000000)) { systick(73728000); return 1; }
+      RCC_CFGR &= ~3u;
+    }
+#elif defined(DT_FV2_REVC)
     /* 12 MHz x 7 = 84 MHz, APB1 /2, APB2 /1, ADC = APB2 /8 = 10.5 MHz */
     RCC_CFGR = (5u << 18) | (1u << 16) | (4u << 8) | (3u << 14);
     RCC_CR |= 1u << 24;
@@ -144,7 +159,11 @@ void hw_gpio_init(void) {
   FSMC_BCR1 = 0x00001011;
   FSMC_BTR1 = 0x0FF00FF6;
   FSMC_BWTR1 = 0x0FFFFFFF;
-#ifdef DT_FV3
+#ifdef DT_F1
+  /* Original NanoVNA-F: the backlight (PA2, dimmed by timer 2 in the stock firmware) is left exactly as
+     the bootloader set it. PA10 is the buzzer: kept low. */
+  PIN_LO(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT2);
+#elif defined(DT_FV3)
   /* Backlight PA2 on (the stock firmware dims it with a timer; full on here). PA10 is the buzzer: kept low */
   PIN_LO(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT2);
   PIN_HI(GPIOA, 2); pin_mode(GPIOA, 2, PM_OUT2);
