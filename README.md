@@ -14,8 +14,8 @@ forgotten, and others can see what's already reported or planned.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: DT-1.13** (tested on a real H4, hardware 4.3_MS). Newer
-test builds are on the Releases page as pre-releases; each one's notes say
+**Current version: [DT-1.16](../../releases/tag/DT-1.16)** (tested on a real H4, hardware 4.3_MS). Test
+builds are on the Releases page as pre-releases; each one's notes say
 how far it has been tested. What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 

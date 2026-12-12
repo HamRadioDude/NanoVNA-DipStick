@@ -75,7 +75,7 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 
 // The main menu holds what a first-time user needs. Charts and tests that go deeper sit one
 // level down, under Advanced, so new ones never crowd the first screen.
-enum { M_CHECK, M_MULTI, M_TUNE, M_SWR, M_CABLE, M_SAVED, M_CAL, M_SETTINGS, M_ADV, M_COUNT };
+enum { M_CHECK, M_MULTI, M_TUNE, M_SWR, M_CABLE, M_SAVED, M_CAL, M_ADV, M_SETTINGS, M_COUNT };
 enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
 #define DT_VERSION "DT-1.16"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.16"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
@@ -414,8 +414,8 @@ static const char *const dt_menu_notes[] = {
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "Step-by-step open, short and load calibration on PORT 1.",
-  "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
   "The Smith and R + jX charts and Coax Test, for when you want more than SWR.",
+  "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
 };
 _Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one note per main menu entry");
 static const char *const dt_adv_notes[] = {
@@ -489,7 +489,7 @@ static void dt_build_model(void) {
     break;
   case V_MENU: {
     static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode", "SWR Chart", "Cable Check",
-                                                "Saved Results", "Calibrate", "Settings", "Advanced"};
+                                                "Saved Results", "Calibrate", "Advanced", "Settings"};
     bool any_cal = dt_own_cal();                   // starters alone still say START HERE
     M.screen = DT_SCR_MENU; M.title = "MAIN MENU"; M.numbered = 1;
     M.cal = dt_cal_state();

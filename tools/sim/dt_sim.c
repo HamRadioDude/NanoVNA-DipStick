@@ -1117,7 +1117,7 @@ int main(int argc, char **argv) {
 
   printf("11a. Advanced: the Smith and R + jX charts and Coax Test, one level down\n");
   dt_go(V_MENU, M_ADV); dt_build_model();
-  expect("main menu: 9 entries, Advanced last", M.n_items == 9 && !strcmp(M.items[M_ADV].label, "Advanced") && M_ADV == M_COUNT - 1);
+  expect("main menu: 9 entries, Advanced 8th, Settings last", M.n_items == 9 && !strcmp(M.items[M_ADV].label, "Advanced") && M_ADV == M_COUNT - 2 && !strcmp(M.items[M_SETTINGS].label, "Settings") && M_SETTINGS == M_COUNT - 1);
   expect("...the SWR Chart is on it, after Tune Mode, with the band in use", !strcmp(M.items[M_SWR].label, "SWR Chart") && M_SWR == M_TUNE + 1 && M.items[M_SWR].value && !strcmp(M.items[M_SWR].value, dt_bands[dt_band].name));
   expect("...and no other chart, and no Coax Test", ({ int bad = 0; for (int i = 0; i < M.n_items; i++) if (i != M_SWR && (strstr(M.items[i].label, "Chart") || strstr(M.items[i].label, "Coax"))) bad = 1; !bad; }));
   dt_render(); expect("menu with Advanced fits its display list", !dt_gfx_overflow()); shot("menu_advanced_row");
@@ -1392,12 +1392,12 @@ int main(int argc, char **argv) {
   dt_go(V_MENU, 0);
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();
-  row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);
-  keyl("MENU"); expect_view(V_MENU, M_SETTINGS);
   row(M_ADV, DT_MENU_ROW_H); expect_view(V_ADV, 0);
   keyl("MENU"); expect_view(V_MENU, M_ADV);
+  row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);
+  keyl("MENU"); expect_view(V_MENU, M_SETTINGS);
   keyl("DOWN"); expect("DOWN wraps to top", U.sel == M_CHECK);
-  keyl("UP"); expect("UP wraps to bottom", U.sel == M_ADV);
+  keyl("UP"); expect("UP wraps to bottom", U.sel == M_SETTINGS);
   tap(160, DT_STATUS_H + M_COUNT * DT_MENU_ROW_H + 20); expect("tap below the list does nothing", U.view == V_MENU);
 
   printf("13. Long-press back from every screen\n");
@@ -1474,10 +1474,10 @@ int main(int argc, char **argv) {
     dt_ui_landscape(true); dt_ui_landscape(false);
     expect("the classic screens are left alone", rotation == 0 && !U.dirty);
     U.active = true; }
-  printf("19. The way out is the first key on every screen: MENU goes to the main menu, BACK one step back (issue 100)\n");
+  printf("19. The way out is the far right key on every screen: MENU goes to the main menu, BACK one step back (issue 100)\n");
   {
 #define WAYOUT(what, setup, label, ok) do { setup; loop_once(); dt_build_model(); \
-      expect(what ": the first key is " label, M.keys[0] && !strcmp(M.keys[0], label)); \
+      expect(what ": the far right key is " label, M.keys[0] && !strcmp(M.keys[0], label) && dt_key_at(&M, DT_W - 2) == 0); \
       keyl(label); expect(what ": " label " leads to " #ok, (ok)); } while (0)
     dt_band = 5; dt_select_band(5); U.multi_busy = 0; U.cab_busy = 0; U.cx_busy = 0; U.cal_busy = 0;
     WAYOUT("Main menu",                dt_go(V_MENU, 0),                              "BACK",   U.view == V_CHECK);

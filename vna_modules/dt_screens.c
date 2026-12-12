@@ -137,20 +137,27 @@ static int key_count(const dt_model_t *m) {
   return n;
 }
 
-static void key_geometry(const dt_model_t *m, int k, int *x, int *w) {
+// Where the keys sit. keys[] lists the way out first (MENU, BACK or CANCEL) and
+// the main action last. On screen the way out is always the far right key and
+// the main action is the one just left of it; the rest keep their order.
+static int key_index(int n, int pos) { return n > 1 ? (pos + 1) % n : pos; }   // screen position -> index in keys[]
+
+static void key_geometry(const dt_model_t *m, int pos, int *x, int *w) {
   int n = key_count(m);
-  int units = n + (m->key_wide_last ? 1 : 0);
+  int wide = (m->key_wide_last && n > 1) ? n - 2 : -1;   // the main action takes double width
+  int units = n + (wide >= 0 ? 1 : 0);
   int u = DT_W / (units ? units : 1);
-  *x = k * u;
-  *w = (k == n - 1) ? DT_W - k * u : u;
+  *x = (pos + (wide >= 0 && pos > wide ? 1 : 0)) * u;
+  *w = (pos == n - 1) ? DT_W - *x : (pos == wide ? 2 * u : u);
 }
 
+// Which key (index in keys[]) is drawn at this x
 int dt_key_at(const dt_model_t *m, int x) {
   int n = key_count(m);
-  for (int k = 0; k < n; k++) {
+  for (int pos = 0; pos < n; pos++) {
     int kx, kw;
-    key_geometry(m, k, &kx, &kw);
-    if (x >= kx && x < kx + kw) return k;
+    key_geometry(m, pos, &kx, &kw);
+    if (x >= kx && x < kx + kw) return key_index(n, pos);
   }
   return -1;
 }
@@ -159,9 +166,9 @@ static void soft_keys(const dt_model_t *m) {
   int n = key_count(m);
   if (!n) return;
   dt_hline(0, DT_KEYS_Y, DT_W, 1, T->accent);
-  for (int k = 0; k < n; k++) {
-    int x, w;
-    key_geometry(m, k, &x, &w);
+  for (int pos = 0; pos < n; pos++) {
+    int x, w, k = key_index(n, pos);
+    key_geometry(m, pos, &x, &w);
     bool main = (k == n - 1);
     // Every key is drawn as a button (filled, outlined, a gap between keys) so it
     // reads as one in every theme; the main action is filled with the accent color
@@ -419,7 +426,12 @@ static void build_check(const dt_model_t *m) {
   } else row(y, rh, "BAND EDGES", "-", T->text);
   y += rh;
   dt_fmt_freq(b2, m->target);
-  row(y, rh, "TARGET (TAP TO TYPE)", dt_strdup(b2), T->accent_text); y += rh;
+  { // drawn as a field, so it reads as something to tap
+    const char *tv = dt_strdup(b2);
+    int tw = dt_text_width(&dt_font_body, tv) + 16;
+    dt_frame(DT_W - 6 - tw, y + 3, tw, rh - 7, 1, T->accent);
+    row(y, rh, "TARGET (TAP TO TYPE)", tv, T->accent_text); y += rh;
+  }
   // MODE is a sub of TARGET: indented, snaps the target into that band-plan segment
   row_at(y, DT_CHECK_MODE_H, 32, "MODE (TAP OR PUSH)", m->mode ? m->mode : "-", T->accent_text); y += DT_CHECK_MODE_H;
   // Action row: trim hint

@@ -74,7 +74,7 @@ typedef struct {
   // keys along the bottom (up to 5, last one is the main action); NULL = unused.
   // DT_KEY_DOWN / DT_KEY_UP draw as a triangle instead of text.
   const char *keys[5];
-  uint8_t key_wide_last;       // 1: last key takes double width (3 keys)
+  uint8_t key_wide_last;       // 1: the main action (last in keys[]) takes double width
   // antenna check
   uint8_t flags;
   float swr, r, x, swr_edge_lo, swr_edge_hi;   // swr: best (at the dip); r, x: at the dip

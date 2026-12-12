@@ -1,19 +1,23 @@
 # Dude Tested firmware changelog
 
-## DT-1.16 (4" NanoVNA-H4, experimental)
-- **MENU and BACK are always the first key, at the bottom left** (issue #100,
+## DT-1.16 (4" NanoVNA-H4)
+- **MENU and BACK are always the last key, at the bottom right** (issue #100,
   asked for by mikepesh). The key that leaves a screen sat in five different
   places, under two names. It now reads MENU when it goes to the main menu and
-  BACK when it goes one step back, and the main action stays at the bottom
-  right. Lists are BACK or MENU, UP, DOWN, then the action. Antenna Check is
-  MENU, down, BAND, up, SAVE. Tune Mode is MENU, STEP, -, +, FREQ. A chart is
-  MENU, down, up, CHART. Cable Check is MENU, COAX, FT or M, TABLE, MEASURE.
-  Holding the push still goes back, as before.
+  BACK when it goes one step back, and the main action is the key just left
+  of it. Lists are UP, DOWN, the action, then BACK or MENU. Antenna Check is
+  down, BAND, up, SAVE, MENU. Tune Mode is STEP, -, +, FREQ, MENU. A chart is
+  down, up, CHART, MENU. Cable Check is COAX, FT or M, TABLE, MEASURE, MENU.
+  Holding the push still goes back, as before. DipStick Lite 0.15 has the way
+  out at the bottom left; it moves to the right in the next Lite.
+- **Main menu: Advanced is number 8 and Settings is number 9**, so Settings
+  is last.
 - **New: type an exact TARGET in Antenna Check** (issue #68, asked for by
   doodlecomms). Tap the TARGET row for the number pad, type the frequency and
   press kHz or MHz. It can be anywhere in the sweep on screen. RESET puts the
   target back to the MODE's frequency, which is what a tap on TARGET used to
-  do. The jog still nudges it.
+  do. The jog still nudges it. The target's value is drawn in a box, so it
+  reads as something to tap.
 - The rating is drawn as five squares, as on DipStick Lite, in place of the
   stars. What earns each step is unchanged. A star rating is a common way to
   show a score, but RigExpert's analyzers use one too, and out of respect for
@@ -34,7 +38,19 @@
   turn the screen themselves and turn it back. The `msg` box is centred on
   the portrait screen; before, part of it was off the screen. By
   raveofthewaves (pull request #60).
-- Not run on a real H4 yet. DT-1.13 stays the tested version for now.
+- 176 bytes of memory freed in the calibration repair (from Specter242's
+  pull request #37).
+- Known: with a VNA Air bridge, a sweep can fail with an error on the bridge's
+  web page ("Cannot read properties of undefined"), and the bridge may then
+  reconnect. Seen on one H4 and one 2.8" H. On that setup the page reported
+  the bridge's own firmware as out of date and asked for it to be updated.
+  Whether a bridge update clears it is not confirmed yet (issue #56).
+- Known: on Saved Results, some of the data in a row can overlap. It needs
+  better formatting, and that is planned for a later build.
+- Run on a real H4 (hardware 4.3_MS) as test builds before release: flashing,
+  calibration, Antenna Check, the typed target and the Tune Mode number pad,
+  the menus, Multi-band Scan, Saved Results, Cable Check, Coax Test and Touch
+  calibration.
 
 ## DipStick Lite 0.15 (2.8" NanoVNA-H)
 - **The first full release of Lite, in two files. Install one or the other:**
@@ -103,10 +119,11 @@
   chart. Not run on a unit in this version: Cable Check and Coax Test.
 
 ## DipStick for the NanoVNA-F V2, V0.16 (experimental)
-- **MENU and BACK are always the first key, at the bottom left** (issue #100,
+- **MENU and BACK are always the last key, at the bottom right** (issue #100,
   asked for by mikepesh), as in DT-1.16 on the H4. It reads MENU when it goes
   to the main menu and BACK when it goes one step back, and the main action
-  stays at the bottom right. Holding the middle key still goes back.
+  is the key just left of it. Holding the middle key still goes back.
+- Main menu: Advanced is number 8 and Settings is number 9.
 - **New: type an exact TARGET in Antenna Check** (issue #68, asked for by
   doodlecomms). Tap the TARGET row for the number pad, type the frequency and
   press kHz or MHz. RESET puts the target back to the MODE's frequency.
