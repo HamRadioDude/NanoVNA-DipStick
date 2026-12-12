@@ -46,7 +46,7 @@ void lcd_set_rotation(uint8_t r);
 #define C_BAD    RGB565(255, 60, 60)
 #define C_KEY    RGB565(40, 40, 40)
 
-enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH };
+enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH, LV_KEYPAD };
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
 // that had it on SERIAL before DipStick went in answers nothing over USB, and
 // the stock menu that changes it is gone (issue #20), so the menu lists it.
@@ -91,6 +91,7 @@ static const struct { const char *name; float vf; } l_coax[] = {
 };
 #define L_COAX_COUNT ((int)(sizeof l_coax / sizeof l_coax[0]))
 
+#define L_KP_LEN   9                       // digits and one point in the number pad
 static const freq_t l_tune_steps[] = {1000, 10000, 100000, 1000000};
 #define L_TUNE_STEPS 4
 
@@ -110,6 +111,10 @@ static struct {
   float tune_swr, tune_r, tune_x, tune_best;
   dt_result_t res;
   dt_cable_t cab;
+  // Number pad (issue #68): the TARGET in Antenna Check, or the frequency in Tune Mode
+  char kp[L_KP_LEN + 1];
+  uint8_t kp_target;                     // 1: opened from Antenna Check, to type the TARGET
+  const char *kp_err;
 } L;
 
 bool dt_ui_active(void) { return L.active; }
@@ -404,6 +409,54 @@ static void l_tune_open(void) {
 static void l_tune_leave(void) {
   set_sweep_points(SWEEP_POINTS_MAX);
   if (dt_band >= 0) dt_select_band(dt_band);
+}
+
+//------------------------------------------------------------------------------
+// Number pad (issue #68): type the TARGET in Antenna Check, or the frequency in
+// Tune Mode, then kHz or MHz. As on the H4.
+//------------------------------------------------------------------------------
+#define L_KP_Y     92                            // top of the 3 x 4 pad
+#define L_KP_ROW_H ((L_KEYS_Y - L_KP_Y) / 4)
+static const char l_kp_keys[12] = {'1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '<'};
+
+static void l_kp_open(uint8_t target) {
+  L.kp[0] = 0; L.kp_err = NULL; L.kp_target = target;
+  l_go(LV_KEYPAD, 0);
+}
+static void l_kp_press(char c) {
+  int n = strlen(L.kp);
+  L.kp_err = NULL;
+  if (c == '<') { if (n) L.kp[n - 1] = 0; }
+  else if (n < L_KP_LEN && (c != '.' || !strchr(L.kp, '.'))) { L.kp[n] = c; L.kp[n + 1] = 0; }
+  L.live = true;
+}
+// The typed text times unit (1000 or 1000000) in Hz; all ones when it is too big for a frequency
+static freq_t l_kp_value(uint32_t unit) {
+  uint32_t whole = 0, frac = 0, scale = unit, top = 0xFFFFFFFFu / unit;
+  bool point = false;
+  for (const char *p = L.kp; *p; p++) {
+    if (*p == '.') { point = true; continue; }
+    uint32_t d = (uint32_t)(*p - '0');
+    if (point) { scale /= 10; frac += d * scale; }
+    else if ((whole = whole * 10 + d) >= top) return 0xFFFFFFFFu;
+  }
+  return whole * unit + frac;
+}
+static void l_kp_enter(uint32_t unit) {
+  uint8_t back = L.kp_target ? LV_CHECK : LV_TUNE;
+  if (!L.kp[0]) { l_go(back, 0); return; }       // nothing typed: back unchanged
+  freq_t f = l_kp_value(unit);
+  if (L.kp_target) {                             // the TARGET: anywhere in the sweep on screen
+    if (f < frequency0 || f > frequency1) { L.kp_err = "Outside this band's sweep"; L.live = true; return; }
+    dt_target_freq = f;
+    l_go(back, 0);
+    return;
+  }
+  if (f < 10000 || f > FREQUENCY_MAX) { L.kp_err = f < 10000 ? "Too low: 10 kHz or more" : "Too high for this unit"; L.live = true; return; }
+  L.tune_f = f;
+  while (L.tune_step > 0 && l_tune_steps[L.tune_step] > f / 10) L.tune_step--;   // a step that fits
+  l_go(back, 0);
+  l_tune_apply();
 }
 
 //------------------------------------------------------------------------------
@@ -714,7 +767,7 @@ static void l_check_screen(void) {
     l_row(y, "Z AT TARGET", b, C_TEXT); y += 14;
   } else y += 28;
   l_fmt_mhz(b, sizeof b, target);
-  l_row(y, "TARGET", b, C_ACCENT); y += 14;
+  l_row(y, "TARGET (TAP TO TYPE)", b, C_ACCENT); y += 14;
   // MODE sits under TARGET; tap it or push the jog to step the band-plan segment
   { int lw = l_text(16, y, 0, 1, C_MUTED, C_BG, "MODE (TAP OR PUSH)");
     l_textf(L_W - 8, y, 2, 1, C_ACCENT, C_BG, L_W - 32 - lw, dt_band >= 0 ? dt_mode_name(dt_mode) : "-"); }
@@ -733,7 +786,7 @@ static void l_check_screen(void) {
     else plot_printf(b, sizeof b, "%s %.1f%%", ratio < 1.0f ? "SHORTEN" : "LENGTHEN", pct);
     ac = pct < 0.3f && !(L.res.flags & 0x03) ? C_GOOD : C_ACCENT;
     if (L.res.flags & 0x03) sub = "The dip is outside the sweep.";
-  } else if (ok) { strcpy(b, "NO DIP"); sub = "Broadband antenna, dummy load or lossy coax."; }
+  } else if (ok) { strcpy(b, "NO DIP"); sub = "Dummy load, lossy coax or broadband."; }
   l_textf(8, y, 0, 2, ac, C_BG, L_W - 16, b);
   l_textf(8, y + 24, 0, 1, C_MUTED, C_BG, L_W - 16, sub);
   // SWR across the band, 1:1 to 3:1, with the target marked
@@ -766,7 +819,7 @@ static void l_tune_screen(void) {
   l_textf(L_W - 8, 32, 2, 1, C_MUTED, C_BG, 70, b);
   int y = 88;
   if (!l_live) l_hline(y - 4, C_LINE);
-  l_text(8, y, 0, 1, C_MUTED, C_BG, "FREQUENCY");
+  l_text(8, y, 0, 1, C_MUTED, C_BG, "FREQUENCY (TAP TO TYPE)");
   l_fmt_mhz(b, sizeof b, L.tune_f);
   l_textf(8, y + 14, 0, 2, C_ACCENT, C_BG, L_W - 16, b); y += 44;
   plot_printf(b, sizeof b, "%u kHz", (unsigned)(l_tune_steps[L.tune_step] / 1000));
@@ -1156,6 +1209,22 @@ static void l_about_screen(void) {
   l_keys("MENU", NULL, NULL, NULL);
 }
 
+static void l_keypad_screen(void) {
+  l_title(L.kp_target ? "ENTER TARGET" : "ENTER FREQUENCY", NULL);
+  if (!l_live) {
+    l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+    for (int i = 0; i < 12; i++) {
+      int x = (i % 3) * (L_W / 3), y = L_KP_Y + (i / 3) * L_KP_ROW_H;
+      char t[2] = {l_kp_keys[i], 0};
+      l_fill(x + 2, y + 2, L_W / 3 - 4, L_KP_ROW_H - 4, C_KEY);
+      l_text(x + L_W / 6, y + (L_KP_ROW_H - 20) / 2, 1, 2, C_TEXT, C_KEY, t);
+    }
+  }
+  l_textf(L_W - 10, 30, 2, 3, C_TEXT, C_BG, L_W - 20, L.kp);
+  l_textf(8, 68, 0, 1, L.kp_err ? C_WARN : C_MUTED, C_BG, L_W - 16, L.kp_err ? L.kp_err : "Type it, then press kHz or MHz.");
+  l_keys("BACK", L.kp_target ? "RESET" : NULL, "kHz", "MHz");    // RESET: the target back to the MODE's frequency
+}
+
 static void l_render(void) {
   l_live = !L.dirty;                     // only a sweep or a value change: no clear, no flash
   L.dirty = L.live = false;
@@ -1175,6 +1244,7 @@ static void l_render(void) {
     case LV_CAL_DONE:  l_cal_done_screen(); break;
     case LV_ABOUT:     l_about_screen(); break;
     case LV_HF:        l_hf_screen(); break;
+    case LV_KEYPAD:    l_keypad_screen(); break;
   }
 }
 
@@ -1196,6 +1266,7 @@ static void l_back(void) {
     case LV_TUNE: l_tune_leave(); l_go(LV_MENU, LM_TUNE); break;
     case LV_HF: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_MENU, LM_HF); break;
     case LV_CAL_STEP: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_CAL_SETUP, L.cal_range); break;
+    case LV_KEYPAD: l_go(L.kp_target ? LV_CHECK : LV_TUNE, 0); break;   // (Tune Mode keeps running under its number pad)
     case LV_COAX:
       if (L.cx_step == 1 || L.cx_step == 2) { L.cx_step--; L.cx_err = 0; L.dirty = true; break; }
       l_go(LV_MENU, LM_COAX); break;
@@ -1271,6 +1342,7 @@ static void l_select(void) {
     case LV_CHECK: dt_mode_cycle(1); L.dirty = true; break;   // jog push: next MODE (long push or MENU: back)
     case LV_CHART: case LV_SMITH: case LV_ABOUT: l_back(); break;
     case LV_HF: l_hf_zoom(); break;
+    case LV_KEYPAD: l_kp_enter(1000000); break;  // jog push: MHz
     case LV_TUNE: L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; break;
     case LV_CABLE: l_cable_measure(); break;
     case LV_COAX:                                // jog push: the main key
@@ -1368,6 +1440,12 @@ static void l_key(int k) {
       if (k == 3) l_open_check();
       break;
     case LV_ABOUT: if (k == 0) l_back(); break;
+    case LV_KEYPAD:                                 // BACK, RESET (the target only), kHz, MHz
+      if (k == 0) l_back();
+      if (k == 1 && L.kp_target) { dt_mode_apply(); l_go(LV_CHECK, 0); }
+      if (k == 2) l_kp_enter(1000);
+      if (k == 3) l_kp_enter(1000000);
+      break;
     case LV_HF:                                     // MENU, -, -, CHECK (CAL when there is no HF calibration)
       if (k == 0) l_back();
       if (k == 3) l_hf_zoom();
@@ -1385,9 +1463,14 @@ static void l_touch(int x, int y) {
     return;
   }
   if (L.view == LV_ABOUT) { if (L.about_taps < 5 && ++L.about_taps == 5) L.dirty = true; return; }
+  if (L.view == LV_KEYPAD) {
+    if (y >= L_KP_Y) l_kp_press(l_kp_keys[(y - L_KP_Y) / L_KP_ROW_H * 3 + x * 3 / L_W]);
+    return;
+  }
+  if (L.view == LV_TUNE && y >= 88 && y < 132) { l_kp_open(0); return; }   // tap FREQUENCY: type it
   if (L.view == LV_CHECK) {
     // TARGET at y=116, MODE just under it (same layout as l_check_screen)
-    if (y >= 116 && y < 130) { dt_mode_apply(); L.dirty = true; return; }
+    if (y >= 116 && y < 130) { l_kp_open(1); return; }                     // tap TARGET: type it
     if (y >= 130 && y < 146) { dt_mode_cycle(1); L.dirty = true; return; }
   }
   if (L.view == LV_COAX && L.cx_step == 0 && y >= 108 && y < 136) {   // tap STEP: 0.1, 1, 10

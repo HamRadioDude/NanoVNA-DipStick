@@ -44,8 +44,15 @@
   Antenna Check and the SWR Chart are MENU, BAND-, BAND+, BANDS. Tune Mode is
   MENU, STEP, -, +. Cable Check is MENU, COAX, FT or M, MEASURE. The
   Calibrated screen gains a MENU key. A long push still goes back.
+- **New: a number pad, to type an exact TARGET in Antenna Check** (issue #68,
+  asked for by doodlecomms) **and an exact frequency in Tune Mode.** Tap the
+  TARGET row or the FREQUENCY row, type the number and press kHz or MHz. A
+  target can be anywhere in the sweep on screen. RESET puts the target back to
+  the MODE's frequency, which is what a tap on TARGET used to do.
 - HF Overview: the ZOOM key is now CHECK, since it opens the band at the
   marker in Antenna Check. It does what it did.
+- Fixed: the line under NO DIP ran off the edge of the screen. It now reads
+  "Dummy load, lossy coax or broadband."
 - Touch cal: use the stylus or a fingernail, not a fingertip (see the FAQ).
   A fingertip gives a rough calibration, and taps then land a little off.
 - **About 4.8 KB of flash freed**, with the same pixels on every screen. Lite

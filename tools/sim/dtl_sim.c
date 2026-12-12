@@ -812,6 +812,48 @@ int main(int argc, char **argv) {
   L.dirty = false;
   dtl_ui_redraw();
   expect("after the message box a full redraw is asked, still portrait", rotation == L_ROT_PORTRAIT && L.dirty);
+  printf("10b. Number pad: type the TARGET in Antenna Check, or the frequency in Tune Mode (issue 68)\n");
+  {
+#define KP(str) do { for (const char *q = (str); *q; q++) for (int i = 0; i < 12; i++) if (l_kp_keys[i] == *q) \
+      tap((i % 3) * (L_W / 3) + 40, L_KP_Y + (i / 3) * L_KP_ROW_H + 10); } while (0)
+    l_open_band(5); dt_mode_apply(); l_go(LV_CHECK, 0); loop_once(); loop_once();
+    freq_t centre = dt_target_freq;
+    tap(120, 120); if (L.dirty || L.live) l_render();
+    expect("tapping TARGET opens the number pad, with nothing typed", L.view == LV_KEYPAD && L.kp_target && !L.kp[0]);
+    expect("keys: BACK, RESET, kHz, MHz", !strcmp(sim_keys[0], "BACK") && !strcmp(sim_keys[1], "RESET") && !strcmp(sim_keys[2], "kHz") && !strcmp(sim_keys[3], "MHz"));
+    KP("14.2"); expect("typed 14.2", !strcmp(L.kp, "14.2"));
+    KP("."); expect("a second point is ignored", !strcmp(L.kp, "14.2"));
+    KP("5<"); expect("the arrow key takes the last digit back", !strcmp(L.kp, "14.2"));
+    screen("keypad_target"); live_check("keypad_target");
+    keyl("MHz"); expect("MHz: back in Antenna Check with the target at 14.200", L.view == LV_CHECK && dt_target_freq == 14200000);
+    tap(120, 120); KP("14150"); keyl("kHz"); expect("kHz: 14150 kHz is 14.150 MHz", L.view == LV_CHECK && dt_target_freq == 14150000);
+    tap(120, 120); KP("7.1"); keyl("MHz");
+    expect("a frequency outside the sweep is refused, with a reason", L.view == LV_KEYPAD && L.kp_err && dt_target_freq == 14150000);
+    screen("keypad_target_error");
+    KP("<"); expect("typing again clears the reason", !L.kp_err);
+    keyl("BACK"); expect("BACK leaves the target unchanged", L.view == LV_CHECK && dt_target_freq == 14150000);
+    tap(120, 120); keyl("MHz"); expect("nothing typed, MHz: back unchanged", L.view == LV_CHECK && dt_target_freq == 14150000);
+    tap(120, 120); long_push(); expect("a long push in the number pad goes back to Antenna Check", L.view == LV_CHECK && dt_target_freq == 14150000);
+    tap(120, 120); KP("14.3"); push(); expect("jog push enters MHz", L.view == LV_CHECK && dt_target_freq == 14300000);
+    tap(120, 120); KP("999999999"); KP("9"); expect("nine characters at most", strlen(L.kp) == 9);
+    keyl("MHz"); expect("a number far too big is refused, not wrapped round", L.view == LV_KEYPAD && L.kp_err && dt_target_freq == 14300000);
+    keyl("RESET"); expect("RESET: the target back to the mode's frequency", L.view == LV_CHECK && dt_target_freq == centre);
+    tap(120, 140); expect("a tap on MODE still steps the mode", L.view == LV_CHECK);
+    l_tune_open(); loop_once();
+    freq_t before = L.tune_f;
+    tap(120, 100); if (L.dirty || L.live) l_render();
+    expect("Tune Mode: tapping FREQUENCY opens the number pad, with no RESET key", L.view == LV_KEYPAD && !L.kp_target && !sim_keys[1]);
+    expect("...and Tune Mode keeps sweeping its one frequency", sweep_points == SWEEP_POINTS_MIN);
+    screen("keypad_tune");
+    keyl("BACK"); expect("BACK leaves the frequency unchanged", L.view == LV_TUNE && L.tune_f == before);
+    tap(120, 100); KP("146.52"); keyl("MHz"); expect("146.52 MHz typed in Tune Mode", L.view == LV_TUNE && L.tune_f == 146520000);
+    tap(120, 100); KP("7074"); keyl("kHz"); expect("7074 kHz typed in Tune Mode", L.view == LV_TUNE && L.tune_f == 7074000);
+    tap(120, 100); KP("5"); keyl("kHz"); expect("5 kHz is refused as too low", L.view == LV_KEYPAD && L.kp_err && L.tune_f == 7074000);
+    KP("<9000"); keyl("MHz"); expect("9000 MHz is refused as too high", L.view == LV_KEYPAD && L.kp_err && L.tune_f == 7074000);
+    long_push(); expect("a long push goes back to Tune Mode", L.view == LV_TUNE && L.tune_f == 7074000);
+    long_push(); expect("...and from there to the menu", L.view == LV_MENU);
+#undef KP
+  }
   printf("11. The way out is the first key on every screen: MENU goes to the main menu, BACK one step back (issue 100)\n");
   {
 #define WAYOUT(what, setup, label, ok) do { setup; L.dirty = true; l_render(); \
@@ -835,6 +877,9 @@ int main(int argc, char **argv) {
     WAYOUT("Calibration step",       (L.cal_warn = 0, L.cal_step = 0, l_go(LV_CAL_STEP, 0)), "BACK", L.view == LV_CAL_SETUP);
     WAYOUT("Calibrated",             l_go(LV_CAL_DONE, 0),                                 "MENU", L.view == LV_MENU);
     WAYOUT("About",                  l_go(LV_ABOUT, 0),                                    "MENU", L.view == LV_MENU && L.sel == LM_ABOUT);
+    WAYOUT("Target number pad",      (l_go(LV_CHECK, 0), l_kp_open(1)),                    "BACK", L.view == LV_CHECK);
+    WAYOUT("Tune number pad",        (l_tune_open(), l_kp_open(0)),                        "BACK", L.view == LV_TUNE);
+    l_back();
 #ifdef DT_LITE_SMITH
     WAYOUT("Smith Chart",            l_go(LV_SMITH, 0),                                    "MENU", L.view == LV_MENU && L.sel == LM_SMITH);
 #endif
