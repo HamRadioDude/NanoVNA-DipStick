@@ -327,6 +327,25 @@ toggle_sweep(void)
   sweep_mode ^= SWEEP_ENABLE;
 }
 
+#if defined(__DT_UI__) && !defined(__DT_LITE__)
+// DipStick's signal generator: PORT 1 carries one steady frequency and nothing
+// is measured. level 0-3 is the chip's drive strength (2, 4, 6, 8 mA), the only
+// level control there is. The sweep's own power setting (current_props._power)
+// is left alone, so calibrations are as they were: the first sweep afterwards
+// sets its usual drive again.
+void dt_gen_set(freq_t f, uint8_t level, bool on) {
+  pause_sweep();
+  if (on) si5351_set_frequency(f, level);   // tuned before the output opens
+  si5351_rf_output(on);
+}
+
+// Back to sweeping
+void dt_gen_stop(void) {
+  si5351_rf_output(true);
+  resume_sweep();
+}
+#endif
+
 //
 //  Optimized Kaiser window functions for transform domain
 //

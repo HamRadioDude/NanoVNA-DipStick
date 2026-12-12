@@ -604,6 +604,60 @@ static void build_tune(const dt_model_t *m) {
     wrap(18, y, DT_W - 36, &dt_font_small, T->para, "FREQ or tap the frequency to type one. Jog or " MINUS " / + moves it, STEP sets the step. White line: best SWR seen.", 15);
 }
 
+#ifndef DT_V2
+// Signal generator (H4): the frequency to the hertz, whether PORT 1 is live, and
+// what is really coming out of it
+static void build_gen(const dt_model_t *m) {
+  char b1[48];
+  int y = DT_STATUS_H, h = 100;
+  highlight(y, h, m->gen_on ? T->good : T->accent);
+  dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "PORT 1 OUTPUT");
+  // 14.200 000 MHz, or 455.000 kHz under 1 MHz
+  uint32_t unit = m->tune_f >= 1000000 ? 1000000 : 1000, frac = m->tune_f % unit;
+  char *p = dt_fmt_uint(b1, m->tune_f / unit);
+  *p++ = '.';
+  for (uint32_t d = unit / 10; d; d /= 10) { *p++ = '0' + frac / d % 10; if (d == 1000) *p++ = ' '; }
+  *p = 0;
+  int w = dt_text_width(&dt_font_title, b1);
+  dt_text(18, y + 26, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b1));
+  dt_text(18 + w + 6, y + 37, &dt_font_body, T->text, DT_LEFT, unit > 1000 ? "MHz" : "kHz");
+  // ON / OFF in a box: tap it to switch
+  const char *tag = m->gen_on ? "ON" : "OFF";
+  int tw = dt_text_width(&dt_font_big, tag) + 16;
+  dt_frame(DT_W - 12 - tw, y + 24, tw, 36, 1, m->gen_on ? T->good : T->accent);
+  dt_text(DT_W - 20, y + 30, &dt_font_big, m->gen_on ? T->good : T->muted, DT_RIGHT, tag);
+  dt_text(18, y + 70, &dt_font_body, T->para, DT_LEFT, m->gen_on ? "The signal is on PORT 1" : "Off. Tap OFF or press RF ON");
+  y += h;
+  // Detail rows
+  int rh = DT_CHECK_ROW_H;
+  dt_fmt_freq(b1, m->tune_step);
+  row(y, rh, "STEP", dt_strdup(b1), T->text); y += rh;
+  p = dt_fmt_uint(b1, m->gen_level); p = cat(p, " of 4  " MDOT "  ");
+  if (m->gen_att) { p = cat(p, "about " MINUS); p = dt_fmt_uint(p, m->gen_att); cat(p, " dB"); } else cat(p, "full");
+  row(y, rh, "LEVEL", dt_strdup(b1), T->accent_text); y += rh;
+  bool harm = m->gen_harm > 1;
+  if (harm) { p = dt_fmt_uint(b1, m->gen_harm); cat(p, m->gen_harm == 3 ? "rd harmonic" : "th harmonic"); }
+  row(y, rh, "WAVEFORM", harm ? dt_strdup(b1) : "Square", T->text); y += rh;
+  if (harm) dt_fmt_freq(b1, m->tune_f / m->gen_harm);
+  row(y, rh, harm ? "STRONGER AT" : "ALSO PRESENT", harm ? dt_strdup(b1) : "odd harmonics", T->text); y += rh;
+  // Level meter: one bar per step. Tap a bar for that level
+  dt_text(DT_GEN_BAR_X, y + 8, &dt_font_small, T->muted, DT_LEFT, "OUTPUT LEVEL");
+  dt_text(DT_W - DT_GEN_BAR_X, y + 8, &dt_font_small, T->muted, DT_RIGHT, "TAP A BAR");
+  y = DT_GEN_BARS_Y;
+  for (int i = 0; i < DT_GEN_LEVELS; i++)
+    dt_rect(DT_GEN_BAR_X + i * (DT_GEN_BAR_W + DT_GEN_BAR_GAP), y, DT_GEN_BAR_W, DT_GEN_BARS_H,
+            i >= m->gen_level ? T->panel : m->gen_on ? T->good : T->muted);
+  y += DT_GEN_BARS_H + 12;
+  y += wrap(18, y, DT_W - 36, &dt_font_small, T->para, harm
+            ? "Above 300 MHz the signal is a harmonic: weaker than the main signal, which is on PORT 1 too."
+            : "A square wave: 3, 5 and 7 times the frequency come out too.", 15) + 6;
+  y += wrap(18, y, DT_W - 36, &dt_font_small, T->para,
+            "No attenuator inside: LEVEL has four steps. For a weaker signal add an attenuator on PORT 1.", 15) + 6;
+  wrap(18, y, DT_W - 36, &dt_font_small, T->para,
+       "Tap the frequency to type one. Jog or " MINUS " / + moves it, push the jog for the next STEP.", 15);
+}
+#endif
+
 static const char *const cal_part[3] = {"OPEN", "SHORT", "LOAD"};
 
 #if defined(DT_HOST_PORT_ARROW)
@@ -1331,5 +1385,8 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_CABLE:    status_bar(m); build_cable(m); break;
     case DT_SCR_HELP:     status_bar(m); build_help(m); break;
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
+#ifndef DT_V2
+    case DT_SCR_GEN:      status_bar(m); build_gen(m); soft_keys(m); break;
+#endif
   }
 }

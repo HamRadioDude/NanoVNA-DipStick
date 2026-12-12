@@ -144,6 +144,16 @@ No. A NanoVNA measures antennas and cables by sending out its own small
 signal. Never connect a transmitter to it: that can damage it. For power you
 need an RF power meter, or a tinySA with enough attenuation in line.
 
+## Can I use it as a signal generator?
+
+On the 4" H4, yes: Advanced → Signal Generator puts one steady frequency on
+PORT 1, from 50 kHz to 2.7 GHz. It is a simple test signal, not a lab
+generator. The output is a square wave, so 3, 5 and 7 times the frequency
+come out as well, and above 300 MHz the frequency you set is itself one of
+those harmonics. LEVEL has four steps, about 11 dB from the weakest to full;
+the level is not calibrated in dBm. For anything weaker, such as testing a
+receiver's sensitivity, add an attenuator on PORT 1.
+
 ## Is there a Smith chart on the 2.8" H? Why "Lite"?
 
 The H's chip has about a third of the H4's room, so Lite cannot hold

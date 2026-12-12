@@ -184,6 +184,11 @@ report its bugs, there, not here.
   loss, |Z|, phase and Q, and an SWR meter with a best-seen mark, for adjusting a tuner, a whip or
   a matching network. Jog or the - / + keys move the frequency, or press FREQ
   to type one in (e.g. 14.074 MHz).
+- **Signal Generator** (Advanced, 4" H4): one steady frequency on PORT 1, 50 kHz
+  to 2.7 GHz, as a test signal for a receiver, a filter or a cable. Four output
+  levels about 11 dB apart from first to last (the generator chip's drive
+  strengths: there is no attenuator inside). It is a square wave, and above
+  300 MHz a harmonic; the screen says which.
 - **SD card backup** (H4 hardware 4.3 and later): Settings > Back up to SD saves
   every calibration to the card's `DIPSTICK` folder; Restore from SD brings them
   back. With nothing calibrated, DipStick loads them from the card on first start.

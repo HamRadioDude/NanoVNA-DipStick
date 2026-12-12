@@ -1132,6 +1132,10 @@ void dt_ui_start(void);             // called once at boot
 void dt_ui_enter(void);             // switch from the classic screens to the DT screens
 void *plot_scratch_memory(uint32_t *size);
 void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);
+// Signal generator (main.c): one steady frequency on PORT 1, sweep paused.
+// level 0-3: the chip's four drive strengths, weakest first
+void dt_gen_set(freq_t f, uint8_t level, bool on);
+void dt_gen_stop(void);                // output on again, back to sweeping
 #endif
 
 #endif

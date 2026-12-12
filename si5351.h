@@ -93,3 +93,5 @@ void si5351_set_tcxo(uint32_t xtal);
 // Get info functions
 uint32_t si5351_get_frequency(void);
 uint32_t si5351_get_harmonic_lvl(uint32_t f);
+uint32_t si5351_get_harmonic(uint32_t f);
+void si5351_rf_output(bool on);
