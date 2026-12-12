@@ -81,7 +81,32 @@ typedef struct {
   float t_swr, t_r, t_x;       // at the target frequency (the big number and the impedance row)
   uint32_t f_dip, bw, target, f0, f1, band_lo, band_hi;
   const char *mode;            // operating mode under TARGET (CW / SSB / ...), or NULL
-  float curve[DT_CURVE_MAX];   // SWR across the sweep
+  // Each frame builds exactly one screen. The chart, list, cable picker,
+  // calibration summary and antenna-check curve are mutually exclusive.
+  union {
+#ifdef DT_H_SD
+    struct { float ca[DT_CHART_MAX], *cb; };
+#else
+    struct { float ca[DT_CHART_MAX], cb[DT_CHART_MAX]; };
+#endif
+    struct {
+      dt_item_t items[DT_LIST_MAX];
+#ifdef DT_H_SD
+      union {
+        char loss_text[12][32];
+        struct { char result_labels[10][16], result_values[10][20]; };
+      };
+#endif
+    };
+    struct {
+      float curve[DT_CURVE_MAX];
+#ifdef DT_H_SD
+      uint16_t comparison[DT_CURVE_MAX];
+#endif
+    };
+    struct { const char *coax_name[DT_COAX_LIST_MAX]; float coax_vf[DT_COAX_LIST_MAX]; };
+    const char *cal_band_list[12];
+  };
   uint8_t curve_n;
   uint8_t stamp;               // DUDE APPROVED easter egg visible
   uint8_t uncal;               // no calibration loaded: show a warning instead of the trim hint
@@ -97,8 +122,6 @@ typedef struct {
   // charts (also use f0, f1, band_lo, band_hi; marker values in swr, r, x)
   uint8_t chart, chart_n, mk;  // chart type, samples, marker sample
   uint32_t mk_f;               // marker frequency
-  float ca[DT_CHART_MAX];      // SWR / gamma real / R
-  float cb[DT_CHART_MAX];      // -    / gamma imag / X
   // cable check
   uint8_t cab_flags;           // DT_CABLE_* (0 = not measured yet), plus busy below
   uint8_t cab_busy, cab_feet, cab_nocal;
@@ -111,8 +134,6 @@ typedef struct {
   uint8_t cab_band_hf;         // the band in use is below 45 MHz
   // coax selector pushed up over the rows (coax_open)
   uint8_t coax_open, coax_n, coax_sel;
-  const char *coax_name[DT_COAX_LIST_MAX];
-  float coax_vf[DT_COAX_LIST_MAX];
   // custom velocity factor keypad (0.XX, the leading 0. is fixed)
   uint8_t vf_edit, vf_n, vf_d0, vf_d1, vf_key, vf_err;
   // coax test
@@ -125,7 +146,6 @@ typedef struct {
   const char *kp_text;         // digits typed so far
   const char *kp_err;          // why the last entry was refused, or NULL
   // list screens (menu, bands, setup, settings)
-  dt_item_t items[DT_LIST_MAX];
   uint8_t n_items, sel, numbered;
   const char *note;            // description under the list
 #ifdef DT_FV2
@@ -141,7 +161,6 @@ typedef struct {
   uint32_t cal_lo, cal_hi;
   uint16_t cal_points;
   const char *cal_bands;       // e.g. "160m - 10m"
-  const char *cal_band_list[12];
   uint8_t cal_band_n;
   // about
   const char *version;

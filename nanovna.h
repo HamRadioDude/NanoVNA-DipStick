@@ -49,7 +49,7 @@
 // Add RTC backup registers support (restores the last sweep at power-on).
 // Off on the H4: DipStick picks the band itself, and a restored point count
 // from a 401-point build could overrun the 201-point arrays.
-#ifndef NANOVNA_F303
+#if !defined(NANOVNA_F303) && !defined(DT_H_SD)
 #define __USE_BACKUP__
 #endif
 // Add SD card support, req enable RTC (additional settings for file system see FatFS lib ffconf.h)
@@ -57,7 +57,7 @@
 // Use unique serial string for USB
 #define __USB_UID__
 // If enabled serial in halconf.h, possible enable serial console control (off in the DT build: USB still works)
-#ifndef NANOVNA_F303
+#if !defined(NANOVNA_F303) && !defined(DT_H_SD)
 #define __USE_SERIAL_CONSOLE__
 #endif
 // Add show y grid line values option
@@ -96,7 +96,7 @@
 #define __VNA_MEASURE_MODULE__
 // DipStick only: the H4 build has no Classic Mode. DipStick draws every screen;
 // the NanoVNA-D graph engine, menus and keypads are not built (see dt_plot.c)
-#ifdef NANOVNA_F303
+#if defined(NANOVNA_F303) || defined(DT_H_SD)
 #define __DT_ONLY__
 #else
 // DipStick Lite for the 2.8" NanoVNA-H: landscape, the stock LCD code and fonts
@@ -120,7 +120,9 @@
 // If SD card enabled
 #ifdef __USE_SD_CARD__
 // Allow run commands from SD card (config.ini in root)
+#ifndef DT_H_SD
 #define __SD_CARD_LOAD__
+#endif
 // Classic-only SD extras, left out of the H4 build to make room for DipStick
 #ifndef NANOVNA_F303
 // Allow screenshots in TIFF format
@@ -150,7 +152,7 @@
 #endif
 // Dude Tested antenna analyzer screen + ham band presets
 // (H4 only for now; the 2.8" H needs the lite feature profile to fit)
-#if defined(NANOVNA_F303) || defined(__DT_LITE__)
+#if defined(NANOVNA_F303) || defined(__DT_LITE__) || defined(DT_H_SD)
 #define __DT_ANALYZER__
 #endif
 #endif
@@ -200,7 +202,11 @@
 #define USE_VARIABLE_OFFSET
 
 // Maximum sweep point count (limit by flash and RAM size)
+#ifdef DT_H_SD
+#define SWEEP_POINTS_MAX         401
+#else
 #define SWEEP_POINTS_MAX         101
+#endif
 #endif
 // Minimum sweep point count
 #define SWEEP_POINTS_MIN         21
@@ -315,7 +321,9 @@ typedef uint32_t freq_t;
 #define POINTS_COUNT_DEFAULT   SWEEP_POINTS_MAX
 #endif
 
+#ifndef DT_H_SD
 extern float measured[2][SWEEP_POINTS_MAX][2];
+#endif
 
 #define CAL_TYPE_COUNT  5
 #define CAL_LOAD        0
@@ -1115,11 +1123,14 @@ float dt_swr_at_freq(freq_t f);
 // Full-screen DT interface (portrait)
 #define __DT_UI__
 bool dt_ui_active(void);
+#ifdef DT_H_SD
+bool dt_ui_collecting_standards(void);
+#endif
 bool dt_ui_draw(uint16_t redraw);   // called from draw_all(), true if it drew the screen
 void dt_ui_start(void);             // called once at boot
 void dt_ui_enter(void);             // switch from the classic screens to the DT screens
 void *plot_scratch_memory(uint32_t *size);
-void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);
+bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);
 #endif
 
 #endif
@@ -1165,6 +1176,16 @@ typedef struct config {
   uint32_t checksum;
 } config_t;
 
+#ifdef DT_H_SD
+// Binary16 storage only; the correction and interpolation math uses float.
+#ifdef __arm__
+typedef __fp16 cal_sample_t;
+#else
+typedef _Float16 cal_sample_t;
+#endif
+#else
+typedef float cal_sample_t;
+#endif
 typedef struct properties {
   uint32_t magic;
   freq_t   _frequency0;          // sweep start frequency
@@ -1192,12 +1213,34 @@ typedef struct properties {
   float    _portz;               // Used for port-z renormalization
   float    _cal_load_r;          // Used as calibration standard LOAD R value (calculated in renormalization procedure)
   uint32_t _reserved1[7];
-  float    _cal_data[CAL_TYPE_COUNT][SWEEP_POINTS_MAX][2]; // Put at the end for faster access to others data from struct
+#ifdef DT_H_SD
+#define HSD_CAL_WINDOW 48
+  union {
+    cal_sample_t _cal_data[CAL_TYPE_COUNT][SWEEP_POINTS_MAX][2];
+    struct {
+      float samples[2][SWEEP_POINTS_MAX][2];
+      cal_sample_t window[CAL_TYPE_COUNT][HSD_CAL_WINDOW][2];
+      int16_t coax_open[101][2];
+    };
+    float fft_work[SWEEP_POINTS_MAX + FFT_SIZE][2];
+  };
+#else
+  cal_sample_t _cal_data[CAL_TYPE_COUNT][SWEEP_POINTS_MAX][2];
+#endif
   uint32_t checksum;
 } properties_t;
 
 extern config_t config;
 extern properties_t current_props;
+#ifdef DT_H_SD
+#define measured current_props.samples
+extern bool hsd_cal_resident, hsd_samples_valid, hsd_coax_valid;
+bool hsd_edit_cal(void);
+bool hsd_begin_measurement(void);
+const cal_sample_t (*hsd_cal_window(int first, int last, int *base))[HSD_CAL_WINDOW][2];
+void hsd_drop_window(void);
+void hsd_stream(bool active);
+#endif
 
 void set_trace_type(int t, int type, int channel);
 void set_trace_channel(int t, int channel);
@@ -1324,7 +1367,11 @@ typedef uint16_t pixel_t;
 #define LCD_PIXEL_SIZE        2
 // Cell size, depends from spi_buffer size, CELLWIDTH*CELLHEIGHT*sizeof(pixel) <= sizeof(spi_buffer)
 #define CELLWIDTH  (64/DISPLAY_CELL_BUFFER_COUNT)
+#ifdef DT_H_SD
+#define CELLHEIGHT (17) // 2176 bytes: FFT, two display rows, or result page plus FatFS
+#else
 #define CELLHEIGHT (32)
+#endif
 #endif
 
 // Define size of screen buffer in pixel_t (need for cell w * h * count)
@@ -1491,7 +1538,7 @@ void     lcd_set_flip(bool flip);
 #include "../FatFs/diskio.h"
 
 // Buffers for SD card use spi_buffer
-#if SPI_BUFFER_SIZE < 2048
+#if SPI_BUFFER_SIZE < 2048 && !defined(DT_H_SD)
 #error "SPI_BUFFER_SIZE for SD card support need size >= 2048"
 #else
 // Fat file system work area (at the end of spi_buffer)
@@ -1582,7 +1629,7 @@ const properties_t *get_properties(uint32_t id);
 int config_save(void);
 int config_recall(void);
 
-void clear_all_config_prop_data(void);
+int clear_all_config_prop_data(void);
 
 /*
  * ui.c

@@ -23,14 +23,16 @@
 #include "nanovna.h"
 #include <string.h>
 
-_Static_assert(sizeof(properties_t) <= SAVE_PROP_CONFIG_SIZE, "calibration must fit its flash slot");
-
 // Where the calibration area starts, as an absolute linker symbol: the linker
 // script checks that its flash regions agree (the two are set separately)
 #define DT_STR_(x) #x
 #define DT_STR(x)  DT_STR_(x)
 __asm__(".global __dt_save_area\n\t.equ __dt_save_area, " DT_STR(SAVE_PROP_CONFIG_ADDR));
 
+#ifdef DT_H_SD
+#include "vna_modules/dt_sd_store.c"
+#else
+_Static_assert(sizeof(properties_t) <= SAVE_PROP_CONFIG_SIZE, "calibration must fit its flash slot");
 uint16_t lastsaveid = 0;
 #if SAVEAREA_MAX >= 8
 #error "Increase checksum_ok type for save more cache slots"
@@ -128,10 +130,12 @@ int caldata_recall(uint32_t id) {
   return 0;
 }
 
-void clear_all_config_prop_data(void) {
+int clear_all_config_prop_data(void) {
   lastsaveid = NO_SAVE_SLOT;
   checksum_ok = 0;
   // unlock and erase flash pages
   flash_erase_pages(SAVE_PROP_CONFIG_ADDR, SAVE_FULL_AREA_SIZE);
+  return 0;
 }
+#endif
 

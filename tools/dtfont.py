@@ -21,7 +21,8 @@ import os
 # Atkinson Hyperlegible TTFs: set ATK_DIR, or put them in ./fontwork
 _ATK_DIR = os.environ.get('ATK_DIR', 'fontwork')
 ATK = {400: os.path.join(_ATK_DIR, 'atkinson-400.ttf'), 700: os.path.join(_ATK_DIR, 'atkinson-700.ttf')}
-DEJAVU = {400: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', 700: '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'}
+_DEJAVU_DIR = os.environ.get('DEJAVU_DIR', '/usr/share/fonts/truetype/dejavu')
+DEJAVU = {400: os.path.join(_DEJAVU_DIR, 'DejaVuSans.ttf'), 700: os.path.join(_DEJAVU_DIR, 'DejaVuSans-Bold.ttf')}
 EXTRA = {0x7F: ('Ω', 'dejavu'), 0x80: ('·', 'atk'), 0x81: ('−', 'atk'), 0x82: ('°', 'atk'), 0x83: ('–', 'atk'), 0x84: ('★', 'dejavu')}
 ASCII = ''.join(chr(c) for c in range(0x20, 0x7F))
 
@@ -130,7 +131,7 @@ def emit(fonts, cpath, hpath, scale=1.0):
         total += size
         print(f'{n:14s} {"rle" if f["rle"] else "raw"} {f["weight"]} {f["size"]:3d}px  glyphs {len(f["glyphs"]):3d}  {size/1024:6.1f} KB', file=sys.stderr)
     print(f'total {total/1024:.1f} KB', file=sys.stderr)
-    open(cpath, 'w').write('\n'.join(c) + '\n')
+    open(cpath, 'w').write('\n'.join(c))
     if hpath:
         open(hpath, 'w').write('\n'.join(h) + '\n')
 
@@ -139,6 +140,24 @@ if __name__ == '__main__':
     # dtfont.py [outdir]            -> dt_fonts.c and dt_fonts.h (the H4 and the 2.8" NanoVNA-H)
     # dtfont.py [outdir] 1.5        -> dt_fonts_x15.c only (same names and header, bigger glyphs)
     out = sys.argv[1] if len(sys.argv) > 1 else '.'
+    if sys.argv[2:] == ['hsd']:
+        # Actual panel pixels. Give small labels enough ink rather than
+        # decimating the thin 11px H4 font to seven pixels.
+        sizes = {'huge': 47, 'big': 15, 'body': 11, 'bodyb': 11,
+                 'small': 10, 'star16': 12, 'star24': 17}
+        fonts = []
+        for name, weight, size, charset, rle in FONTS:
+            role = name.removeprefix('dt_font_')
+            if role not in sizes:
+                continue
+            f = render_font(name, 700 if role == 'small' else weight, sizes[role], charset, rle)
+            # Layout heights are in the 480-row coordinate system; glyph
+            # offsets, bitmaps and advances are already in physical pixels.
+            f['height'] = (3 * f['height'] + 1) // 2
+            f['ascent'] = (3 * f['ascent'] + 1) // 2
+            fonts.append(f)
+        emit(fonts, f'{out}/dt_fonts_hsd.c', None)
+        sys.exit()
     scale = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
     if scale == 1.0:
         emit([render_font(*f) for f in FONTS], f'{out}/dt_fonts.c', f'{out}/dt_fonts.h')

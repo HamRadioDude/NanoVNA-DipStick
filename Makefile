@@ -12,6 +12,20 @@ ifeq ($(TARGET),)
 endif
 #TARGET=F303
 
+# Opt-in SD-backed 2.8" build. Never reuse objects from either Lite profile.
+ifeq ($(HSD),1)
+ ifneq ($(TARGET),F072)
+  $(error HSD=1 requires TARGET=F072)
+ endif
+ ifneq ($(filter 1,$(SMITH) $(DT_DEBUG)),)
+  $(error HSD=1 is a separate profile; do not combine it with SMITH=1 or DT_DEBUG=1)
+ endif
+ BUILDDIR = build/hsd
+ DEPDIR = $(BUILDDIR)/.dep
+ USE_OPT = -Os -ggdb -fomit-frame-pointer --specs=nano.specs -std=c11 -mfp16-format=ieee
+ USE_LTO = yes
+endif
+
 # Compiler options here.
 ifeq ($(USE_OPT),)
  ifeq ($(TARGET),F303)
@@ -166,7 +180,13 @@ CSRC = $(STARTUPSRC) \
        fonts/Font11x14.c \
        usbcfg.c \
        main.c common.c si5351.c tlv320aic3204.c dsp.c plot.c ui.c lcd.c data_storage.c hardware.c vna_math.c \
-       vna_modules/dt_gfx.c vna_modules/dt_fonts.c vna_modules/dt_screens.c
+       vna_modules/dt_gfx.c vna_modules/dt_screens.c
+
+ifeq ($(HSD),1)
+CSRC += vna_modules/dt_fonts_hsd.c
+else
+CSRC += vna_modules/dt_fonts.c
+endif
 
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
@@ -262,6 +282,12 @@ ifeq ($(SMITH),1)
  UDEFS+= -DDT_LITE_SMITH
 endif
 #Enable if use RTC and need auto select source LSE or LSI
+ifeq ($(HSD),1)
+ PROJECT = H-SD
+ UDEFS += -DDT_H_SD
+ UDEFS += -DHAL_USE_SERIAL=FALSE
+ USE_LDOPT += --defsym=__h_sd=1
+endif
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 # DipStick debug build (crash screen + dtlog): make TARGET=F303 DT_DEBUG=1
 ifeq ($(DT_DEBUG),1)
@@ -290,8 +316,8 @@ ULIBS = -lm
 RULESPATH = $(CHIBIOS)/os/common/startup/ARMCMx/compilers/GCC
 include $(RULESPATH)/rules.mk
 
-flash: build/$(PROJECT).bin
-	dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/$(PROJECT).bin
+flash: $(BUILDDIR)/$(PROJECT).bin
+	dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D $<
 
 dfu:
 	-@printf "reset dfu\r" >/dev/cu.usbmodem401

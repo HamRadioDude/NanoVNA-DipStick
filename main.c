@@ -127,7 +127,11 @@ uint8_t sweep_mode = SWEEP_ENABLE;
 // current sweep point (used for continue sweep if user break)
 static uint16_t p_sweep = 0;
 // Sweep measured data
+#ifndef DT_H_SD
 float measured[2][SWEEP_POINTS_MAX][2];
+#else
+static int collect_term = -1; // direct ADC destination while the union holds standards
+#endif
 
 #undef VERSION
 #define VERSION "1.2.52"
@@ -243,10 +247,15 @@ static THD_WORKING_AREA(waThread1, 1280);   // Lite draws from here too; the H h
 #else
 static THD_WORKING_AREA(waThread1, 1024);
 #endif
+static void init_instrument(void);
 static THD_FUNCTION(Thread1, arg)
 {
   (void)arg;
   chRegSetThreadName("sweep");
+#ifdef DT_H_SD
+  // Card mounting and calibration verification need the larger sweep stack.
+  init_instrument();
+#endif
 #ifdef __FLIP_DISPLAY__
 #ifdef __DT_ONLY__
   // DipStick rotates the screen, touch and jog itself (Settings -> Screen).
@@ -271,6 +280,12 @@ static THD_FUNCTION(Thread1, arg)
   while (1) {
     bool completed = false;
     uint16_t mask = get_sweep_mask();
+#ifdef DT_H_SD
+    // The wizard collects a standard on demand. An idle background sweep
+    // between OPEN and SHORT would page the unfinished calibration to SD.
+    if (dt_ui_collecting_standards()) chThdSleepMilliseconds(10);
+    else
+#endif
     if (sweep_mode&(SWEEP_ENABLE|SWEEP_ONCE)) {
       completed = sweep(true, mask);
       sweep_mode&=~SWEEP_ONCE;
@@ -288,6 +303,9 @@ static THD_FUNCTION(Thread1, arg)
     ui_process();
     sweep_mode&=~SWEEP_UI_MODE;
     // Process collected data, calculate trace coordinates and plot only if scan completed
+#ifdef DT_H_SD
+    if (!hsd_samples_valid) completed = false; // UI may just have collected a standard
+#endif
     if (completed) {
 #ifdef __USE_SMOOTH__
 //    START_PROFILE;
@@ -405,12 +423,15 @@ static float kaiser_window_ext(uint32_t k, uint32_t n, uint16_t beta) {
   return bessel_I0_ext((float)k / n);
 }
 
+#ifdef DT_H_SD
+__attribute__((noinline))
+#endif
 static void
 transform_domain(uint16_t ch_mask)
 {
   // use spi_buffer as temporary buffer and calculate ifft for time domain
   // Need 2 * sizeof(float) * FFT_SIZE bytes for work
-#if 2*4*FFT_SIZE > (SPI_BUFFER_SIZE * LCD_PIXEL_SIZE)
+#if !defined(DT_H_SD) && 2*4*FFT_SIZE > (SPI_BUFFER_SIZE * LCD_PIXEL_SIZE)
 #error "Need increase spi_buffer or use less FFT_SIZE value"
 #endif
   int i;
@@ -472,7 +493,19 @@ transform_domain(uint16_t ch_mask)
   for (int ch = 0; ch < 2; ch++,ch_mask>>=1) {
     if ((ch_mask&1)==0) continue;
     // Prepare data in tmp buffer (use spi_buffer), apply window function and constant correction factor
+#ifdef DT_H_SD
+    if (hsd_cal_resident) return;
+    // Pad in place. CH0's tail overlaps the beginning of CH1; CH1's tail
+    // borrows the calibration window, which is reloaded on the next sweep.
+    const unsigned tail = (FFT_SIZE - SWEEP_POINTS_MAX) * sizeof measured[0][0];
+    _Static_assert(offsetof(properties_t, coax_open) >= offsetof(properties_t, fft_work) +
+                   sizeof current_props.fft_work, "FFT must preserve the coax reference");
+    if (ch == 0) memcpy(spi_buffer, measured[1], tail);
+    hsd_drop_window();
+    float *tmp = current_props.fft_work[ch * SWEEP_POINTS_MAX];
+#else
     float* tmp  = (float*)spi_buffer;
+#endif
     float *data = measured[ch][0];
     for (i = 0; i < sweep_points; i++) {
 #ifdef USE_FFT_WINDOW_BUFFER
@@ -508,8 +541,11 @@ transform_domain(uint16_t ch_mask)
         }
       }
     }
-    // Copy data back
+#ifdef DT_H_SD
+    if (ch == 0) memcpy(measured[1], spi_buffer, tail);
+#else
     for (i = 0; i < 2 * sweep_points; i++) data[i] = tmp[i];
+#endif
   }
 }
 
@@ -760,8 +796,8 @@ VNA_SHELL_FUNCTION(cmd_saveconfig)
 {
   (void)argc;
   (void)argv;
-  config_save();
-  shell_printf("Config saved" VNA_SHELL_NEWLINE_STR);
+  shell_printf(config_save() ? "Config save failed" VNA_SHELL_NEWLINE_STR :
+                               "Config saved" VNA_SHELL_NEWLINE_STR);
 }
 
 VNA_SHELL_FUNCTION(cmd_clearconfig)
@@ -776,7 +812,10 @@ VNA_SHELL_FUNCTION(cmd_clearconfig)
     return;
   }
 
-  clear_all_config_prop_data();
+  if (clear_all_config_prop_data()) {
+    shell_printf("Could not clear stored data." VNA_SHELL_NEWLINE_STR);
+    return;
+  }
   shell_printf("Config and all cal data cleared." VNA_SHELL_NEWLINE_STR \
                "Do reset manually to take effect. Then do touch cal and save." VNA_SHELL_NEWLINE_STR);
 }
@@ -785,16 +824,26 @@ VNA_SHELL_FUNCTION(cmd_data)
 {
   int i;
   int sel = 0;
-  float (*array)[2];
   if (argc == 1)
     sel = my_atoi(argv[0]);
   if (sel < 0 || sel >=7)
     goto usage;
 
-  array = sel < 2 ? measured[sel] : cal_data[sel-2];
-
-  for (i = 0; i < sweep_points; i++)
-    shell_printf("%f %f" VNA_SHELL_NEWLINE_STR, array[i][0], array[i][1]);
+  for (i = 0; i < (sel < 2 ? sweep_points : cal_sweep_points); i++) {
+#ifdef DT_H_SD
+    if (sel < 2 && !hsd_samples_valid) return;
+    if (sel >= 2 && !hsd_cal_resident) {
+      int base;
+      const cal_sample_t (*w)[HSD_CAL_WINDOW][2] = hsd_cal_window(i, i, &base);
+      if (!w) return;
+      shell_printf("%f %f" VNA_SHELL_NEWLINE_STR, (float)w[sel-2][i-base][0], (float)w[sel-2][i-base][1]);
+      continue;
+    }
+#endif
+    float re = sel < 2 ? measured[sel][i][0] : cal_data[sel-2][i][0];
+    float im = sel < 2 ? measured[sel][i][1] : cal_data[sel-2][i][1];
+    shell_printf("%f %f" VNA_SHELL_NEWLINE_STR, re, im);
+  }
   return;
 usage:
   shell_printf("usage: data [array]" VNA_SHELL_NEWLINE_STR);
@@ -1194,6 +1243,10 @@ static bool sweep(bool break_on_operation, uint16_t mask)
   if (p_sweep>=sweep_points || break_on_operation == false) RESET_SWEEP;
   if (break_on_operation && mask == 0)
     return false;
+#ifdef DT_H_SD
+  if (collect_term < 0 && !hsd_begin_measurement()) return false;
+  hsd_stream(true);
+#endif
   float data[4];
   float c_data[CAL_TYPE_COUNT][2];
   // Blink LED while scanning
@@ -1205,14 +1258,20 @@ static bool sweep(bool break_on_operation, uint16_t mask)
   // Wait some time for stable power
   int st_delay = DELAY_SWEEP_START;
   int bar_start = 0;
-  int interpolation_idx;
 
   for (; p_sweep < sweep_points; p_sweep++) {
     freq_t frequency = getFrequency(p_sweep);
+    int interpolation_idx = mask & SWEEP_USE_INTERPOLATION ? -1 : p_sweep;
+#ifdef DT_H_SD
+    // No SD traffic while acquiring either RF sample.
+    if (mask & SWEEP_APPLY_CALIBRATION) {
+      cal_interpolate(interpolation_idx, frequency, c_data);
+      if (!(cal_status & CALSTAT_APPLY)) { RESET_SWEEP; break; }
+    }
+#endif
     // Need made measure - set frequency
     if (mask & (SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE)) {
       delay = set_frequency(frequency);
-      interpolation_idx = mask & SWEEP_USE_INTERPOLATION ? -1 : p_sweep;
     }
     // CH0:REFLECTION, reset and begin measure
     if (mask & SWEEP_CH0_MEASURE) {
@@ -1220,8 +1279,10 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       DSP_START(delay+st_delay);
       delay = DELAY_CHANNEL_CHANGE;
       // Get calibration data
+#ifndef DT_H_SD
       if (mask & SWEEP_APPLY_CALIBRATION)
         cal_interpolate(interpolation_idx, frequency, c_data);
+#endif
       //================================================
       // Place some code thats need execute while delay
       //================================================
@@ -1235,8 +1296,10 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       tlv320aic3204_select(1);
       DSP_START(delay+st_delay);
       // Get calibration data, only if not do this in 0 channel wait
+#ifndef DT_H_SD
       if ((mask & SWEEP_APPLY_CALIBRATION) && !(mask & SWEEP_CH0_MEASURE))
         cal_interpolate(interpolation_idx, frequency, c_data);
+#endif
       //================================================
       // Place some code thats need execute while delay
       //================================================
@@ -1248,6 +1311,13 @@ static bool sweep(bool break_on_operation, uint16_t mask)
 #ifdef __VNA_Z_RENORMALIZATION__
     if (mask & SWEEP_USE_RENORMALIZATION)
       apply_renormalization(data, mask);
+#endif
+#ifdef DT_H_SD
+    if (collect_term >= 0) {
+      int v = mask & SWEEP_CH0_MEASURE ? 0 : 2;
+      cal_data[collect_term][p_sweep][0] = data[v];
+      cal_data[collect_term][p_sweep][1] = data[v+1];
+    } else
 #endif
     if (p_sweep < SWEEP_POINTS_MAX){
       if (mask & SWEEP_CH0_MEASURE) {
@@ -1281,6 +1351,10 @@ static bool sweep(bool break_on_operation, uint16_t mask)
 //  STOP_PROFILE;
   // blink LED while scanning
   palSetPad(GPIOC, GPIOC_LED);
+#ifdef DT_H_SD
+  hsd_stream(false);
+  if (collect_term < 0 && p_sweep == sweep_points) hsd_samples_valid = true;
+#endif
   return p_sweep == sweep_points;
 }
 
@@ -1471,13 +1545,13 @@ VNA_SHELL_FUNCTION(cmd_scan)
   if (electrical_delayS21          && !(mask&SCAN_MASK_NO_EDELAY     )) sweep_ch|= SWEEP_APPLY_EDELAY_S21;
   if (s21_offset                   && !(mask&SCAN_MASK_NO_S21OFFS    )) sweep_ch|= SWEEP_APPLY_S21_OFFSET;
 
-  if (needInterpolate(start, stop, sweep_points))
+  if (needInterpolate(start, stop, points))
     sweep_ch|= SWEEP_USE_INTERPOLATION;
 
   sweep_points = points;
   set_frequencies(start, stop, points);
-  if (sweep_ch & (SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE))
-    sweep(false, sweep_ch);
+  if ((sweep_ch & (SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE)) && !sweep(false, sweep_ch))
+    return;
   pause_sweep();
   // Output data after if set (faster data receive)
   if (mask) {
@@ -1702,7 +1776,7 @@ static void
 eterm_set(int term, float re, float im)
 {
   int i;
-  for (i = 0; i < sweep_points; i++) {
+  for (i = 0; i < cal_sweep_points; i++) {
     cal_data[term][i][0] = re;
     cal_data[term][i][1] = im;
   }
@@ -1718,7 +1792,7 @@ static void
 eterm_calc_es(void)
 {
   int i;
-  for (i = 0; i < sweep_points; i++) {
+  for (i = 0; i < cal_sweep_points; i++) {
     // z=1/(jwc*z0) = 1/(2*pi*f*c*z0)  Note: normalized with Z0
     // s11ao = (z-1)/(z+1) = (1-1/z)/(1+1/z) = (1-jwcz0)/(1+jwcz0)
     // prepare 1/s11ao for effeiciency
@@ -1757,7 +1831,7 @@ static void
 eterm_calc_er(int sign)
 {
   int i;
-  for (i = 0; i < sweep_points; i++) {
+  for (i = 0; i < cal_sweep_points; i++) {
     // Er = sign*(1-sign*Es)S11ms'
     float s11sr = cal_data[CAL_SHORT][i][0] - cal_data[ETERM_ED][i][0];
     float s11si = cal_data[CAL_SHORT][i][1] - cal_data[ETERM_ED][i][1];
@@ -1786,7 +1860,7 @@ static void
 eterm_calc_et(void)
 {
   int i;
-  for (i = 0; i < sweep_points; i++) {
+  for (i = 0; i < cal_sweep_points; i++) {
     // Et = 1/(S21mt - Ex)
     float etr = cal_data[CAL_THRU][i][0] - cal_data[CAL_ISOLN][i][0];
     float eti = cal_data[CAL_THRU][i][1] - cal_data[CAL_ISOLN][i][1];
@@ -1921,6 +1995,9 @@ cal_collect(uint16_t type)
     [CAL_ISOLN]= {CALSTAT_ISOLN, ~(                      CALSTAT_APPLY), CAL_ISOLN, 1},
   };
   if (type >= ARRAY_COUNT(calibration_set)) return;
+#ifdef DT_H_SD
+  if (!hsd_edit_cal()) return;
+#endif
 
   // reset old calibration if frequency range/points not some
   if (needInterpolate(frequency0, frequency1, sweep_points)){
@@ -1948,8 +2025,12 @@ cal_collect(uint16_t type)
 //  if (electrical_delayS11) mask|= SWEEP_APPLY_EDELAY_S11;
 //  if (electrical_delayS21) mask|= SWEEP_APPLY_EDELAY_S21;
   // Measure calibration data
+#ifdef DT_H_SD
+  collect_term = dst;
   sweep(false, mask);
-  // Copy calibration data
+  collect_term = -1;
+#else
+  sweep(false, mask);
   memcpy(cal_data[dst], measured[src], sizeof measured[0]);
 
   // Made average if need
@@ -1969,6 +2050,7 @@ cal_collect(uint16_t type)
     }
   }
 
+#endif
   config._bandwidth = bw;          // restore
   request_to_redraw(REDRAW_CAL_STATUS);
 }
@@ -1976,17 +2058,20 @@ cal_collect(uint16_t type)
 #ifdef __DT_UI__
 // Sweep [lo, hi] right now (blocking), calibrated if a calibration is loaded.
 // Results are left in measured[]. Used by the multi-band scan.
-void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
+bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
   set_sweep_points(points);
   set_sweep_frequency(ST_START, lo);
   set_sweep_frequency(ST_STOP, hi);
-  sweep(false, get_sweep_mask());
+  return sweep(false, get_sweep_mask());
 }
 #endif
 
 void
 cal_done(void)
 {
+#ifdef DT_H_SD
+  if (!hsd_edit_cal()) return;
+#endif
   // Set Load/Ed to default if not calculated
   if (!(cal_status & CALSTAT_LOAD))
     eterm_set(ETERM_ED, 0.0, 0.0);
@@ -2025,8 +2110,9 @@ cal_done(void)
   request_to_redraw(REDRAW_BACKUP | REDRAW_CAL_STATUS);
 }
 
-static void cal_interpolate(int idx, freq_t f, float data[CAL_TYPE_COUNT][2]){
+static __attribute__((noinline)) void cal_interpolate(int idx, freq_t f, float data[CAL_TYPE_COUNT][2]){
   int eterm;
+  float k = 0;
   uint16_t src_points = cal_sweep_points - 1;
   if (idx >= 0)
     goto copy_point;
@@ -2049,7 +2135,7 @@ static void cal_interpolate(int idx, freq_t f, float data[CAL_TYPE_COUNT][2]){
   // Not need interpolate
   if (f == src_f0) goto copy_point;
 
-  float k = (delta == 0) ? 0.0f : (float)(f - src_f0) / delta;
+  k = (delta == 0) ? 0.0f : (float)(f - src_f0) / delta;
   // avoid glitch between freqs in different harmonics mode
   uint32_t hf0 = si5351_get_harmonic_lvl(src_f0);
   if (hf0 != si5351_get_harmonic_lvl(src_f1)) {
@@ -2061,24 +2147,33 @@ static void cal_interpolate(int idx, freq_t f, float data[CAL_TYPE_COUNT][2]){
     }
     // f in next harmonic, need extrapolate from next 2 points
     else {
-      if (idx >= src_points) goto copy_point; // point limit
       idx++;
+      if (idx >= src_points) goto copy_point; // no next pair beyond the last point
       k-= 1.0f;
     }
   }
-  // Interpolate by k
-  for (eterm = 0; eterm < CAL_TYPE_COUNT; eterm++) {
-    data[eterm][0] = cal_data[eterm][idx][0] + k * (cal_data[eterm][idx+1][0] - cal_data[eterm][idx][0]);
-    data[eterm][1] = cal_data[eterm][idx][1] + k * (cal_data[eterm][idx+1][1] - cal_data[eterm][idx][1]);
-  }
-  return;
-  // Direct point copy
+  goto evaluate;
 copy_point:
-  for (eterm = 0; eterm < CAL_TYPE_COUNT; eterm++) {
-    data[eterm][0] = cal_data[eterm][idx][0];
-    data[eterm][1] = cal_data[eterm][idx][1];
+  k = 0;
+evaluate:;
+#ifdef DT_H_SD
+  int base = 0;
+  const cal_sample_t (*window)[HSD_CAL_WINDOW][2] = NULL;
+  if (!hsd_cal_resident) {
+    window = hsd_cal_window(idx, idx + (k != 0), &base);
+    if (!window) return;
   }
-  return;
+#endif
+  for (eterm = 0; eterm < CAL_TYPE_COUNT; eterm++) {
+    const cal_sample_t (*p)[2] = cal_data[eterm] + idx;
+#ifdef DT_H_SD
+    if (window) p = window[eterm] + (idx - base);
+#endif
+    for (int c = 0; c < 2; c++) {
+      float a = p[0][c];
+      data[eterm][c] = k ? a + k * (p[1][c] - a) : a;
+    }
+  }
 }
 
 VNA_SHELL_FUNCTION(cmd_cal)
@@ -2135,7 +2230,7 @@ VNA_SHELL_FUNCTION(cmd_save)
 {
   uint32_t id;
   if (argc == 1 && (id = my_atoui(argv[0])) < SAVEAREA_MAX) {
-    caldata_save(id);
+    if (caldata_save(id)) shell_printf("Calibration save failed" VNA_SHELL_NEWLINE_STR);
     request_to_redraw(REDRAW_CAL_STATUS);
     return;
   }
@@ -2998,7 +3093,11 @@ static const VNAShellCommand commands[] =
 #ifdef ENABLE_SCANBIN_COMMAND
     {"scan_bin"    , cmd_scan_bin    , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
+#ifdef DT_H_SD
+    {"data"        , cmd_data        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_USE_BUS},
+#else
     {"data"        , cmd_data        , 0},
+#endif
     {"frequencies" , cmd_frequencies , 0},
     {"freq"        , cmd_freq        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
     {"sweep"       , cmd_sweep       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
@@ -3018,8 +3117,13 @@ static const VNAShellCommand commands[] =
 #ifdef __VNA_ENABLE_DAC__
     {"dac"         , cmd_dac         , CMD_RUN_IN_LOAD},
 #endif
-    {"saveconfig"  , cmd_saveconfig  , CMD_RUN_IN_LOAD},
-    {"clearconfig" , cmd_clearconfig , CMD_RUN_IN_LOAD},
+#ifdef DT_H_SD
+#define STORE_FLAGS (CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_USE_BUS)
+#else
+#define STORE_FLAGS 0
+#endif
+    {"saveconfig"  , cmd_saveconfig  , CMD_RUN_IN_LOAD|STORE_FLAGS},
+    {"clearconfig" , cmd_clearconfig , CMD_RUN_IN_LOAD|STORE_FLAGS},
 #ifdef ENABLED_DUMP_COMMAND
     {"dump"        , cmd_dump        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
@@ -3046,8 +3150,8 @@ static const VNAShellCommand commands[] =
     {"msg"         , cmd_msg         , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_LOAD},
 #endif
     {"cal"         , cmd_cal         , CMD_WAIT_MUTEX},
-    {"save"        , cmd_save        , CMD_RUN_IN_LOAD},
-    {"recall"      , cmd_recall      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+    {"save"        , cmd_save        , CMD_RUN_IN_LOAD|STORE_FLAGS},
+    {"recall"      , cmd_recall      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD|STORE_FLAGS},
     {"trace"       , cmd_trace       , CMD_RUN_IN_LOAD},
     {"marker"      , cmd_marker      , CMD_RUN_IN_LOAD},
     {"edelay"      , cmd_edelay      , CMD_RUN_IN_LOAD},
@@ -3401,14 +3505,11 @@ THD_FUNCTION(myshellThread, p)
 // Profile stack usage (enable threads command by def ENABLE_THREADS_COMMAND) show:
 // Stack maximum usage = 472 bytes (need test more and run all commands), free stack = 40 bytes
 //
-int main(void)
+#ifdef DT_H_SD
+static volatile bool instrument_ready;
+#endif
+static void init_instrument(void)
 {
-/*
- * Initialize ChibiOS systems
- */
-  halInit();
-  chSysInit();
-
 /*
  * Init used hardware
  */
@@ -3442,6 +3543,10 @@ int main(void)
 /*
  * restore config and calibration 0 slot from flash memory, also if need use backup data
  */
+#ifdef DT_H_SD
+  lcd_init(); // The card shares the display SPI peripheral.
+  disk_initialize(0);
+#endif
   load_settings();
 
 /*
@@ -3468,7 +3573,9 @@ int main(void)
 /*
  * SPI bus and LCD Initialize
  */
+#ifndef DT_H_SD
   lcd_init();
+#endif
 
 /*
  * tlv320aic Initialize (audio codec)
@@ -3484,7 +3591,7 @@ int main(void)
  * SD Card init (if inserted) allow fix issues
  * Some card after insert work in SDIO mode and can corrupt SPI exchange (need switch it to SPI)
  */
-#ifdef __USE_SD_CARD__
+#if defined(__USE_SD_CARD__) && !defined(DT_H_SD)
   disk_initialize(0);
 #endif
 
@@ -3492,11 +3599,25 @@ int main(void)
  * I2C bus run on work speed
  */
   i2c_set_timings(STM32_I2C_TIMINGR);
+#ifdef DT_H_SD
+  instrument_ready = true;
+#endif
+}
+
+int main(void) {
+  halInit();
+  chSysInit();
+#ifndef DT_H_SD
+  init_instrument();
+#endif
 
 /*
  * Startup sweep thread
  */
   chThdCreateStatic(waThread1, sizeof(waThread1), NORMALPRIO-1, Thread1, NULL);
+#ifdef DT_H_SD
+  while (!instrument_ready) chThdSleepMilliseconds(10);
+#endif
 
   while (1) {
     if (shell_check_connect()) {

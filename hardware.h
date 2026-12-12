@@ -190,12 +190,18 @@ void initI2S(void *buffer, uint16_t count);
 
 #define FLASH_PAGESIZE 0x800
 
+#ifdef DT_H_SD
+#define SAVEAREA_MAX 7
+#define SAVE_CONFIG_SIZE 0
+#define SAVE_PROP_CONFIG_SIZE 0
+#else
 #define SAVEAREA_MAX 5
 
 // Depend from config_t size, should be aligned by FLASH_PAGESIZE
 #define SAVE_CONFIG_SIZE        0x00000800
 // Depend from properties_t size, should be aligned by FLASH_PAGESIZE
 #define SAVE_PROP_CONFIG_SIZE   0x00001800
+#endif
 #endif
 
 #if defined(NANOVNA_F303)
