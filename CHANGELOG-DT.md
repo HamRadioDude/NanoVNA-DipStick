@@ -1,5 +1,60 @@
 # Dude Tested firmware changelog
 
+## DT-1.16 (4" NanoVNA-H4, experimental)
+- **Fixed: a touch that never lifts could freeze DipStick.** After a tap,
+  DipStick waits for the finger to lift before it reads the next one. A panel
+  that kept reporting a touch held it there, and the jog did nothing either.
+  The wait now gives up after 2 seconds, and a touch that is still down does
+  not repeat the tap. From Specter242's pull request #37.
+- **Fixed: `touchcal`, `touchtest` and `msg` over USB drew on the wrong
+  screen shape.** Those screens are laid out for landscape and DipStick draws
+  in portrait. Only the menu rows turned the screen first, so a PC program
+  that sent the command got a landscape screen on the portrait one. They now
+  turn the screen themselves and turn it back. The `msg` box is centred on
+  the portrait screen; before, part of it was off the screen. By
+  raveofthewaves (pull request #60).
+- Not run on a real H4 yet. DT-1.13 stays the tested version for now.
+
+## DipStick Lite 0.15 (2.8" NanoVNA-H, experimental)
+- **About 4.8 KB of flash freed**, with the same pixels on every screen. Lite
+  is now built for size, and the code that runs for every sweep point or
+  every pixel keeps its speed setting (raveofthewaves, pull request #59). The
+  standard file has about 7.6 KB free, which makes room for features that did
+  not fit before.
+- Faster text drawing: the large SWR reading decodes about a third of the
+  pixels it did (raveofthewaves, pull request #61).
+- **Fixed: `touchcal`, `touchtest` and `msg` over USB drew a landscape screen
+  onto the portrait one.** These screens now turn the screen themselves and
+  turn it back, and the `msg` box is centred (raveofthewaves, pull request
+  #60, who tried the Lite part on a NanoVNA-H).
+- **Fixed: a touch that never lifts could freeze DipStick.** The wait for the
+  finger to lift now gives up after 2 seconds, and a touch that is still down
+  does not repeat the tap. From Specter242's pull request #37.
+- Known: `touchcal` sent over USB straight after a DFU flash, before the unit
+  has been switched off and on, hung one unit twice (issue #80). The cause is
+  not found yet. Switching off and on after flashing avoids it.
+- Not run on a real unit yet.
+
+## DipStick for the NanoVNA-F V2, V0.16 (experimental)
+- **Fixed: a white screen on a Rev.D unit with `LCD:008000`** (issue #30,
+  reported and tested by sorensandvold-spec). On a Rev.D board, for any
+  screen other than `004000`, DipStick now leaves the screen as the
+  bootloader set it up, as the Rev.C file always has. V0.12 to V0.15 reset
+  the screen and sent the stock firmware's v0.6.5 settings, which are wrong
+  for that unit's newer panel. Confirmed on that unit with a test build of
+  V0.15 that carried this one change.
+- If the picture is wrong on V0.16 where V0.15 was right, hold the right key
+  while switching on, and please report it. That sends the v0.6.5 settings
+  for that session (for `008000`, the second of its two sets).
+- Nothing changes on `LCD:004000` units, or at the screen in the Rev.C file.
+- **The SWR Chart is back on the main menu**, after Tune Mode, as in DT-1.15
+  on the H4. The main menu has 9 entries. Advanced keeps the Smith and R + jX
+  charts and Coax Test.
+- **Fixed: a touch that never lifts could freeze DipStick.** The wait for the
+  finger to lift now gives up after 2 seconds, and a touch that is still down
+  does not repeat the tap. From Specter242's pull request #37.
+- Not run on hardware yet.
+
 ## DT-1.15 (4" NanoVNA-H4, experimental)
 - **The SWR Chart is back on the main menu**, after Tune Mode. The main menu
   has 9 entries. Advanced keeps the Smith and R + jX charts and Coax Test. A
