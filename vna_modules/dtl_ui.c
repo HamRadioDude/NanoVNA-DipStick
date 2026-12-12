@@ -1468,7 +1468,7 @@ static void l_move(int dir) {
       if (f != L.tune_f) { L.tune_f = f; l_tune_apply(); }
       break;
     }
-    case LV_CABLE: l_coax_set((l_coax_index() + L_COAX_COUNT + dir) % L_COAX_COUNT); config_save(); L.dirty = true; break;
+    case LV_CABLE: l_coax_set((l_coax_index() + L_COAX_COUNT + dir) % L_COAX_COUNT); L.dirty = true; break;
     case LV_COAX:
       if (L.cx_step == 0) {
         int v = L.cx_len10 + dir * l_cx_steps[L.cx_lstep];

@@ -362,7 +362,7 @@
   clipping must return safely when no drawable area remains.
 ## DipStick Lite themes (contribution)
 
-- A `Theme` row in the main menu cycles through DT, NIGHT, DAY, PHOSPHOR and
+- A `Theme` row under Settings cycles through DT, NIGHT, DAY, PHOSPHOR and
   CB SAFE palettes, matching the H4 themes. The title bar keeps the `DT` badge
   and `DIPSTICK LITE` title in every theme.
 - Theme and coax selections share the low and high nibbles of
