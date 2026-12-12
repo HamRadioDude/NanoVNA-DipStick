@@ -112,7 +112,7 @@ checked against that firmware in an emulator. The first build, V0.1, has run on
 one real V3 (a Rev.B board with MAX-type synthesizers, screen ID 008000, tested
 by anribeson): the screen and touch work, it calibrates, it read known antennas
 and a 50 ohm load correctly, and going back to the stock firmware worked.
-Boards with LMX-type synthesizers have not been tried yet. If you own a V3 and
+V0.2 has also run on a Rev.D board with LMX-type synthesizers (tested by DirtyOptics): calibration, Antenna Check, Multi-band Scan and Cable Check worked. If you own a V3 and
 are willing to test, read [the V3 section of the port's README](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) first.
 
 The F V2 ships with closed firmware. It most likely should have been open source
