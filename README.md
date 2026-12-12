@@ -407,6 +407,19 @@ gcc -O1 -w -o dtl_sim dtl_sim.c -lm
 mkdir -p out_lite && ./dtl_sim
 ```
 
+## Thanks, RigExpert
+
+RigExpert took the time to write a detailed look at DipStick:
+[A close look at the DipStick firmware](https://rigexpert.com/news/a-poor-mans-rigexpert-a-close-look-at-the-dipstick-firmware-for-nanovna-h4-december-11-2026-%C2%B7-rigexpert-ukraine-dipstick-makes-the-nanovna-h4-much-easier-to-use-but-it-does-not-turn-it-i/).
+Thank you for the careful review and the kind words about the screens.
+
+Their main point is one I agree with: DipStick changes the screen, not the
+instrument. A NanoVNA running DipStick is still a NanoVNA. Calibrate it with
+your own kit and treat what it shows as a good estimate. If you need factory
+calibration, stated accuracy and a warranty, that is what RigExpert makes.
+
+This project is not affiliated with RigExpert.
+
 ## Credits and licenses
 
 - Firmware: GPL v3 or later, same as NanoVNA-D. See the source headers.
