@@ -259,7 +259,7 @@ ifeq ($(TARGET),F303)
 else
  UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\" 
 endif
-# Experimental DipStick Lite with a Smith chart and no SD card support: make TARGET=F072 SMITH=1
+# DipStick Lite with a Smith chart and no SD card support: make TARGET=F072 SMITH=1
 ifeq ($(SMITH),1)
  UDEFS+= -DDT_LITE_SMITH
 endif

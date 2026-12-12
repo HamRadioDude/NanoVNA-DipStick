@@ -36,7 +36,14 @@
   raveofthewaves (pull request #60).
 - Not run on a real H4 yet. DT-1.13 stays the tested version for now.
 
-## DipStick Lite 0.15 (2.8" NanoVNA-H, experimental)
+## DipStick Lite 0.15 (2.8" NanoVNA-H)
+- **The first full release of Lite, in two files. Install one or the other:**
+  `NanoVNA-H_DipStick-Lite-0.15.bin` keeps SD card support and has no Smith
+  chart. `NanoVNA-H_DipStick-Lite-0.15-smith.bin` has the Smith chart and no
+  SD card support. The chip has no room for both. SD card support on Lite
+  means the `sd_list`, `sd_read` and `sd_delete` console commands and running
+  a `config.ini` from a card at power-on. Lite's screens never use the card.
+  The Smith file no longer has "experimental" in its name.
 - **The settings are under a Settings entry**, as on the H4 (issue #97, by
   pid1, pull request #98, who tried it on a real 2.8" H). The main menu is
   down from 16 entries to 8, so it fits on one page: Antenna Check, Tune Mode,
@@ -68,9 +75,9 @@
   A fingertip gives a rough calibration, and taps then land a little off.
 - **About 4.8 KB of flash freed**, with the same pixels on every screen. Lite
   is now built for size, and the code that runs for every sweep point or
-  every pixel keeps its speed setting (raveofthewaves, pull request #59). The
-  standard file has about 7.6 KB free, which makes room for features that did
-  not fit before.
+  every pixel keeps its speed setting (raveofthewaves, pull request #59). That
+  made room for the number pad and the Settings entry, and the standard file
+  still ends this version with about 6 KB free.
 - Faster text drawing: the large SWR reading decodes about a third of the
   pixels it did (raveofthewaves, pull request #61).
 - **Fixed: `touchcal`, `touchtest` and `msg` over USB drew a landscape screen
@@ -89,7 +96,11 @@
   The cause is not found (issue #56, first reported on Lite 0.11). If your
   bridge says it cannot reach the NanoVNA over USB, check that PC link reads
   USB, then switch the H off and on.
-- Not run on a real unit yet.
+- Both files were run on a real 2.8" NanoVNA-H before release, as test builds
+  from the same source. Across the 0.15 test builds that covered flashing,
+  calibration, a calibration kept through power off, Antenna Check on a 50 ohm
+  load, HF Overview and its CHECK key, the number pad, Touch cal and the Smith
+  chart. Not run on a unit in this version: Cable Check and Coax Test.
 
 ## DipStick for the NanoVNA-F V2, V0.16 (experimental)
 - **MENU and BACK are always the first key, at the bottom left** (issue #100,

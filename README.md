@@ -40,14 +40,21 @@ DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
 Check, Coax Test and the calibration wizard, in portrait with the ports on top,
 in DipStick's smooth fonts.
 
-**Current version: Lite 0.12** (experimental, pre-release on the Releases page). The Smith file below has run on a real 2.8" H as released; the standard version has run on one as a build from the same source. Newer test builds are on the Releases page as pre-releases.
-New in 0.12: the wrong-part check during calibration now holds on every range, and a flat reading says "NO DIP: broadband antenna, dummy load or lossy coax."
+**Current version: [Lite 0.15](../../releases/tag/lite-0.15)**, the first full release of Lite. Both files have run on a real 2.8" H as test builds from the same source.
+New in 0.15: the settings are under a Settings entry, MENU and BACK are always at the bottom left, and a number pad lets you type an exact target or frequency.
 
-**Want a Smith chart on the H?** There is a second, experimental file, `NanoVNA-H_DipStick-Lite-0.12-smith-experimental.bin`. It adds Menu → Smith Chart and leaves out SD card support (the SD console commands and `config.ini` at power-on) to make room. Lite's screens never used the card. Please report how it goes in [Issues](../../issues).
+**Two files. Install one or the other:**
+
+| File | Smith chart | SD card support |
+|---|---|---|
+| `NanoVNA-H_DipStick-Lite-0.15.bin` | No | Yes |
+| `NanoVNA-H_DipStick-Lite-0.15-smith.bin` | Yes | No |
+
+The chip has no room for both. SD card support on Lite means the `sd_list`, `sd_read` and `sd_delete` console commands and running a `config.ini` from a card at power-on. Lite's screens never use the card, so unless you use those, the Smith file loses you nothing. If your H has a card slot, take the card out for the Smith file. You can swap between the two files without losing calibrations.
 
 <img src="doc/dt-lite/smith-chart.png" width="240" alt="Smith Chart on DipStick Lite">
 
-**User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf).
+**User manual:** [DipStick Lite User Manual (PDF)](doc/DipStick-Lite-User-Manual.pdf). Its pictures still show Lite 0.12's menu and key positions. Installing and going back have not changed. An update for 0.15 is on the way.
 
 | Menu | Antenna Check | Tune Mode | SWR Chart | Cable Check | Coax Test | Calibrate |
 |---|---|---|---|---|---|---|
@@ -79,7 +86,7 @@ velocity factor. Handy for odd or home-made transmission lines.
   Test, calibration), the same as stock firmware on the H; the H4 version uses
   201. Tune Mode measures one frequency over and over.
 - **Features:** DipStick Lite is essentially feature-complete. The H's chip is
-  nearly full (about 3 KB of its 96 KB left), so from here Lite gets bug fixes
+  nearly full (about 6 KB of its 96 KB left), so from here Lite gets bug fixes
   and small tweaks. New features go to the H4 version first and come to Lite
   only if they fit. The H4 still has room to grow.
 

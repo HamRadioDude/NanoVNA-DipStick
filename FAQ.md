@@ -10,7 +10,7 @@ manuals go deeper: [H4](doc/DipStick-User-Manual.pdf),
 | Your unit | What to install | Status |
 |---|---|---|
 | 4" **NanoVNA-H4** | DipStick (`NanoVNA-H4_DT-x.y.bin`) | The main version |
-| 2.8" **NanoVNA-H** | DipStick Lite (`NanoVNA-H_DipStick-Lite-x.y.bin`) | Feature-complete; the chip is nearly full |
+| 2.8" **NanoVNA-H** | DipStick Lite (`NanoVNA-H_DipStick-Lite-x.y.bin`, or the `-smith` file) | Full release from Lite 0.15; the chip is nearly full |
 | SYSJOINT **NanoVNA-F V2**, Rev.D board | DipStick for the F V2 (`NanoVNA-FV2_DipStick-Vx.y.bin`) | Experimental |
 | SYSJOINT **NanoVNA-F V2**, Rev.C board | Its own file (`NanoVNA-FV2-RevC_DipStick-Vx.y.bin`) | Experimental; tested on one unit |
 | SYSJOINT **NanoVNA-F V3** | `NanoVNA-FV3_DipStick-Vx.y.bin` | Experimental; has run on one unit so far. For owners willing to test: [read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
@@ -144,18 +144,23 @@ need an RF power meter, or a tinySA with enough attenuation in line.
 
 ## Is there a Smith chart on the 2.8" H? Why "Lite"?
 
-The H's chip has about a third of the H4's room, and the standard Lite file
-leaves about 3 KB of it free, so it has no Smith chart. The H4 version has the
-Smith chart, Multi-band Scan, themes, help pages and SD backup. Lite keeps the
-antenna and cable tools.
+The H's chip has about a third of the H4's room, so Lite cannot hold
+everything at once. The H4 version has the Smith chart, Multi-band Scan,
+themes, help pages and SD backup. Lite keeps the antenna and cable tools.
 
-From Lite 0.12 there is a second, experimental file for the H with a Smith
-chart: `NanoVNA-H_DipStick-Lite-0.12-smith-experimental.bin`. It makes room by
-leaving out SD card support, which Lite's screens never used. What you lose is
-the `sd_list`, `sd_read` and `sd_delete` console commands and running a
-`config.ini` from a card at power-on. If your H has a card slot, take the card
-out for this build. Pick one file or the other: both are DipStick Lite, and
-you can swap between them without losing calibrations.
+Lite comes as two files, and you install one or the other:
+
+| File | Smith chart | SD card support |
+|---|---|---|
+| `NanoVNA-H_DipStick-Lite-x.y.bin` | No | Yes |
+| `NanoVNA-H_DipStick-Lite-x.y-smith.bin` | Yes | No |
+
+The Smith file makes room by leaving out SD card support, which Lite's screens
+never used. What you lose is the `sd_list`, `sd_read` and `sd_delete` console
+commands and running a `config.ini` from a card at power-on. If your H has a
+card slot, take the card out for the Smith file. Both are DipStick Lite, and
+you can swap between them without losing calibrations. Before Lite 0.15 the
+Smith file had "experimental" in its name.
 
 ## What is "PC link" in Lite's Settings?
 
