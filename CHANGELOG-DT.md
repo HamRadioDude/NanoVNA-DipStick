@@ -1,6 +1,19 @@
 # Dude Tested firmware changelog
 
 ## DT-1.16 (4" NanoVNA-H4, experimental)
+- **MENU and BACK are always the first key, at the bottom left** (issue #100,
+  asked for by mikepesh). The key that leaves a screen sat in five different
+  places, under two names. It now reads MENU when it goes to the main menu and
+  BACK when it goes one step back, and the main action stays at the bottom
+  right. Lists are BACK or MENU, UP, DOWN, then the action. Antenna Check is
+  MENU, down, BAND, up, SAVE. Tune Mode is MENU, STEP, -, +, FREQ. A chart is
+  MENU, down, up, CHART. Cable Check is MENU, COAX, FT or M, TABLE, MEASURE.
+  Holding the push still goes back, as before.
+- **New: type an exact TARGET in Antenna Check** (issue #68, asked for by
+  doodlecomms). Tap the TARGET row for the number pad, type the frequency and
+  press kHz or MHz. It can be anywhere in the sweep on screen. RESET puts the
+  target back to the MODE's frequency, which is what a tap on TARGET used to
+  do. The jog still nudges it.
 - **Fixed: a touch that never lifts could freeze DipStick.** After a tap,
   DipStick waits for the finger to lift before it reads the next one. A panel
   that kept reporting a touch held it there, and the jog did nothing either.
@@ -36,6 +49,13 @@
 - Not run on a real unit yet.
 
 ## DipStick for the NanoVNA-F V2, V0.16 (experimental)
+- **MENU and BACK are always the first key, at the bottom left** (issue #100,
+  asked for by mikepesh), as in DT-1.16 on the H4. It reads MENU when it goes
+  to the main menu and BACK when it goes one step back, and the main action
+  stays at the bottom right. Holding the middle key still goes back.
+- **New: type an exact TARGET in Antenna Check** (issue #68, asked for by
+  doodlecomms). Tap the TARGET row for the number pad, type the frequency and
+  press kHz or MHz. RESET puts the target back to the MODE's frequency.
 - **Fixed: a white screen on a Rev.D unit with `LCD:008000`** (issue #30,
   reported and tested by sorensandvold-spec). On a Rev.D board, for any
   screen other than `004000`, DipStick now leaves the screen as the
