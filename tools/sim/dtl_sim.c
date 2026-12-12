@@ -407,6 +407,17 @@ static void live_check(const char *name) {
   memcpy(fb_live, fb, sizeof fb); L.dirty = true; l_render();
   snprintf(m, sizeof m, "%s: sweep redraw matches a full redraw", name); expect(m, memcmp(fb_live, fb, sizeof fb) == 0);
 }
+// Labels in one row of text: runs of ink of one colour, split by gaps over 4 px
+static int ink_runs(int y0, int y1, int yellow) {
+  int runs = 0, gap = 99;
+  for (int x = 0; x < 240; x++) {
+    int ink = 0;
+    for (int y = y0; y < y1; y++) { uint8_t *c = fb[y][x];
+      if (yellow ? (c[0] > 200 && c[1] > 150 && c[2] < 80) : (c[0] > 120 && abs(c[0] - c[1]) < 12 && abs(c[1] - c[2]) < 12)) ink = 1; }
+    if (ink) { if (gap > 4) runs++; gap = 0; } else gap++;
+  }
+  return runs;
+}
 static void screen(const char *name) { lite_overflow = 0; L.dirty = true; l_render(); shot(name); expect(name, lite_overflow == 0); }
 
 
@@ -690,6 +701,74 @@ int main(int argc, char **argv) {
   printf("   1 m jumper: Z0 %.2f, VF %.3f\n", L.cx_z0, 2 * l_cx_len_m() / (299792458.0 * L.cx.delay));
   expect("1 m jumper: Z0 within 5% of 50", fabsf(L.cx_z0 - 50) < 2.5f);
   cab_z0 = 50; attached = PART_ANTENNA; key(3);
+  printf("5d. SWR Chart zoom out\n");
+  {
+    typeof(res[0]) keep = res[0]; int keepn = n_res;
+    n_res = 1; res[0].fr = 6.70e6; res[0].rr = 60; res[0].q = 12;   // an EFHW cut long: dip below 40m
+    l_open_band(3); l_go(LV_CHART, 0); loop_once(); loop_once();
+    printf("   x1: %.3f-%.3f MHz, flags %02x\n", frequency0 / 1e6, frequency1 / 1e6, L.res.flags);
+    expect("x1: the dip is below the sweep", L.res.flags & 0x01);
+    screen("chart_zoom_x1");
+    key(1); loop_once(); loop_once();
+    printf("   x3: %.3f-%.3f MHz, dip %.3f\n", frequency0 / 1e6, frequency1 / 1e6, L.res.f_dip / 1e6);
+    expect("x3: wider, dip found inside", L.zoom == 1 && frequency0 < 6.5e6 && !(L.res.flags & 0x03) && fabs(L.res.f_dip - 6.70e6) < 30e3);
+    screen("chart_zoom_x3");
+    live_check("chart zoomed");
+    key(1); loop_once(); loop_once();
+    printf("   x9: %.3f-%.3f MHz\n", frequency0 / 1e6, frequency1 / 1e6);
+    expect("x9", L.zoom == 2 && frequency1 - frequency0 > 4.5e6);
+    screen("chart_zoom_x9");
+    key(2); loop_once(); loop_once();
+    printf("   BAND+ at x9: %.3f-%.3f MHz\n", frequency0 / 1e6, frequency1 / 1e6);
+    expect("zoom kept on the next band", L.zoom == 2 && frequency0 < 10.1e6 && frequency1 > 10.15e6 + 400e3);
+    key(1); loop_once();
+    expect("and back to x1", L.zoom == 0 && frequency1 - frequency0 < 200e3);
+    key(1); loop_once(); expect("x3 again", L.zoom == 1);
+    key(3); loop_once(); l_open_check(); loop_once();
+    printf("   Antenna Check after leaving a zoomed chart: %.3f-%.3f MHz\n", frequency0 / 1e6, frequency1 / 1e6);
+    expect("leaving the chart drops the zoom: Antenna Check sweeps the band", L.zoom == 0 && frequency1 - frequency0 < 1.2e6);
+    l_go(LV_MENU, LM_CHART); push(); loop_once();
+    expect("and the chart opens at x1", L.view == LV_CHART && L.zoom == 0);
+    // Band labels: start, centre and end in yellow, the sweep's ends in grey
+    { int ly = 50 + 186 + 12, lh = 12;
+      l_open_band(3); L.dirty = true; loop_once();
+      int yl = ink_runs(ly, ly + lh, 1), gl = ink_runs(ly, ly + lh, 0);
+      printf("   40m x1: %d yellow labels, %d grey\n", yl, gl);
+      expect("40m x1: band start, centre, end and both sweep ends", yl == 3 && gl == 2);
+      screen("chart_labels_40m_x1");
+      key(1); loop_once(); loop_once(); L.dirty = true; loop_once();
+      yl = ink_runs(ly, ly + lh, 1); gl = ink_runs(ly, ly + lh, 0);
+      printf("   40m x3: %d yellow, %d grey\n", yl, gl);
+      expect("40m x3: the band is 36 px wide, so its centre only, and the sweep ends", yl == 1 && gl == 2);
+      screen("chart_labels_40m_x3");
+      key(1); loop_once(); loop_once(); L.dirty = true; loop_once();
+      yl = ink_runs(ly, ly + lh, 1); gl = ink_runs(ly, ly + lh, 0);
+      printf("   40m x9: %d yellow, %d grey\n", yl, gl);
+      expect("40m x9: the narrow band gets its centre only, and nothing overlaps", yl == 1 && gl == 2);
+      screen("chart_labels_40m_x9");
+      key(1); loop_once();
+      l_open_band(4); L.dirty = true; loop_once();
+      printf("   30m: %.4f-%.4f\n", frequency0 / 1e6, frequency1 / 1e6);
+      yl = ink_runs(ly, ly + lh, 1);
+      gl = ink_runs(ly, ly + lh, 0);
+      expect("30m (50 kHz): three decimals, all three band labels and the sweep ends", yl == 3 && gl == 2);
+      screen("chart_labels_30m");
+      int dip = 0; for (int y = ly + lh + 1; y < L_KEYS_Y; y++) for (int x = 60; x < 180; x++) if (fb[y][x][0] > 200 && fb[y][x][2] > 200) dip++;
+      expect("the dip line sits under the labels, above the keys", dip > 20); }
+    // The same band labels under Antenna Check's chart
+    { int ly = 188 + 62 + 12, lh = 12;
+      res[0].fr = 7.10e6; l_open_band(3); l_go(LV_CHECK, 0); loop_once(); loop_once();
+      int yl = ink_runs(ly, ly + lh, 1), gl = ink_runs(ly, ly + lh, 0);
+      printf("   Antenna Check 40m: %d yellow labels, %d grey\n", yl, gl);
+      expect("Antenna Check: band start, centre, end and both sweep ends", yl == 3 && gl == 2);
+      screen("check_labels_40m");
+      live_check("check with band labels");
+      l_open_band(4); l_go(LV_CHECK, 0); loop_once(); loop_once();
+      expect("Antenna Check 30m: all five", ink_runs(ly, ly + lh, 1) == 3 && ink_runs(ly, ly + lh, 0) == 2);
+      screen("check_labels_30m"); }
+    res[0] = keep; n_res = keepn; l_open_band(5);
+  }
+
   printf("6. Menu, About, easter egg\n");
   long_push(); L.sel = LM_GEN; screen("menu_gen");
   expect("portrait rotation set", rotation == L_ROT_PORTRAIT);
