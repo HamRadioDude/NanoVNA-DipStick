@@ -366,7 +366,8 @@ static void l_draw_stars(int x, int y, int n) {
 // Bands and sweeps
 //------------------------------------------------------------------------------
 static void l_go(uint8_t v, uint8_t sel) {
-  L.view = v; L.sel = sel; L.top = sel - sel % L_ROWS; L.dirty = true;   // a list opens on the page UP/DOWN would show L.about_taps = 0; L.dfu_armed = 0;
+  // A list opens on the page UP/DOWN would show
+  L.view = v; L.sel = sel; L.top = sel - sel % L_ROWS; L.dirty = true; L.about_taps = 0; L.dfu_armed = 0;
 }
 
 static void l_open_band(int b) {

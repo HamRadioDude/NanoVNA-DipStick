@@ -875,6 +875,14 @@ int main(int argc, char **argv) {
     long_push(); expect("...and from there to the menu", L.view == LV_MENU);
 #undef KP
   }
+  printf("10c. Leaving a screen puts its press-twice states back\n");
+  { l_go(LV_ABOUT, 0); loop_once();
+    for (int i = 0; i < 5; i++) tap(120, 150);
+    expect("five taps on About show the banner", L.about_taps == 5);
+    long_push(); expect("...and leaving About clears it", L.view != LV_ABOUT && L.about_taps == 0);
+    L.dfu_armed = 1; l_go(LV_CHECK, 0);
+    expect("an armed Firmware row is disarmed by going to another screen", L.dfu_armed == 0);
+    l_go(LV_MENU, 0); loop_once(); }
   printf("11. The way out is the first key on every screen: MENU goes to the main menu, BACK one step back (issue 100)\n");
   {
 #define WAYOUT(what, setup, label, ok) do { setup; L.dirty = true; l_render(); \
