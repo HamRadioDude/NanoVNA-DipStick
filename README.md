@@ -22,6 +22,9 @@ how far it has been tested. What's new in each version is in
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
 with annotated pictures of every screen.
 
+**Resonance and stub cutting:** [a guide to the Resonance screen](doc/Resonance-and-Stubs.md),
+which is newer than the manual.
+
 **Quick answers:** the [FAQ](FAQ.md) covers which unit takes which file, going
 back to stock, calibrations, and the questions asked most often.
 
@@ -32,6 +35,10 @@ back to stock, calibrations, and the questions asked most often.
 | SWR chart | Smith chart | Cable Check | Coax Test |
 |---|---|---|---|
 | ![SWR chart](doc/dt/chart-swr.png) | ![Smith chart](doc/dt/chart-smith.png) | ![Cable Check](doc/dt/cable-check.png) | ![Coax Test](doc/dt/coax-test.png) |
+
+| Resonance | Cutting a stub | Pick the cable | Type the target |
+|---|---|---|---|
+| ![Resonance](doc/dt/resonance.png) | ![Cutting a stub](doc/dt/stub-cut.png) | ![Cable list](doc/dt/stub-cable-list.png) | ![Target keypad](doc/dt/target-keypad.png) |
 
 ## DipStick Lite for the 2.8" NanoVNA-H
 
@@ -150,8 +157,16 @@ report its bugs, there, not here.
 - **Charts**: SWR, Smith (with the 2:1 circle) and R + jX across the band, with
   a marker you move with the jog or a tap: frequency, SWR, impedance and
   return loss at the marker.
-- **Cable Check**: coax length (feet or metres, from the coax type's velocity
-  factor: pick a cable from the list, or type your own), loss on the band you're using, a loss table for every band from
+- **Resonance** (under Advanced; simulator-tested only so far): where the reactance crosses
+  zero, with R and SWR there and how much to shorten or lengthen the antenna.
+  WIDE looks well outside the band. Tap TARGET to type any frequency, in a ham
+  band or not.
+- **Stub cutting** (in Resonance): pick a quarter or half wave stub, open or
+  shorted, and the cable: coax, 300 Ω ribbon, 450 Ω ladder line, flat ribbon or
+  your own velocity factor. It shows the length to aim for and how much to cut.
+  See the [guide](doc/Resonance-and-Stubs.md).
+- **Cable Check**: cable length (feet or metres, from the cable type's velocity
+  factor: pick coax, ribbon or ladder line from the list, or type your own), loss on the band you're using, a loss table for every band from
   160m to 70cm plus LoRa 868 and 915 (with a LoRa calibration), also per
   100 ft / 100 m, and whether the far end is open or
   shorted, with the distance to a short.
@@ -356,15 +371,17 @@ adapter). Redo it when you change cables or adapters.
 | Lists | move selection | open | back |
 | Antenna Check | move target frequency | main menu | main menu |
 | Tune Mode | move frequency | next step size | main menu |
-| Frequency pad | | enter as MHz | back to Tune Mode |
+| Resonance | move target frequency | WIDE / BAND | Advanced |
+| Frequency pad | | enter as MHz | back to the screen it came from |
 | Charts | move marker | next chart | main menu |
-| Cable Check | coax type | measure | main menu |
+| Cable Check | cable type | measure | main menu |
 | Help pages | | back | back |
 
 Hold the jog up or down to keep moving; the longer you hold, the faster it
 goes. The soft keys along the bottom and the list rows also work by touch. In
-Antenna Check, tap the TARGET row to put the target back at the band center;
-on a chart, tap to put the marker there. Tap a title with a **?** for help.
+Antenna Check and Resonance, tap the TARGET row to type a frequency; on a
+chart, tap to put the marker there. In Resonance, tap TYPE to choose an antenna
+or a stub, and CABLE to pick the cable. Tap a title with a **?** for help.
 (Holding the jog *in* at power-on enters DFU update mode on the H4.)
 
 ## Building

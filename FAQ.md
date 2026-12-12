@@ -130,6 +130,12 @@ that is off by the same amount. On the H4 and the F V2 it is under Settings,
 Touch calibration. On the 2.8" H it is Settings, Touch cal. On the H4 and the
 H the calibration screen is drawn sideways: tap each cross where it is drawn.
 
+## Can it cut a coax or ribbon stub to length?
+
+Yes, on the H4, in builds that have the Resonance screen. Open Advanced →
+Resonance, set TYPE to the stub you want, pick the cable, and it says how much to cut. See the
+[guide](doc/Resonance-and-Stubs.md). DipStick Lite does not have it.
+
 ## Does NanoVNA-Saver still work?
 
 Yes, over USB, as with the stock firmware. On the H4, builds before DT-1.10

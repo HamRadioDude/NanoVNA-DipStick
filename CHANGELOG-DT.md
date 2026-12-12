@@ -1,5 +1,24 @@
 # Dude Tested firmware changelog
 
+## Unreleased (4" NanoVNA-H4, NanoVNA-F V2)
+
+- **New: Resonance** (under Advanced). The frequency where the reactance crosses
+  zero, with R and SWR there, any other crossings in the sweep, and how much to
+  SHORTEN or LENGTHEN to reach the target. WIDE looks well outside the band.
+- **New: cut a stub to length** (issue #71, asked for by MM0OPX). In Resonance,
+  tap TYPE for a quarter or half wave stub, open or shorted, and CABLE for its
+  velocity factor. It shows the length to aim for and how much to CUT or ADD.
+- **New: ribbon in the cable list**, for stubs and for Cable Check: 300 ohm
+  ribbon (0.82), 450 ohm ladder line (0.91) and flat ribbon (0.70). These are
+  typical values; CUSTOM takes your own. Cable Check's COAX key is now CABLE.
+- **New: type the target in Resonance.** Tap TARGET and enter any frequency. One
+  in another band moves to that band; one outside every band gets its own sweep.
+  RESET on the keypad goes back to the band's normal target.
+- 712 bytes of fixed RAM are free on the H4, up from 288 in DT-1.16: fields and
+  text that only one screen uses now share the same memory.
+- DipStick Lite does not have these. Simulator only: not run on a real unit yet.
+  Guide: `doc/Resonance-and-Stubs.md`.
+
 ## DT-1.16 (4" NanoVNA-H4)
 - **MENU and BACK are always the last key, at the bottom right** (issue #100,
   asked for by mikepesh). The key that leaves a screen sat in five different
