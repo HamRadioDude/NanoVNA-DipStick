@@ -199,8 +199,9 @@ static struct {
   uint8_t tune_step, tune_have;
   int8_t tune_cal;                     // calibration slot covering tune_f, -1 none
   float tune_swr, tune_r, tune_x, tune_best;
-  // frequency keypad (Tune Mode)
+  // frequency keypad (Tune Mode, and Antenna Check's TARGET)
   char kp[DT_KP_LEN + 1];
+  uint8_t kp_target;                   // the keypad was opened from Antenna Check, to type the TARGET (issue #68)
   const char *kp_err;
 } U;
 
@@ -444,7 +445,7 @@ static const char *dt_help_text(uint8_t view) {
   // (a paragraph must stay under 200 characters, and a page must fit above the keys: the simulator checks both)
   case V_CHECK:    return "#ANTENNA CHECK\nThe big number is the SWR at your TARGET, rated GOOD / OK / HIGH and in stars. BEST SWR is the lowest point of the sweep and where it is.\n"
                           "#TARGET AND MODE\nMODE is what you'll use the band for (CW, DIGITAL, SSB, AM, FM). TARGET moves to the middle of that part of the band plan for your ITU region (Settings).\n"
-                          "Push the jog or tap MODE for the next mode. Tap TARGET to centre it again, or roll the jog to nudge it.\n"
+                          "Push the jog or tap MODE for the next mode. Roll the jog to nudge the TARGET, or tap it to type an exact frequency; RESET there puts it back.\n"
                           "#TRIMMING\nSHORTEN: the dip is below your target, so the antenna is too long. LENGTHEN: it is too short.\n"
                           "#KEYS\nThe arrows step bands, BAND opens the list, SAVE keeps the result to compare later.";
   case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
@@ -846,10 +847,11 @@ static void dt_build_model(void) {
     break;
   }
   case V_KEYPAD:
-    M.screen = DT_SCR_KEYPAD; M.title = "ENTER FREQUENCY";
+    M.screen = DT_SCR_KEYPAD; M.title = U.kp_target ? "ENTER TARGET" : "ENTER FREQUENCY";
     M.kp_text = U.kp;
     M.kp_err = U.kp_err;
-    dt_set_keys("BACK", "kHz", "MHz", NULL);
+    if (U.kp_target) dt_set_keys("BACK", "RESET", "kHz", "MHz");      // RESET: the target back to the MODE's frequency
+    else             dt_set_keys("BACK", "kHz", "MHz", NULL);
     break;
   case V_SAVED: {
     static char lbl[DT_SAVED_MAX][12];
@@ -1417,7 +1419,7 @@ static void dt_back(void) {
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
-    case V_KEYPAD:    dt_go(V_TUNE, 0); break;
+    case V_KEYPAD:    dt_go(U.kp_target ? V_CHECK : V_TUNE, 0); break;
     case V_CHART:                                  // back to the menu it was opened from
       if (U.chart_adv) dt_go(V_ADV, U.chart == DT_CHART_RX ? A_RX : A_SMITH);
       else             dt_go(V_MENU, M_SWR);
@@ -1612,7 +1614,12 @@ static void dt_tune_leave(void) {
 
 // Frequency keypad: digits and one decimal point, then kHz or MHz
 static void dt_kp_open(void) {
-  U.kp[0] = 0; U.kp_err = NULL;
+  U.kp[0] = 0; U.kp_err = NULL; U.kp_target = 0;
+  dt_go(V_KEYPAD, 0);
+}
+// The same keypad from Antenna Check: the typed frequency becomes the TARGET (issue #68)
+static void dt_kp_open_target(void) {
+  U.kp[0] = 0; U.kp_err = NULL; U.kp_target = 1;
   dt_go(V_KEYPAD, 0);
 }
 
@@ -1642,6 +1649,13 @@ static freq_t dt_kp_value(uint32_t unit) {
 
 static void dt_kp_enter(uint32_t unit) {
   freq_t f = dt_kp_value(unit);
+  if (U.kp_target) {                               // Antenna Check's TARGET: anywhere in the sweep on screen
+    if (!U.kp[0]) { dt_go(V_CHECK, 0); return; }   // nothing typed: back unchanged
+    if (f < frequency0 || f > frequency1) { U.kp_err = "Outside this band's sweep"; U.dirty = true; return; }
+    dt_target_freq = f;
+    dt_go(V_CHECK, 0);
+    return;
+  }
   if (!U.kp[0]) { dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
   if (f < DT_KP_MIN || f > FREQUENCY_MAX) {
 #ifdef DT_V2
@@ -1919,9 +1933,15 @@ static void dt_key(int k) {
     if (k == 0) dt_back();
     break;
   case V_KEYPAD:
-    if (k == 0) dt_go(V_TUNE, 0);
-    if (k == 1) dt_kp_enter(1000);
-    if (k == 2) dt_kp_enter(1000000);
+    if (k == 0) dt_back();
+    else if (U.kp_target) {                        // BACK, RESET, kHz, MHz
+      if (k == 1) { dt_mode_apply(); dt_go(V_CHECK, 0); }
+      if (k == 2) dt_kp_enter(1000);
+      if (k == 3) dt_kp_enter(1000000);
+    } else {                                       // BACK, kHz, MHz
+      if (k == 1) dt_kp_enter(1000);
+      if (k == 2) dt_kp_enter(1000000);
+    }
     break;
   case V_HELP:
     if (k == 0) dt_back();
@@ -1999,9 +2019,9 @@ static void dt_touch(int lx, int ly) {
     return;
   }
   if (U.view == V_CHECK && y < DT_STATUS_H + 100) dt_go(V_MENU, M_CHECK);   // tap the SWR to open the menu
-  if (U.view == V_CHECK && y >= DT_CHECK_TARGET_Y && y < DT_CHECK_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: snap to the mode center
-    dt_mode_apply();
-    U.dirty = true;
+  if (U.view == V_CHECK && y >= DT_CHECK_TARGET_Y && y < DT_CHECK_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: type it
+    dt_kp_open_target();
+    return;                                        // this tap is not also a key on the keypad
   }
   if (U.view == V_CHECK && y >= DT_CHECK_MODE_Y && y < DT_CHECK_MODE_Y + DT_CHECK_MODE_H) {   // tap MODE: next band-plan segment
     dt_mode_cycle(1);

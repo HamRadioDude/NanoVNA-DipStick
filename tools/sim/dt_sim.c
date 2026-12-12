@@ -787,7 +787,29 @@ int main(int argc, char **argv) {
   expect("trim hint is SHORTEN (dip below target)", M.f_dip < M.target);
   shot("check_20m");
   freq_t t0 = dt_target_freq; jog(1); expect("jog moves target up", dt_target_freq > t0);
-  tap(160, DT_CHECK_TARGET_Y + 10); expect("tapping TARGET resets to mode center", dt_target_freq == 14175000);
+  printf("4a. Typing the TARGET (issue #68)\n");
+  tap(160, DT_CHECK_TARGET_Y + 10); dt_build_model();
+  expect("tapping TARGET opens the number pad, titled for it", U.view == V_KEYPAD && U.kp_target && !strcmp(M.title, "ENTER TARGET") && !U.kp[0]);
+  expect("keys: BACK, RESET, kHz, MHz", !strcmp(M.keys[0], "BACK") && !strcmp(M.keys[1], "RESET") && !strcmp(M.keys[2], "kHz") && !strcmp(M.keys[3], "MHz"));
+  expect("the opening tap typed nothing", !U.kp[0]);
+  { const char *t = "14.2"; for (; *t; t++) { char c = *t; int done = 0;
+      for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
+        for (int kx = 20; kx < 320 && !done; kx += 106) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
+  expect("typed 14.2", !strcmp(U.kp, "14.2"));
+  dt_build_model(); dt_render(); expect("keypad_target fits its display list", !dt_gfx_overflow()); shot("keypad_target");
+  keyl("MHz"); expect("MHz: back in Antenna Check with the target at 14.200", U.view == V_CHECK && dt_target_freq == 14200000);
+  loop_once(); dt_build_model();
+  expect("the screen shows it, and the hint still says SHORTEN", M.target == 14200000 && M.f_dip < M.target);
+  tap(160, DT_CHECK_TARGET_Y + 10); strcpy(U.kp, "14150"); keyl("kHz");
+  expect("kHz: 14150 kHz is 14.150 MHz", U.view == V_CHECK && dt_target_freq == 14150000);
+  tap(160, DT_CHECK_TARGET_Y + 10); strcpy(U.kp, "7.1"); keyl("MHz"); dt_build_model();
+  expect("a frequency outside the sweep is refused, with a reason", U.view == V_KEYPAD && U.kp_err && M.kp_err && dt_target_freq == 14150000);
+  dt_render(); shot("keypad_target_error");
+  keyl("BACK"); expect("BACK leaves the target unchanged", U.view == V_CHECK && dt_target_freq == 14150000);
+  tap(160, DT_CHECK_TARGET_Y + 10); keyl("MHz"); expect("nothing typed, MHz: back unchanged", U.view == V_CHECK && dt_target_freq == 14150000);
+  tap(160, DT_CHECK_TARGET_Y + 10); long_push(); expect("holding the push in the number pad goes back to Antenna Check", U.view == V_CHECK && dt_target_freq == 14150000);
+  tap(160, DT_CHECK_TARGET_Y + 10); keyl("RESET"); expect("RESET: back to the mode center", U.view == V_CHECK && dt_target_freq == 14175000);
+  jog(1); tap(160, DT_CHECK_TARGET_Y + 10); keyl("RESET"); expect("RESET after a jog nudge too", dt_target_freq == 14175000);
   dt_build_model(); expect("MODE starts as BAND", M.mode && !strcmp(M.mode, "BAND"));
   tap(160, DT_CHECK_MODE_Y + 10); dt_build_model();
   expect("tap MODE -> CW", dt_mode == DT_MODE_CW && dt_target_freq == 14035000 && M.mode && !strcmp(M.mode, "CW"));
@@ -795,7 +817,7 @@ int main(int argc, char **argv) {
   expect("tap MODE -> DIGITAL", dt_mode == DT_MODE_DIGI && dt_target_freq == 14082500);
   tap(160, DT_CHECK_MODE_Y + 10); dt_build_model();
   expect("tap MODE -> SSB", dt_mode == DT_MODE_SSB && dt_target_freq == 14250000 && M.mode && !strcmp(M.mode, "SSB"));
-  tap(160, DT_CHECK_TARGET_Y + 10); expect("TARGET snaps back to SSB center", dt_target_freq == 14250000);
+  jog(1); tap(160, DT_CHECK_TARGET_Y + 10); keyl("RESET"); expect("RESET snaps back to SSB center", U.view == V_CHECK && dt_target_freq == 14250000);
   push(); dt_build_model();
   expect("jog push -> AM, stays in Antenna Check", U.view == V_CHECK && dt_mode == DT_MODE_AM && M.mode && !strcmp(M.mode, "AM"));
   shot("check_mode_am");
@@ -902,6 +924,7 @@ int main(int argc, char **argv) {
   shot("tune_uncal");
   printf("4e. Typing a frequency\n");
   keyl("FREQ"); expect_view(V_KEYPAD, 0);
+  dt_build_model(); expect("Tune's number pad: its own title, no RESET key", !U.kp_target && !strcmp(M.title, "ENTER FREQUENCY") && !M.keys[3]);
   expect("still sweeping one frequency (Tune Mode kept)", sweep_points == SWEEP_POINTS_MIN);
   { const char *t = "14.0744"; for (; *t; t++) { char c = *t; int done = 0;
       for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
@@ -1462,6 +1485,7 @@ int main(int argc, char **argv) {
     WAYOUT("Saved Results",            dt_go(V_SAVED, 0),                             "MENU",   U.view == V_MENU && U.sel == M_SAVED);
     WAYOUT("Tune Mode",                dt_tune_open(),                                "MENU",   U.view == V_MENU && U.sel == M_TUNE);
     WAYOUT("Frequency keypad",         (dt_tune_open(), dt_kp_open()),                "BACK",   U.view == V_TUNE);
+    WAYOUT("Target keypad",            (dt_go(V_CHECK, 0), dt_kp_open_target()),      "BACK",   U.view == V_CHECK);
     WAYOUT("Chart from the main menu", (U.chart_adv = 0, dt_go(V_CHART, 0)),          "MENU",   U.view == V_MENU && U.sel == M_SWR);
     WAYOUT("Chart from Advanced",      (U.chart_adv = 1, U.chart = DT_CHART_SMITH, dt_go(V_CHART, 0)), "BACK", U.view == V_ADV && U.sel == A_SMITH);
     U.chart_adv = 0; U.chart = DT_CHART_SWR;

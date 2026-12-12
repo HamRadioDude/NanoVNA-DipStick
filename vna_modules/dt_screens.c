@@ -422,7 +422,7 @@ static void build_check(const dt_model_t *m) {
   } else row(y, rh, "BAND EDGES", "-", T->text);
   y += rh;
   dt_fmt_freq(b2, m->target);
-  row(y, rh, "TARGET", dt_strdup(b2), T->accent_text); y += rh;
+  row(y, rh, "TARGET (TAP TO TYPE)", dt_strdup(b2), T->accent_text); y += rh;
   // MODE is a sub of TARGET: indented, snaps the target into that band-plan segment
   row_at(y, DT_CHECK_MODE_H, 32, "MODE (TAP OR PUSH)", m->mode ? m->mode : "-", T->accent_text); y += DT_CHECK_MODE_H;
   // Action row: trim hint
