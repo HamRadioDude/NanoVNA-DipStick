@@ -72,7 +72,7 @@ static int sim_serial, sim_console_resets;
 static void apply_VNA_mode(int idx, int op) { if (idx == VNA_MODE_CONNECTION && op == VNA_MODE_TOGGLE) { sim_serial ^= 1; sim_console_resets++; } }
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
-#define DT_BAND_COUNT     24
+#define DT_BAND_COUNT     26
 #define DT_BAND_HF_FIRST    0
 #define DT_BAND_VU_FIRST   10
 #define DT_BAND_LORA_FIRST 16
@@ -760,6 +760,19 @@ int main(int argc, char **argv) {
     L.view = LV_BANDS; L.sel = 0; L.top = 0; L.dirty = true; l_render();
     tap(120, y0 + 4); expect("same on the band list", L.view == LV_BANDS && L.sel == 0);
     tap(120, y0 - 4); expect("the last row on screen still opens", L.view == LV_CHECK && dt_band == L_ROWS - 1);
+  }
+  printf("10. ADS-B 978 and 1090\n");
+  {
+    slot_used[3] = false; attached = PART_ANTENNA;
+    long_push(); L.sel = LM_CAL; push(); jog(1); jog(1); jog(1);
+    expect("ADS-B is the fourth range", L.view == LV_CAL_SETUP && L.sel == 3); screen("adsb_cal_setup");
+    push(); expect("ADS-B cal sweeps 940-1120 MHz", frequency0 == 940000000U && frequency1 == 1120000000U);
+    attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); attached = PART_LOAD; key(3);
+    expect("saved to slot 3", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[3]);
+    attached = PART_ANTENNA; l_open_band(25); l_go(LV_CHECK, 0); loop_once(); loop_once();
+    expect("1090: calibrated, target 1090", dt_band == 25 && dt_band_cal_slot(25) == 3 && dt_target_freq == 1090000000U);
+    screen("adsb_check_1090");
+    expect("978 uses the ADS-B range too", dt_band_cal_slot(24) == 3);
   }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);

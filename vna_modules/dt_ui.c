@@ -141,20 +141,21 @@ static const dt_calrange_t dt_cal_ranges[] = {
   {"VHF/UHF",   "45\x83" "475 MHz",   45000000,  475000000, 1},
   {"LoRa/33cm", "800\x83" "1000 MHz", 800000000, 1000000000, 2},
 #ifdef DT_V2
-  {"1-3 GHz",   "1\x83" "3 GHz",       1000000000U, 3000000000U, 3},   // 23cm, ADS-B, 2.4 GHz
+  {"1-3 GHz",   "1\x83" "3 GHz",       1000000000U, 3000000000U, 3},   // 23cm, ADS-B 1090, 2.4 GHz
 };
-#define DT_CAL_PRESETS 4
 #define DT_CAL_BAND_SLOT (SAVEAREA_MAX - 1)   // "This band only" (5 slots on the SAA-2N)
 #else
+  {"ADS-B",     "940\x83" "1120 MHz",  940000000, 1120000000, 3},   // 978 and 1090
 };
-#define DT_CAL_PRESETS 3
+#define DT_CAL_BAND_SLOT (DT_CAL_PRESETS + dt_band % (SAVEAREA_MAX - DT_CAL_PRESETS))   // "This band only": slots 4-6
 #endif
+#define DT_CAL_PRESETS 4
 
 static const struct { const char *name, *span; uint8_t first, count; } dt_groups[] = {
   {"HF",             "160m\x83" "10m",   DT_BAND_HF_FIRST,   DT_BAND_VU_FIRST - DT_BAND_HF_FIRST},
   {"VHF / UHF",      "6m\x83" "23cm",    DT_BAND_VU_FIRST,   DT_BAND_LORA_FIRST - DT_BAND_VU_FIRST},
   {"LoRa / ISM",     "433 \x80 868 \x80 915", DT_BAND_LORA_FIRST, DT_BAND_SVC_FIRST - DT_BAND_LORA_FIRST},
-  {"Other services", "Air \x80 Marine \x80 GMRS \x80 CB", DT_BAND_SVC_FIRST, DT_BAND_COUNT - DT_BAND_SVC_FIRST},
+  {"Other services", "Air \x80 Marine \x80 CB \x80 ADS-B", DT_BAND_SVC_FIRST, DT_BAND_COUNT - DT_BAND_SVC_FIRST},
 };
 #define DT_GROUPS 4
 
@@ -606,6 +607,8 @@ static void dt_build_model(void) {
     M.items[0].label = "HF all bands"; M.items[1].label = "VHF / UHF"; M.items[2].label = "LoRa / 33cm";
 #ifdef DT_V2
     M.items[3].label = "1 to 3 GHz";
+#else
+    M.items[3].label = "ADS-B";
 #endif
     M.n_items = DT_CAL_PRESETS;
     if (dt_band >= 0) { M.items[DT_CAL_PRESETS].label = "This band only"; M.items[DT_CAL_PRESETS].value = dt_bands[dt_band].name; M.n_items = DT_CAL_PRESETS + 1; }
@@ -1087,10 +1090,14 @@ static void dt_cal_advance(void) {
   // All three done: compute and save
   cal_done();
   dt_cal_repair();                           // spikes where the generator changes mode
-#ifdef DT_V2
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : DT_CAL_BAND_SLOT;
-#else
-  int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 3);
+#ifndef DT_V2
+  // "This band only" again: write over this band's last one, wherever it is (DT-1.15 and
+  // earlier used slots 3-6). A second copy in a lower slot would be picked instead.
+  for (int id = 3; U.cal_range >= DT_CAL_PRESETS && id < SAVEAREA_MAX; id++) {
+    const properties_t *p = get_properties(id);
+    if (p && p->_cal_frequency0 == cal_frequency0 && p->_cal_frequency1 == cal_frequency1) { slot = id; break; }
+  }
 #endif
   current_props._reserved = 0;               // a new calibration is never "imported"
   U.cal_save_bad = caldata_save(slot) != 0 || !caldata_verify(slot);
@@ -1438,14 +1445,23 @@ static void dt_open_check(void) {
   dt_go(V_CHECK, 0);
 }
 
+// The calibration row to offer for band b: the narrowest range that holds it
+// (LoRa/33cm holds ADS-B 978 too), else "This band only"
+static int dt_cal_row_for(int b) {
+  int sel = DT_CAL_PRESETS;
+  freq_t best = 0;
+  for (int i = 0; i < DT_CAL_PRESETS; i++) {
+    freq_t lo = dt_cal_ranges[i].lo, hi = dt_cal_ranges[i].hi;
+    if (dt_band_lo(b) >= lo && dt_band_hi(b) <= hi && (!best || hi - lo < best)) { sel = i; best = hi - lo; }
+  }
+  return sel;
+}
+
 static void dt_open_band(int b) {
   U.cmp_seq = 0;
   if (dt_band_cal_slot(b) < 0) {                   // no calibration covers it: calibrate first
     dt_band = b;
-    int sel = 3;
-    for (int i = 0; i < DT_CAL_PRESETS; i++)
-      if (dt_band_lo(b) >= dt_cal_ranges[i].lo && dt_band_hi(b) <= dt_cal_ranges[i].hi) { sel = i; break; }
-    dt_go(V_CAL_SETUP, sel);
+    dt_go(V_CAL_SETUP, dt_cal_row_for(b));
   } else {
     dt_select_band(b);
     dt_go(V_CHECK, 0);
@@ -1827,10 +1843,7 @@ static void dt_key(int k) {
     if (k == 2) dt_band_step(1);
     if (k == 3) {
       if (!dt_cal_ok()) {                           // CAL: calibrate this band's range
-        int sel = dt_band >= 0 ? 3 : 0;
-        for (int i = 0; dt_band >= 0 && i < DT_CAL_PRESETS; i++)
-          if (dt_band_lo(dt_band) >= dt_cal_ranges[i].lo && dt_band_hi(dt_band) <= dt_cal_ranges[i].hi) { sel = i; break; }
-        dt_go(V_CAL_SETUP, sel);
+        dt_go(V_CAL_SETUP, dt_band >= 0 ? dt_cal_row_for(dt_band) : 0);
       } else {                                      // SAVE, then show it in the list
         int i = dt_saved_add();
         if (i >= 0) { U.del_armed = 0; dt_go(V_SAVED, i); }

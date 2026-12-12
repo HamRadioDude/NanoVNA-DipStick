@@ -71,8 +71,8 @@ velocity factor. Handy for odd or home-made transmission lines.
 - **Update mode**: Menu → Firmware (press twice), or hold the jog
   button in while switching on.
 - **Calibrations** already saved on your H aren't erased. DipStick Lite uses
-  calibration slots 0 (HF ALL, 1.5 to 31 MHz), 1 (VHF/UHF) and 2 (LoRa/33cm);
-  calibrate each range you use before trusting a reading.
+  calibration slots 0 (HF ALL, 1.5 to 31 MHz), 1 (VHF/UHF), 2 (LoRa/33cm) and
+  3 (ADS-B); calibrate each range you use before trusting a reading.
 - **Screen** and **Jog** in the menu turn the picture the other way up or
   reverse the jog, if your H is built differently.
 - **Sweep points:** 101 per sweep (Antenna Check, SWR Chart, Cable Check, Coax
@@ -129,7 +129,8 @@ report its bugs, there, not here.
   (Atkinson Hyperlegible) that's easy to read at arm's length.
 - **Calibration wizard**: an arrow points at PORT 1, then OPEN, SHORT, LOAD.
   If you attach the wrong part it tells you ("That reads like an OPEN").
-  Calibrations are saved by range: HF all bands, VHF/UHF, LoRa/33cm, or one band.
+  Calibrations are saved by range: HF all bands, VHF/UHF, LoRa/33cm, ADS-B
+  (940 to 1120 MHz; on the V2 and F V2, 1 to 3 GHz), or one band.
 - **Antenna Check**: large SWR at your target frequency with a star rating,
   the best SWR and where it is (flagged when the dip is past the sweep edge),
   impedance at the target, 2:1 bandwidth, SWR at both band edges, and a
@@ -137,7 +138,7 @@ report its bugs, there, not here.
   target to the CW, digital, SSB, AM or FM part of the band plan for your
   ITU region (Settings → ITU region).
 - **Band presets**: 160m to 23cm, LoRa 433/868/915, Airband, MURS, Marine,
-  GMRS/FRS and CB. Each shows which saved calibration covers it.
+  GMRS/FRS, CB and ADS-B 978/1090. Each shows which saved calibration covers it.
 - **Band ▲ / ▼**: the arrow keys either side of BAND in Antenna Check step to
   the next band (30m → 20m, 10m → 6m), no menus.
 - **Charts**: SWR, Smith (with the 2:1 circle) and R + jX across the band, with
@@ -304,7 +305,7 @@ already there:
 | An SD card with a `DIPSTICK` folder of `.CAL` files in it | Loads them, if nothing else was found | **FROM SD** |
 | Any range still without one (HF, VHF/UHF, LoRa/33cm) | Uses the built-in starter for it | **STARTER** |
 
-Bands outside those ranges (23cm) show **NO CAL** until you calibrate them:
+Bands outside those ranges (23cm, ADS-B 1090) show **NO CAL** until you calibrate them:
 that is normal, not a fault. Press **CAL** on the band (or Main menu →
 Calibrate) and follow the arrow: OPEN, SHORT, LOAD with the kit that came with
 the H4. About a minute per range, and every band in the range is then ready.

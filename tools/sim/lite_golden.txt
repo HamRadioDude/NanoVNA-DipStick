@@ -1,5 +1,5 @@
 01_menu 6227477f6222be15
-02_cal_setup 66754630c3a25e49
+02_cal_setup 8d55ffe284998883
 03_cal_open 5d983e331139279a
 04_cal_redo_open 26b3779ba71d133f
 05_cal_wrong_part 08234c09a5ef9465
@@ -40,3 +40,5 @@
 40_check_battery_empty 772644358a99d694
 41_check_no_battery_reading ba6c2e6c5a897a14
 42_menu_strip_clear 4d7116581221174f
+43_adsb_cal_setup 8d64a7558efca754
+44_adsb_check_1090 241af98fa66283c2

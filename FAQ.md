@@ -70,6 +70,17 @@ your own gets a built-in starter. Starters are rough, so for readings you can
 trust, calibrate each range you use with your own kit (about a minute). On the
 2.8" H and the F V2 there are no starters: calibrate first.
 
+## How do I check an ADS-B antenna?
+
+Calibrate the **ADS-B** range (940 to 1120 MHz), then pick **ADS-B 978** or
+**ADS-B 1090** under Antenna Check → Other services (on Lite, in the band
+list). On the V2 and F V2 there is no ADS-B range: use LoRa / 33cm for 978 and
+1 to 3 GHz for 1090. Coax loses a lot up there, so an antenna on a long thin
+lead reads better than it really is.
+
+On a 4" H4 that already had a **This band only** calibration in slot 3, the
+ADS-B calibration replaces it.
+
 ## Are calibrations kept on the SD card?
 
 No. They are kept in the unit's own memory. On an H4 with an SD slot (hardware
