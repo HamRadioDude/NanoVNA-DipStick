@@ -44,7 +44,7 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV, V_GEN };
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -76,7 +76,16 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 // The main menu holds what a first-time user needs. Charts and tests that go deeper sit one
 // level down, under Advanced, so new ones never crowd the first screen.
 enum { M_CHECK, M_MULTI, M_TUNE, M_SWR, M_CABLE, M_SAVED, M_CAL, M_ADV, M_SETTINGS, M_COUNT };
-enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
+// Signal generator (Advanced): a steady signal on PORT 1 at one of the Si5351's
+// four drive levels. The H4 only: the V2 and F ports have other signal sources.
+#ifndef DT_V2
+#define DT_GEN
+#endif
+enum { A_SMITH, A_RX, A_COAXT,              // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
+#ifdef DT_GEN
+       A_GEN,
+#endif
+       A_COUNT };
 #define DT_VERSION "DT-1.16"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.17"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
@@ -209,12 +218,27 @@ static struct {
   float tune_swr, tune_r, tune_x, tune_best;
   // frequency keypad (Tune Mode, and Antenna Check's TARGET)
   char kp[DT_KP_LEN + 1];
-  uint8_t kp_target;                   // the keypad was opened from Antenna Check, to type the TARGET (issue #68)
+  uint8_t kp_target;                   // the keypad was opened from Antenna Check, to type the TARGET (issue #68), or (2) from the signal generator
+#ifdef DT_GEN
+  // signal generator
+  uint8_t gen_on, gen_level, gen_step; // output on, level 0-3 (weakest first), index in dt_tune_steps
+  freq_t gen_f;                        // 0 until the screen is first opened
+#endif
   const char *kp_err;
 } U;
 
 static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
 #define DT_TUNE_STEPS (int)(sizeof dt_tune_steps / sizeof dt_tune_steps[0])
+
+#ifdef DT_GEN
+#define DT_GEN_MIN 50000             // 50 kHz, the bottom of the H4's range (under 26 kHz the chip's drive is fixed)
+#define DT_KP_GEN  2                 // U.kp_target: the keypad types the generator's frequency
+// About how far below full each drive level (2, 4, 6, 8 mA) is, in dB. Measured on an
+// H4 with its own reference receiver: 10.8, 5.1 and 2.0 dB from 3.5 to 250 MHz, and
+// within a dB or two of that on the harmonics (10 / 4.5 / 1.7 at 433 and 915 MHz,
+// 13 / 6 / 2.7 at 1296 MHz).
+static const uint8_t dt_gen_att[DT_GEN_LEVELS] = {11, 5, 2, 0};
+#endif
 
 static dt_model_t M;
 static char dt_cal_name[12];
@@ -271,12 +295,18 @@ static void dt_view_range(int b, freq_t *lo, freq_t *hi) {
 }
 
 static void dt_tune_leave(void);
+#ifdef DT_GEN
+static void dt_gen_leave(void);
+#endif
 static int dt_sd_restore(uint8_t mark);
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
+#ifdef DT_GEN
+  if (U.view == V_GEN && view != V_GEN && view != V_KEYPAD && view != V_HELP) dt_gen_leave();     // and in the generator
+#endif
   U.cab_pick = 0;
   U.vf_edit = 0;
   U.about_taps = 0;
@@ -422,7 +452,11 @@ static const char *const dt_menu_notes[] = {
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "Step-by-step open, short and load calibration on PORT 1.",
+#ifdef DT_GEN
+  "The Smith and R + jX charts, Coax Test and a signal generator, for when you want more than SWR.",
+#else
   "The Smith and R + jX charts and Coax Test, for when you want more than SWR.",
+#endif
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
 };
 _Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one note per main menu entry");
@@ -430,13 +464,20 @@ static const char *const dt_adv_notes[] = {
   "Impedance on the Smith chart, with the 2:1 circle and a marker.",
   "Resistance and reactance across the band, with a marker.",
   "A cable's impedance (Z0) from open and shorted readings, and its VF if you know the length.",
+#ifdef DT_GEN
+  "A steady test signal on PORT 1 at one frequency, with four output levels. Nothing is measured meanwhile.",
+#endif
 };
 _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one note per Advanced entry");
 
 // Help pages: '#' starts a heading line, '\n' a new paragraph
 static const char *dt_help_text(uint8_t view) {
   switch (view) {
+#ifdef DT_GEN
+  case V_ADV:      return "#ADVANCED\nThe screens here go further than SWR: the Smith chart and R + jX across the band, each with a marker, Coax Test for a cable's impedance, and a signal generator.\n"
+#else
   case V_ADV:      return "#ADVANCED\nThe screens here go further than SWR: the Smith chart and R + jX across the band, each with a marker, and Coax Test for a cable's impedance.\n"
+#endif
                           "Nothing here is needed to check an antenna. Antenna Check does that. Hold the push, or press MENU, to return to the main menu.";
   case V_MENU:     return
 #ifdef DT_FV2
@@ -468,6 +509,12 @@ static const char *dt_help_text(uint8_t view) {
                           "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
   case V_CHART:    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
                           "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
+#ifdef DT_GEN
+  case V_GEN:      return "#SIGNAL GENERATOR\nPORT 1 puts out one steady frequency: a test signal for a receiver, a filter or a cable. Nothing is measured while this screen is open.\n"
+                          "RF ON, or a tap on OFF, starts it. RF OFF, or leaving the screen, stops it. Tap the frequency to type one; the jog and " MINUS " / + move it by the STEP.\n"
+                          "#LEVEL\nThere is no attenuator inside: LEVEL, or a tap on a bar, picks one of the generator chip's four strengths, about 11 dB from first to last. For less, put an attenuator on PORT 1.\n"
+                          "#WHAT COMES OUT\nA square wave, so 3, 5 and 7 times the frequency are there as well. Above 300 MHz the one you set is itself such a harmonic, weaker than the main signal.";
+#endif
   case V_SAVED:    return "#SAVED RESULTS\nResults you saved in Antenna Check. Select one to lay its curve under a live sweep and see what your last change did.";
   case V_SETTINGS: return "#SETTINGS\nReference 75 " OHM " is for TV coax and 75 " OHM " antennas: SWR and the Smith chart are worked out against 75 " OHM ". Calibrate with your normal 50 " OHM " LOAD as usual.\n"
                           "#ITU REGION\nPicks the IARU band plan for Antenna Check MODE targets and for band edges that differ by region (40m, 80m, 160m, 2m, 70cm). Region 2 is the Americas default.\n"
@@ -526,12 +573,19 @@ static void dt_build_model(void) {
     break;
   }
   case V_ADV: {
-    static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test"};
+    static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test",
+#ifdef DT_GEN
+                                                "Signal Generator",
+#endif
+    };
     M.screen = DT_SCR_MENU; M.title = "ADVANCED"; M.numbered = 1;
     M.cal = dt_cal_state();
     for (int i = 0; i < A_COUNT; i++) M.items[i].label = labels[i];
     M.items[A_SMITH].value = M.items[A_RX].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[A_COAXT].value = "Z0, VF";
+#ifdef DT_GEN
+    M.items[A_GEN].value = "PORT 1";
+#endif
     M.n_items = A_COUNT;
     M.note = dt_adv_notes[U.sel < A_COUNT ? U.sel : 0];
     dt_set_keys("MENU", "UP", "DOWN", "OPEN");
@@ -745,6 +799,18 @@ static void dt_build_model(void) {
     dt_set_keys("MENU", "STEP", "\x81", "+");
     M.keys[4] = "FREQ";
     break;
+#ifdef DT_GEN
+  case V_GEN:
+    M.screen = DT_SCR_GEN; M.title = "GENERATOR";
+    for (int b = 0; b < DT_BAND_COUNT; b++)
+      if (U.gen_f >= dt_band_lo(b) && U.gen_f <= dt_band_hi(b)) { M.band = dt_bands[b].name; break; }
+    M.tune_f = U.gen_f; M.tune_step = dt_tune_steps[U.gen_step];
+    M.gen_on = U.gen_on; M.gen_level = U.gen_level + 1; M.gen_att = dt_gen_att[U.gen_level];
+    M.gen_harm = si5351_get_harmonic(U.gen_f);
+    dt_set_keys("BACK", "LEVEL", "\x81", "+");
+    M.keys[4] = U.gen_on ? "RF OFF" : "RF ON";
+    break;
+#endif
   case V_CHART: {
     static const char *const titles[DT_CHART_COUNT] = {"SWR CHART", "SMITH CHART", "R + jX CHART"};
     M.screen = DT_SCR_CHART; M.title = titles[U.chart];
@@ -861,10 +927,10 @@ static void dt_build_model(void) {
     break;
   }
   case V_KEYPAD:
-    M.screen = DT_SCR_KEYPAD; M.title = U.kp_target ? "ENTER TARGET" : "ENTER FREQUENCY";
+    M.screen = DT_SCR_KEYPAD; M.title = U.kp_target == 1 ? "ENTER TARGET" : "ENTER FREQUENCY";
     M.kp_text = U.kp;
     M.kp_err = U.kp_err;
-    if (U.kp_target) dt_set_keys("BACK", "RESET", "kHz", "MHz");      // RESET: the target back to the MODE's frequency
+    if (U.kp_target == 1) dt_set_keys("BACK", "RESET", "kHz", "MHz"); // RESET: the target back to the MODE's frequency
     else             dt_set_keys("BACK", "kHz", "MHz", NULL);
     break;
   case V_SAVED: {
@@ -1433,12 +1499,19 @@ static void dt_back(void) {
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
-    case V_KEYPAD:    dt_go(U.kp_target ? V_CHECK : V_TUNE, 0); break;
+    case V_KEYPAD:
+#ifdef DT_GEN
+      if (U.kp_target == DT_KP_GEN) { dt_go(V_GEN, 0); break; }
+#endif
+      dt_go(U.kp_target ? V_CHECK : V_TUNE, 0); break;
     case V_CHART:                                  // back to the menu it was opened from
       if (U.chart_adv) dt_go(V_ADV, U.chart == DT_CHART_RX ? A_RX : A_SMITH);
       else             dt_go(V_MENU, M_SWR);
       break;
     case V_ADV:       dt_go(V_MENU, M_ADV); break;
+#ifdef DT_GEN
+    case V_GEN:       dt_go(V_ADV, A_GEN); break;
+#endif
     case V_CABLE:
       if (U.vf_edit) { U.vf_edit = 0; U.vf_err = 0; U.dirty = true; break; }
       if (U.cab_pick) { dt_coax_close(); break; }
@@ -1626,6 +1699,52 @@ static void dt_tune_leave(void) {
   else { int s = dt_any_cal_slot(); if (s >= 0) load_properties(s); }
 }
 
+//------------------------------------------------------------------------------
+// Signal generator: PORT 1 puts out one steady frequency, the sweep is paused.
+// The output is off when the screen opens and goes off when it is left.
+//------------------------------------------------------------------------------
+#ifdef DT_GEN
+static void dt_gen_apply(void) {
+  dt_gen_set(U.gen_f, U.gen_level, U.gen_on);
+  U.dirty = true;
+}
+
+static void dt_gen_open(void) {
+  if (!U.gen_f) {                                  // first time: the band in use, like Tune Mode
+    freq_t f = dt_band >= 0 ? (dt_target_freq ? dt_target_freq : dt_band_center(dt_band)) : 14200000;
+    U.gen_step = f >= 100000000 ? 3 : 2;           // 100 kHz on VHF and up, else 10 kHz
+    freq_t st = dt_tune_steps[U.gen_step];
+    U.gen_f = (f + st / 2) / st * st;
+  }
+  U.gen_on = 0;
+  dt_go(V_GEN, 0);
+  dt_gen_apply();                                  // pauses the sweep, output off
+}
+
+static void dt_gen_move(int dir) {
+  freq_t st = dt_tune_steps[U.gen_step], f = U.gen_f;
+  if (dir > 0 && f + st <= FREQUENCY_MAX) f += st;
+  if (dir < 0 && f >= DT_GEN_MIN + st) f -= st;
+  if (f != U.gen_f) { U.gen_f = f; dt_gen_apply(); }
+}
+
+static void dt_gen_toggle(void) { U.gen_on = !U.gen_on; dt_gen_apply(); }
+static void dt_gen_next_level(void) { U.gen_level = (U.gen_level + 1) % DT_GEN_LEVELS; dt_gen_apply(); }
+static void dt_gen_set_level(int level) { if (level != U.gen_level) { U.gen_level = level; dt_gen_apply(); } }
+static void dt_gen_next_step(void) { U.gen_step = (U.gen_step + 1) % DT_TUNE_STEPS; U.dirty = true; }
+
+// Output off, and back to sweeping what was being swept
+static void dt_gen_leave(void) {
+  U.gen_on = 0;
+  dt_gen_stop();
+}
+
+static void dt_gen_kp_open(void) {
+  U.kp[0] = 0; U.kp_err = NULL; U.kp_target = DT_KP_GEN;
+  dt_go(V_KEYPAD, 0);
+}
+#endif
+
 // Frequency keypad: digits and one decimal point, then kHz or MHz
 static void dt_kp_open(void) {
   U.kp[0] = 0; U.kp_err = NULL; U.kp_target = 0;
@@ -1663,6 +1782,21 @@ static freq_t dt_kp_value(uint32_t unit) {
 
 static void dt_kp_enter(uint32_t unit) {
   freq_t f = dt_kp_value(unit);
+#ifdef DT_GEN
+  if (U.kp_target == DT_KP_GEN) {                  // the generator's frequency
+    if (!U.kp[0]) { dt_go(V_GEN, 0); return; }     // nothing typed: back unchanged
+    if (f < DT_GEN_MIN || f > FREQUENCY_MAX) {
+      U.kp_err = f && f < DT_GEN_MIN ? "Too low: 50 kHz or more" : "Too high for the H4";
+      U.dirty = true;
+      return;
+    }
+    U.gen_f = f;
+    while (U.gen_step > 0 && dt_tune_steps[U.gen_step] > f / 10) U.gen_step--;   // a step that fits
+    dt_go(V_GEN, 0);
+    dt_gen_apply();
+    return;
+  }
+#endif
   if (U.kp_target) {                               // Antenna Check's TARGET: anywhere in the sweep on screen
     if (!U.kp[0]) { dt_go(V_CHECK, 0); return; }   // nothing typed: back unchanged
     if (f < frequency0 || f > frequency1) { U.kp_err = "Outside this band's sweep"; U.dirty = true; return; }
@@ -1729,6 +1863,9 @@ static void dt_select(void) {
     break;
   case V_ADV:
     if (U.sel == A_COAXT) { U.cx_step = 0; U.cx_err = 0; if (!U.cx_lstep) U.cx_lstep = 1; dt_go(V_COAXT, 0); }
+#ifdef DT_GEN
+    else if (U.sel == A_GEN) dt_gen_open();
+#endif
     else if (U.sel < A_COAXT) { U.chart_adv = 1; dt_chart_open(DT_CHART_SMITH + U.sel - A_SMITH); }
     break;
   case V_MULTI:
@@ -1786,6 +1923,9 @@ static void dt_select(void) {
   case V_SAVED: dt_saved_compare(U.sel); break;
   case V_TUNE:  U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; break;   // jog push: next step
   case V_CHART: U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; break;          // jog push: next chart
+#ifdef DT_GEN
+  case V_GEN:   dt_gen_next_step(); break;                                                  // jog push: next step
+#endif
   case V_CABLE:
     if (U.vf_edit) dt_vf_fire(U.vf_key);
     else if (U.cab_pick) dt_coax_choose(U.cab_pick_sel);
@@ -1804,6 +1944,9 @@ static void dt_select(void) {
 
 static void dt_move(int dir) {
   if (U.view == V_TUNE) { dt_tune_move(dir); return; }
+#ifdef DT_GEN
+  if (U.view == V_GEN) { dt_gen_move(dir); return; }
+#endif
   if (U.view == V_COAXT) {                         // jog sets the real length
     if (U.cx_step != 0) return;
     int v = U.cx_len10 + (dir > 0 ? 1 : -1) * dt_cx_steps[U.cx_lstep % 3];
@@ -1918,6 +2061,15 @@ static void dt_key(int k) {
     if (k == 3) dt_tune_move(1);
     if (k == 4) dt_kp_open();
     break;
+#ifdef DT_GEN
+  case V_GEN:                                      // BACK, LEVEL, -, +, RF ON or RF OFF
+    if (k == 0) dt_back();
+    if (k == 1) dt_gen_next_level();
+    if (k == 2) dt_gen_move(-1);
+    if (k == 3) dt_gen_move(1);
+    if (k == 4) dt_gen_toggle();
+    break;
+#endif
   case V_CHART:
     if (k == 0) dt_back();
     if (k == 1) { dt_band_step(-1); U.mk_set = 0; }
@@ -1948,7 +2100,7 @@ static void dt_key(int k) {
     break;
   case V_KEYPAD:
     if (k == 0) dt_back();
-    else if (U.kp_target) {                        // BACK, RESET, kHz, MHz
+    else if (U.kp_target == 1) {                   // BACK, RESET, kHz, MHz
       if (k == 1) { dt_mode_apply(); dt_go(V_CHECK, 0); }
       if (k == 2) dt_kp_enter(1000);
       if (k == 3) dt_kp_enter(1000000);
@@ -2043,6 +2195,20 @@ static void dt_touch(int lx, int ly) {
   }
   if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);
   if (U.view == V_TUNE && y >= DT_STATUS_H + 100 && y < DT_STATUS_H + 100 + DT_CHECK_ROW_H) dt_kp_open();   // tap FREQUENCY
+#ifdef DT_GEN
+  if (U.view == V_GEN) {                           // tap the frequency: type it. Tap ON / OFF: switch. Tap STEP or LEVEL: the next one
+    int r = (y - DT_GEN_ROWS_Y) / DT_CHECK_ROW_H;
+    if (y < DT_STATUS_H) return;
+    if (y < DT_GEN_ROWS_Y) { if (x >= DT_GEN_ONOFF_X) dt_gen_toggle(); else dt_gen_kp_open(); }
+    else if (r == 0) dt_gen_next_step();
+    else if (r == 1) dt_gen_next_level();
+    else if (y >= DT_GEN_BARS_Y - 22 && y < DT_GEN_BARS_Y + DT_GEN_BARS_H + 10) {   // a level bar (and its label above): that level
+      int i = (x - DT_GEN_BAR_X + DT_GEN_BAR_GAP / 2) / (DT_GEN_BAR_W + DT_GEN_BAR_GAP);
+      dt_gen_set_level(i < 0 ? 0 : i >= DT_GEN_LEVELS ? DT_GEN_LEVELS - 1 : i);
+    }
+    return;
+  }
+#endif
   if (U.view == V_CABLE && !U.cab_busy) {
     if (U.vf_edit) {
       int vk = dt_vf_key_at(x, y);

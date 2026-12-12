@@ -180,6 +180,16 @@ void si5351_enable_output(void) {
   si5351_reset_cache();
 }
 
+#ifndef __DT_LITE__   // for DipStick's signal generator (dt_ui.c), which Lite does not have
+// PORT 1's signal (CLK1) and the receiver's local oscillator (CLK0) off or on.
+// The codec's clock (CLK2) keeps running, and nothing set up is lost: the
+// outputs are only gated, so switching back on needs no reprogramming.
+void si5351_rf_output(bool on) {
+  si5351_write(SI5351_REG_3_OUTPUT_ENABLE_CONTROL,
+               on ? ~(SI5351_CLK0_EN|SI5351_CLK1_EN|SI5351_CLK2_EN) : ~SI5351_CLK2_EN);
+}
+#endif
+
 void si5351_set_tcxo(uint32_t xtal) {
   if (xtal < XTALFREQ - 2000000 ||
       xtal > XTALFREQ + 2000000) xtal = XTALFREQ;
@@ -450,6 +460,14 @@ si5351_get_harmonic_lvl(uint32_t freq){
   }
   return i;
 }
+
+#ifndef __DT_LITE__
+// Which harmonic of the chip's output lands on freq: 1 up to the threshold
+// (300 MHz), then 3, 5, 7...
+uint32_t si5351_get_harmonic(uint32_t freq) {
+  return band_s[si5351_get_harmonic_lvl(freq)].mul;
+}
+#endif
 
 /*
  * Maximum supported frequency = FREQ_HARMONICS * 9U

@@ -28,6 +28,7 @@ enum {
   DT_SCR_CABLE,        // cable length, loss and far end
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
+  DT_SCR_GEN,          // signal generator: one steady frequency on PORT 1
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
@@ -94,6 +95,10 @@ typedef struct {
   // tune mode (uses swr, r, x, uncal; flags DTM_VALID / DTM_OPEN)
   uint32_t tune_f, tune_step;
   float tune_best;             // lowest SWR seen at this frequency, 0 = none
+  // signal generator (uses tune_f and tune_step)
+  uint8_t gen_on;              // PORT 1 is putting the signal out
+  uint8_t gen_level, gen_att;  // level 1-4 (4 = full) and about how many dB below full that is
+  uint8_t gen_harm;            // 1: the signal is the chip's own output. 3, 5...: that harmonic of it
   // charts (also use f0, f1, band_lo, band_hi; marker values in swr, r, x)
   uint8_t chart, chart_n, mk;  // chart type, samples, marker sample
   uint32_t mk_f;               // marker frequency
@@ -187,6 +192,15 @@ int dt_chart_hit(const dt_model_t *m, int x, int y);
 char dt_kp_key_at(int x, int y);
 // Custom velocity-factor keypad (same grid): 0..11, or -1
 int dt_vf_key_at(int x, int y);
+// Signal generator: the detail rows under the ON / OFF card (FREQUENCY, STEP, LEVEL)
+#define DT_GEN_ROWS_Y (DT_STATUS_H + 100)
+#define DT_GEN_LEVELS 4
+#define DT_GEN_ONOFF_X (DT_W - 80)                                   // the ON / OFF tag: tap it to switch
+#define DT_GEN_BAR_X   18                                            // the level bars: tap one for that level
+#define DT_GEN_BAR_GAP 6
+#define DT_GEN_BAR_W   ((DT_W - 2 * DT_GEN_BAR_X - (DT_GEN_LEVELS - 1) * DT_GEN_BAR_GAP) / DT_GEN_LEVELS)
+#define DT_GEN_BARS_Y  (DT_GEN_ROWS_Y + 4 * DT_CHECK_ROW_H + 28)
+#define DT_GEN_BARS_H  22
 #define DT_KEY_DOWN   "\x01"
 #define DT_KEY_UP     "\x02"
 #define DT_LIST_ROW_H 38

@@ -331,6 +331,11 @@ static int flash_writes;
 static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULTS_SIZE); flash_writes++; }
 #define DT_SAVED_AREA ((const dt_saved_t *)fake_flash)
 #define DT_SAVED_WRITE(buf) sim_flash_write(buf)
+// Signal generator hardware (main.c and si5351.c on the H4): what the firmware last asked of it
+static int gen_out = -1, gen_level = -1, gen_stops, sweep_paused; static freq_t gen_f;
+static void dt_gen_set(freq_t f, uint8_t level, bool on) { sweep_paused = 1; gen_out = on; if (on) { gen_f = f; gen_level = level; } }
+static void dt_gen_stop(void) { sweep_paused = 0; gen_out = -1; gen_stops++; }
+static uint32_t si5351_get_harmonic(uint32_t f) { return f <= 300000100U ? 1 : f <= 900000300U ? 3 : f <= 1500000500U ? 5 : f <= 2100000700U ? 7 : 9; }
 #define main dt_unused_main
 // Real firmware sources
 #include "../../vna_modules/dt_analyzer.c"
@@ -341,7 +346,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "GEN"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -385,7 +390,11 @@ static int list_row_h(void) {    // as build_list() lays a settings-style list o
 
 // Every help page: all of its text on the page, no paragraph cut for length
 static void help_pages(void) {
-  static const int hv[] = {V_MENU, V_CHECK, V_MULTI, V_COAXT, V_TUNE, V_CABLE, V_CHART, V_SAVED, V_SETTINGS, V_ADV};
+  static const int hv[] = {V_MENU, V_CHECK, V_MULTI, V_COAXT, V_TUNE, V_CABLE, V_CHART, V_SAVED, V_SETTINGS, V_ADV,
+#ifdef DT_GEN
+                           V_GEN,
+#endif
+  };
   for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++) {
     U.help_from = hv[i]; U.view = V_HELP; dt_render();
     char n[48]; snprintf(n, sizeof n, "help_%d", hv[i]); shot(n);
@@ -1139,21 +1148,22 @@ int main(int argc, char **argv) {
   keyl("MENU"); expect("MENU from a chart opened on the main menu goes back there, even after CHART moved to R + jX", U.view == V_MENU && U.sel == M_SWR);
   push(); long_push(); expect_view(V_MENU, M_SWR);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 12);
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 4 && S_COUNT == 12);
 
-  printf("11a. Advanced: the Smith and R + jX charts and Coax Test, one level down\n");
+  printf("11a. Advanced: the Smith and R + jX charts, Coax Test and the signal generator, one level down\n");
   dt_go(V_MENU, M_ADV); dt_build_model();
   expect("main menu: 9 entries, Advanced 8th, Settings last", M.n_items == 9 && !strcmp(M.items[M_ADV].label, "Advanced") && M_ADV == M_COUNT - 2 && !strcmp(M.items[M_SETTINGS].label, "Settings") && M_SETTINGS == M_COUNT - 1);
   expect("...the SWR Chart is on it, after Tune Mode, with the band in use", !strcmp(M.items[M_SWR].label, "SWR Chart") && M_SWR == M_TUNE + 1 && M.items[M_SWR].value && !strcmp(M.items[M_SWR].value, dt_bands[dt_band].name));
   expect("...and no other chart, and no Coax Test", ({ int bad = 0; for (int i = 0; i < M.n_items; i++) if (i != M_SWR && (strstr(M.items[i].label, "Chart") || strstr(M.items[i].label, "Coax"))) bad = 1; !bad; }));
   dt_render(); expect("menu with Advanced fits its display list", !dt_gfx_overflow()); shot("menu_advanced_row");
   push(); expect_view(V_ADV, 0); dt_build_model();
-  expect("Advanced: titled, 3 entries in order", !strcmp(M.title, "ADVANCED") && M.n_items == 3 &&
-         !strcmp(M.items[A_SMITH].label, "Smith Chart") && !strcmp(M.items[A_RX].label, "R + jX Chart") && !strcmp(M.items[A_COAXT].label, "Coax Test"));
+  expect("Advanced: titled, 4 entries in order", !strcmp(M.title, "ADVANCED") && M.n_items == 4 &&
+         !strcmp(M.items[A_SMITH].label, "Smith Chart") && !strcmp(M.items[A_RX].label, "R + jX Chart") && !strcmp(M.items[A_COAXT].label, "Coax Test") &&
+         !strcmp(M.items[A_GEN].label, "Signal Generator"));
   expect("...charts show the band in use", M.items[A_SMITH].value && !strcmp(M.items[A_SMITH].value, dt_bands[dt_band].name));
   expect("...keys: MENU, UP, DOWN, OPEN", !strcmp(M.keys[0], "MENU") && !strcmp(M.keys[1], "UP") && !strcmp(M.keys[2], "DOWN") && !strcmp(M.keys[3], "OPEN"));
   dt_render(); expect("Advanced fits its display list", !dt_gfx_overflow()); shot("advanced");
-  keyl("UP"); expect("UP wraps to Coax Test", U.sel == A_COAXT); keyl("DOWN"); expect("DOWN wraps to Smith Chart", U.sel == A_SMITH);
+  keyl("UP"); expect("UP wraps to Signal Generator", U.sel == A_GEN); keyl("DOWN"); expect("DOWN wraps to Smith Chart", U.sel == A_SMITH);
   jog(1); expect("jog moves down the list", U.sel == A_RX);
   push(); expect("push opens that chart", U.view == V_CHART && U.chart == DT_CHART_RX);
   long_push(); expect_view(V_ADV, A_RX);
@@ -1428,8 +1438,8 @@ int main(int argc, char **argv) {
 
   printf("13. Long-press back from every screen\n");
   dt_band = 5;                                     // a band is in use
-  int views[] = {V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_CHART, V_COAXT, V_ADV};
-  int expect_after[] = {V_MENU, V_MENU, V_CHECK, V_GROUPS, V_MENU, V_CAL_SETUP, V_MENU, V_MENU, V_SETTINGS, V_MENU, V_MENU, V_ADV, V_ADV, V_MENU};
+  int views[] = {V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_CHART, V_COAXT, V_ADV, V_GEN};
+  int expect_after[] = {V_MENU, V_MENU, V_CHECK, V_GROUPS, V_MENU, V_CAL_SETUP, V_MENU, V_MENU, V_SETTINGS, V_MENU, V_MENU, V_ADV, V_ADV, V_MENU, V_ADV};
   _Static_assert(sizeof expect_after == sizeof views, "one expected result for each screen");
   for (unsigned i = 0; i < sizeof views / sizeof views[0]; i++) {
     dt_go(views[i], 0); long_push();
@@ -1438,7 +1448,7 @@ int main(int argc, char **argv) {
   }
 
   printf("14. Every screen fits its display list\n");
-  for (int v = V_MENU; v <= V_ADV; v++) {
+  for (int v = V_MENU; v <= V_GEN; v++) {
     dt_go(v, 0); dt_render();
     char b[48]; snprintf(b, sizeof b, "%s: %d items, no overflow", view_name[v], dt_gfx_prim_count());
     expect(b, !dt_gfx_overflow());
@@ -1534,8 +1544,94 @@ int main(int argc, char **argv) {
     WAYOUT("Coax Test, open step",     (U.cx_step = 1, dt_go(V_COAXT, 0)),            "BACK",   U.view == V_COAXT && U.cx_step == 0);
     WAYOUT("Coax Test, result",        (U.cx_step = 3, dt_go(V_COAXT, 0)),            "BACK",   U.view == V_ADV && U.sel == A_COAXT);
     WAYOUT("Help",                     (dt_go(V_CHECK, 0), dt_help_open()),           "BACK",   U.view == V_CHECK);
+    WAYOUT("Signal Generator",         dt_gen_open(),                                 "BACK",   U.view == V_ADV && U.sel == A_GEN);
+    WAYOUT("Generator keypad",         (dt_gen_open(), dt_gen_kp_open()),             "BACK",   U.view == V_GEN);
 #undef WAYOUT
     U.cx_step = 0; dt_go(V_MENU, 0); loop_once();
+  }
+
+  printf("20. Signal generator (Advanced): one steady frequency on PORT 1, off until asked for\n");
+  {
+    dt_band = 5; dt_select_band(5); dt_go(V_CHECK, 0); loop_once();
+    dt_target_freq = 14074000; U.gen_f = 0; U.gen_level = 0;
+    freq_t s0 = frequency0, s1 = frequency1; int pts = sweep_points, stops = gen_stops;
+    dt_go(V_ADV, A_GEN); dt_build_model();
+    expect("Advanced: Signal Generator, on PORT 1, with a note that says so", !strcmp(M.items[A_GEN].value, "PORT 1") && M.note && strstr(M.note, "PORT 1"));
+    dt_go(V_MENU, M_ADV); dt_build_model(); expect("the main menu's note for Advanced names it", M.note && strstr(M.note, "signal generator"));
+    dt_go(V_ADV, A_GEN); push(); expect_view(V_GEN, 0);
+    expect("opens on the band's target rounded to the step, 10 kHz steps", U.gen_f == 14070000 && dt_tune_steps[U.gen_step] == 10000);
+    expect("...with the output off and the sweep paused", !U.gen_on && gen_out == 0 && sweep_paused);
+    dt_build_model();
+    expect("keys: BACK, LEVEL, -, +, RF ON", !strcmp(M.keys[0], "BACK") && !strcmp(M.keys[1], "LEVEL") && !strcmp(M.keys[2], "\x81") && !strcmp(M.keys[3], "+") && !strcmp(M.keys[4], "RF ON"));
+    expect("level 1 of 4, about 11 dB under full; a plain square wave; 20m in the bar; has help",
+           M.gen_level == 1 && M.gen_att == 11 && M.gen_harm == 1 && M.band && !strcmp(M.band, "20m") && M.help && !M.gen_on);
+    dt_render(); expect("fits its display list", !dt_gfx_overflow()); shot("gen_off");
+    jog(1); expect("off: the jog moves the frequency, nothing comes out", U.gen_f == 14080000 && gen_out == 0);
+    jog(-1);
+    keyl("RF ON"); expect("RF ON: 14.070 MHz at the lowest level", U.gen_on && gen_out == 1 && gen_f == 14070000 && gen_level == 0);
+    dt_build_model(); expect("the key now reads RF OFF", !strcmp(M.keys[4], "RF OFF") && M.gen_on);
+    shot("gen_on");
+    jog(1); expect("jog moves 10 kHz and retunes", U.gen_f == 14080000 && gen_f == 14080000);
+    keyl("+"); keyl("\x81"); keyl("\x81"); expect("+ and - step it", gen_f == 14070000 && gen_out == 1);
+    jog_hold(1, 2000); expect("holding the jog keeps moving it, in step", U.gen_f > 14090000 && gen_f == U.gen_f && U.gen_f % 10000 == 0);
+    U.gen_f = 14070000; dt_gen_apply();
+    push(); expect("jog push: next step, 100 kHz", dt_tune_steps[U.gen_step] == 100000 && U.view == V_GEN && gen_out == 1);
+    tap(160, DT_GEN_ROWS_Y + 10); expect("tap STEP: 1 MHz", dt_tune_steps[U.gen_step] == 1000000);
+    keyl("LEVEL"); expect("LEVEL: the next of four, at once", U.gen_level == 1 && gen_level == 1);
+    tap(160, DT_GEN_ROWS_Y + DT_CHECK_ROW_H + 10); expect("tap LEVEL does the same", gen_level == 2);
+    keyl("LEVEL"); dt_build_model(); expect("level 4 is full", gen_level == 3 && M.gen_level == 4 && M.gen_att == 0);
+    shot("gen_full");
+    keyl("LEVEL"); expect("...then round to the lowest", gen_level == 0);
+    tap(160, DT_GEN_ROWS_Y + 3 * DT_CHECK_ROW_H + 10); tap(250, 8);
+    expect("taps on the other rows and the status bar do nothing", U.view == V_GEN && gen_level == 0 && gen_out == 1);
+    // The level bars: tap one for that level
+    for (int i = DT_GEN_LEVELS - 1; i >= 0; i--) {
+      tap(DT_GEN_BAR_X + i * (DT_GEN_BAR_W + DT_GEN_BAR_GAP) + DT_GEN_BAR_W / 2, DT_GEN_BARS_Y + DT_GEN_BARS_H / 2);
+      char what[48]; sprintf(what, "tap bar %d: level %d, at once", i + 1, i + 1);
+      expect(what, U.view == V_GEN && U.gen_level == i && gen_level == i && gen_out == 1);
+    }
+    tap(2, DT_GEN_BARS_Y + 4); expect("left of the first bar is the first bar", gen_level == 0);
+    tap(DT_W - 2, DT_GEN_BARS_Y + 4); expect("right of the last bar is the last bar", gen_level == 3);
+    tap(DT_GEN_BAR_X + DT_GEN_BAR_W / 2, DT_GEN_BARS_Y - 12); expect("the label above a bar counts as the bar", gen_level == 0);
+    tap(160, DT_GEN_BARS_Y + DT_GEN_BARS_H + 30); expect("the notes under the bars do nothing", U.view == V_GEN && gen_level == 0 && gen_out == 1);
+    // The ON / OFF tag beside the frequency switches the output
+    tap(DT_W - 30, DT_STATUS_H + 40); dt_build_model();
+    expect("tap ON: the output is off, still on the screen", U.view == V_GEN && !U.gen_on && gen_out == 0 && !M.gen_on && !strcmp(M.keys[4], "RF ON"));
+    tap(DT_GEN_BAR_X + 3 * (DT_GEN_BAR_W + DT_GEN_BAR_GAP) + 10, DT_GEN_BARS_Y + 4);
+    expect("a bar tapped while off: the level is kept, the output stays off", U.gen_level == 3 && gen_out == 0);
+    tap(DT_GEN_BAR_X + 10, DT_GEN_BARS_Y + 4);
+    tap(DT_W - 30, DT_STATUS_H + 40); dt_build_model();
+    expect("tap OFF: on again, at the level picked", U.view == V_GEN && U.gen_on && gen_out == 1 && gen_level == 0 && M.gen_on && !strcmp(M.keys[4], "RF OFF"));
+    tap(DT_GEN_ONOFF_X - 4, DT_STATUS_H + 40); expect("just left of the tag is still the frequency", U.view == V_KEYPAD && gen_out == 1);
+    keyl("BACK");
+
+    tap(160, DT_STATUS_H + 40); expect_view(V_KEYPAD, -1); dt_build_model();
+    expect("tap the frequency: the keypad, BACK / kHz / MHz, output still on",
+           !strcmp(M.title, "ENTER FREQUENCY") && !strcmp(M.keys[1], "kHz") && !strcmp(M.keys[2], "MHz") && !M.keys[3] && gen_out == 1 && gen_stops == stops);
+    strcpy(U.kp, "0.04"); keyl("MHz"); expect("40 kHz refused: 50 kHz or more", U.view == V_KEYPAD && U.kp_err && strstr(U.kp_err, "50 kHz") && U.gen_f == 14070000);
+    strcpy(U.kp, "3000"); keyl("MHz"); expect("3 GHz refused: too high", U.view == V_KEYPAD && U.kp_err && strstr(U.kp_err, "high"));
+    U.kp[0] = 0; keyl("MHz"); expect("nothing typed: back unchanged", U.view == V_GEN && gen_f == 14070000);
+    tap(160, DT_STATUS_H + 40); keyl("BACK"); expect("BACK from the keypad: unchanged, still on", U.view == V_GEN && gen_f == 14070000 && gen_out == 1);
+    tap(160, DT_STATUS_H + 40); strcpy(U.kp, "433.92"); keyl("MHz");
+    dt_build_model(); expect("433.92 MHz: tuned, made from the 3rd harmonic", U.view == V_GEN && gen_f == 433920000 && M.gen_harm == 3 && !strcmp(M.band, "70cm"));
+    dt_render(); expect("fits its display list", !dt_gfx_overflow()); shot("gen_harmonic");
+    tap(160, DT_STATUS_H + 40); strcpy(U.kp, "455"); keyl("kHz"); expect("455 kHz, with a step that fits", gen_f == 455000 && dt_tune_steps[U.gen_step] <= 45500);
+    dt_build_model(); dt_render(); shot("gen_khz");
+    tap(160, DT_STATUS_H + 40); strcpy(U.kp, "1296.1"); push(); expect("jog push on the keypad enters MHz", U.view == V_GEN && gen_f == 1296100000);
+    dt_build_model(); dt_render(); expect("the longest frequency fits", !dt_gfx_overflow() && M.gen_harm == 5); shot("gen_23cm");
+    U.gen_step = 0; U.gen_f = DT_GEN_MIN; dt_gen_apply(); jog(-1); expect("stops at 50 kHz", U.gen_f == DT_GEN_MIN);
+    U.gen_f = FREQUENCY_MAX; dt_gen_apply(); keyl("+"); expect("...and at the top of the H4's range", U.gen_f == FREQUENCY_MAX);
+    U.gen_f = 14070000; dt_gen_apply();
+
+    tap(40, 8); expect_view(V_HELP, -1); dt_build_model(); expect("help page, output still on", M.note && strstr(M.note, "attenuator") && gen_out == 1 && gen_stops == stops);
+    push(); expect("back from help: still on", U.view == V_GEN && U.gen_on && gen_out == 1);
+    keyl("RF OFF"); expect("RF OFF", !U.gen_on && gen_out == 0 && sweep_paused);
+    keyl("RF ON"); keyl("BACK"); expect_view(V_ADV, A_GEN);
+    expect("leaving switches it off and the sweep runs again", !U.gen_on && !sweep_paused && gen_stops == stops + 1);
+    expect("...on the band it was on, same points", frequency0 == s0 && frequency1 == s1 && sweep_points == pts && dt_band == 5);
+    push(); expect("back in: same frequency, output off", U.view == V_GEN && U.gen_f == 14070000 && !U.gen_on && gen_out == 0);
+    keyl("RF ON"); long_push(); expect("long press out: off as well", U.view == V_ADV && !U.gen_on && !sweep_paused);
+    dt_go(V_MENU, 0); loop_once();
   }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);

@@ -1,5 +1,32 @@
 # Dude Tested firmware changelog
 
+## Unreleased
+- **New on the 4" H4: Signal Generator**, the fourth entry under Advanced.
+  PORT 1 puts out one steady frequency, 50 kHz to 2.7 GHz, as a test signal
+  for a receiver, a filter or a cable. RF ON, or a tap on the OFF tag beside
+  the frequency, starts it; RF OFF, a tap on ON, or leaving the screen stops
+  it, and the sweep carries on as before. Tap the frequency to type one; the
+  jog and the - / + keys move it by the STEP (100 Hz to 1 MHz).
+- **LEVEL has four steps**: the LEVEL key goes to the next, and a tap on one
+  of the four level bars picks that one. There is no attenuator in the H4, so
+  these are the generator chip's four drive strengths: about 11, 5 and 2 dB
+  below full, then full. Measured on one H4 with its own receiver: 10.8, 5.1
+  and 2.0 dB from 3.5 to 250 MHz, and within a dB or two of that on the
+  harmonics. The level is not calibrated in dBm. For a weaker signal, put an
+  attenuator on PORT 1.
+- The screen says what really comes out: a square wave, so the odd harmonics
+  are there too. Above 300 MHz the frequency you set is itself a harmonic,
+  and the screen shows where the stronger main signal is.
+- Calibrations and saved settings are untouched: the generator does not
+  change the sweep's own power setting.
+- H4 only. The V2 and F V2 have a different generator chip that this code
+  does not drive, and DipStick Lite has no flash to spare; their builds and
+  screens are unchanged.
+- Tried on one 4" H4: RF on and off by key and by tap, the four levels by
+  key and by bar, the number pad, the steps, and leaving the screen with the
+  signal on, after which Antenna Check swept as before. The output was
+  checked with the H4's own receiver only, not on a spectrum analyzer.
+
 ## DT-1.16 (4" NanoVNA-H4)
 - **MENU and BACK are always the last key, at the bottom right** (issue #100,
   asked for by mikepesh). The key that leaves a screen sat in five different
