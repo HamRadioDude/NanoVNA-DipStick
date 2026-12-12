@@ -46,6 +46,10 @@ const dt_band_t dt_bands[DT_BAND_COUNT] = {
   {156000000, 162025000, "Marine"},
   {462550000, 467725000, "GMRS/FRS"},
   { 26965000,  27405000, "CB"},
+  // ADS-B aircraft receivers. Edges are wider than the signal, so the sweep shows an antenna's dip.
+  // New bands go at the end: saved results and the power-on band are stored by index.
+  {968000000,  988000000, "ADS-B 978"},
+  {1080000000, 1100000000, "ADS-B 1090"},
 };
 
 // Sparse ITU edge overrides (flash). Bands not listed keep dt_bands[] edges.
@@ -100,6 +104,8 @@ static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
     /* Marine*/ {        0,         0,         0,         0, 159012500UL },
     /* GMRS  */ {        0,         0,         0,         0, 465137500UL },
     /* CB    */ {        0,         0,  27385000UL,  27185000UL,         0 },
+    /* ADS978*/ {        0, 978000000UL,         0,         0,         0 },
+    /* ADS1090*/{        0,1090000000UL,         0,         0,         0 },
   },
   { /* Region 2 (Americas) — ARRL / FCC Extra */
     /* 160m  */ { 1821500UL,  1805000UL,  1921500UL,  1885000UL,         0 },
@@ -126,6 +132,8 @@ static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
     /* Marine*/ {        0,         0,         0,         0, 159012500UL },
     /* GMRS  */ {        0,         0,         0,         0, 465137500UL },
     /* CB    */ {        0,         0,  27385000UL,  27185000UL,         0 },
+    /* ADS978*/ {        0, 978000000UL,         0,         0,         0 },
+    /* ADS1090*/{        0,1090000000UL,         0,         0,         0 },
   },
   { /* Region 3 (Asia-Pacific) — IARU R3 2024 */
     /* 160m  */ { 1815000UL,  1835000UL,  1920000UL,  1855000UL,         0 },
@@ -152,6 +160,8 @@ static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
     /* Marine*/ {        0,         0,         0,         0, 159012500UL },
     /* GMRS  */ {        0,         0,         0,         0, 465137500UL },
     /* CB    */ {        0,         0,  27385000UL,  27185000UL,         0 },
+    /* ADS978*/ {        0, 978000000UL,         0,         0,         0 },
+    /* ADS1090*/{        0,1090000000UL,         0,         0,         0 },
   },
 };
 

@@ -1,6 +1,6 @@
 01_menu_first_run 5eab6cdf07cd8122
 02_check_starter ad67fc220cd66264
-03_cal_setup 95bf3b03c785f490
+03_cal_setup ac6b776a8dbfec32
 04_cal_open 0eff76066394a609
 05_cal_wrong_part 2aabd3043d682702
 06_cal_done 002435cdd4bb2d0c
@@ -22,7 +22,7 @@
 22_check_open 0212ca4451454e7b
 23_multi_hf 032d97d872c23f86
 24_multi_vhf ce75c1abba2807a1
-25_nocal_to_setup f6002bf034921d2a
+25_nocal_to_setup e4910ee5627bdf68
 26_check_23cm b94ef4c31880dd09
 27_poweron_40m 650a6ba3a3dae1d9
 28_check_uncal f6c0e6b285c54955
@@ -68,3 +68,7 @@
 68_keys_theme3 a5f538d72c065f07
 69_keys_theme4 b90df074b42e08e5
 70_cal_not_saved 56cf27ea4c7a5232
+71_adsb_bands 91f343ddb1e1e3e2
+72_adsb_cal_setup b5ed543a18e1c753
+73_adsb_cal_done 8a67ee315f994ff3
+74_adsb_check_1090 54bae5a848ec91ff

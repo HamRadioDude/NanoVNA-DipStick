@@ -71,7 +71,7 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define VNA_MODE(x) 0
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
-#define DT_BAND_COUNT     24
+#define DT_BAND_COUNT     26
 #define DT_BAND_HF_FIRST    0
 #define DT_BAND_VU_FIRST   10
 #define DT_BAND_LORA_FIRST 16
@@ -963,10 +963,10 @@ int main(int argc, char **argv) {
   dt_go(V_GROUPS, 3); push(); for (int i = 0; i < 4; i++) jog(1);
   expect_view(V_BANDS, 4); push(); expect("CB opens with the HF ALL calibration", U.view == V_CHECK && dt_band == 23 && cal_frequency0 == 1500000);
   dt_go(V_GROUPS, 1); push(); for (int i = 0; i < 5; i++) jog(1);
-  expect_view(V_BANDS, 5); push(); expect("23cm has no preset cal: goes to This band only", U.view == V_CAL_SETUP && U.sel == 3);
+  expect_view(V_BANDS, 5); push(); expect("23cm has no preset cal: goes to This band only", U.view == V_CAL_SETUP && U.sel == DT_CAL_PRESETS);
   push(); expect("23cm cal sweeps 1210-1330 MHz", frequency0 == 1210000000U && frequency1 == 1330000000U);
   attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
-  expect("23cm calibrated into a band slot", U.view == V_CAL_DONE && slot_used[3 + (15 & 3)]);
+  expect("23cm calibrated into a band slot", U.view == V_CAL_DONE && slot_used[4 + 15 % 3]);
   attached = PART_ANTENNA; push(); expect("then Antenna Check on 23cm", U.view == V_CHECK && dt_band == 15);
   shot("check_23cm");
 
@@ -1408,6 +1408,24 @@ int main(int argc, char **argv) {
     expect("the wide calibration is still there", slot_used[wide] && slots[wide]._cal_frequency1 - slots[wide]._cal_frequency0 > 20000000U);
     int other = dt_select_band(5);
     expect("20m still uses the wide one", other == wide); }
+
+  printf("18. ADS-B 978 and 1090\n");
+  slot_used[3] = false; attached = PART_ANTENNA; U.cmp_seq = 0;
+  dt_go(V_GROUPS, 3); push(); for (int i = 0; i < 6; i++) jog(1);
+  expect_view(V_BANDS, 6); dt_build_model(); shot("adsb_bands");
+  push(); expect("1090 without a calibration: offers the ADS-B range", U.view == V_CAL_SETUP && U.sel == 3 && dt_band == 25);
+  dt_build_model(); shot("adsb_cal_setup");
+  push(); expect("ADS-B cal sweeps 940-1120 MHz", frequency0 == 940000000U && frequency1 == 1120000000U);
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  expect("saved to slot 3", U.view == V_CAL_DONE && slot_used[3] && slots[3]._cal_frequency0 == 940000000U);
+  dt_build_model(); shot("adsb_cal_done");
+  attached = PART_ANTENNA; push();
+  expect("Antenna Check on 1090, target 1090, sweep 1070-1110", U.view == V_CHECK && dt_band == 25 && dt_target_freq == 1090000000U && frequency0 == 1070000000U && frequency1 == 1110000000U);
+  loop_once(); dt_build_model(); shot("adsb_check_1090");
+  expect("the slot is named ADS-B", !strcmp(dt_slot_name(3), "ADS-B"));
+  expect("978 uses the ADS-B range, the narrower one", dt_band_cal_slot(24) == 3);
+  expect("LoRa 915 does not", dt_band_cal_slot(18) != 3);
+  key(0); expect("BAND down from 1090 is 978", dt_band == 24 && dt_target_freq == 978000000U && cal_frequency0 == 940000000U);
 
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);

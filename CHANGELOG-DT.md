@@ -1,5 +1,17 @@
 # Dude Tested firmware changelog
 
+## Unreleased
+- **New: ADS-B 978 and ADS-B 1090** in Antenna Check, under Other services (on
+  DipStick Lite, at the end of the band list).
+- **New calibration range: ADS-B, 940 to 1120 MHz**, on the H4 and DipStick
+  Lite, saved in slot 3. The V2 and F V2 already cover these with LoRa / 33cm
+  and 1 to 3 GHz.
+- **4" H4:** **This band only** now uses slots 4 to 6 (it was 3 to 6).
+  Calibrations already there are kept, but one in slot 3 is replaced when you
+  calibrate the ADS-B range.
+- Only run in the simulator so far; the ADS-B range is not yet tried on a unit
+  with this firmware.
+
 ## DT-1.15 (4" NanoVNA-H4, experimental)
 - **The SWR Chart is back on the main menu**, after Tune Mode. The main menu
   has 9 entries. Advanced keeps the Smith and R + jX charts and Coax Test. A
