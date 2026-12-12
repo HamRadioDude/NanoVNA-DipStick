@@ -321,17 +321,26 @@ static void l_title(const char *t, const char *right) {
   if (!l_live && right) l_text(L_W - 4 - (l_bat_w ? l_bat_w + 6 : 0), 4, 2, 1, C_BG, C_ACCENT, right);
 }
 
-static void l_keys(const char *a, const char *b, const char *c, const char *d) {
-  if (l_live) return;
+#ifndef L_KEYS_HOOK
+#define L_KEYS_HOOK(k) do {} while (0)      // the simulator notes the key labels here
+#endif
+// The four soft keys. The first is the way out (MENU to the main menu, BACK one step back); the
+// last is the screen's main action and is drawn in the accent colour, unless main is false.
+static void l_keys5(const char *a, const char *b, const char *c, const char *d, bool main) {
   const char *k[4] = {a, b, c, d};
+  L_KEYS_HOOK(k);
+  if (l_live) return;
   int w = L_W / 4;
   l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
   for (int i = 0; i < 4; i++) {
     if (!k[i]) continue;
-    l_fill(i * w + 2, L_KEYS_Y + 3, w - 4, L_KEYS_H - 5, i == 3 ? C_ACCENT : C_KEY);
-    l_text(i * w + w / 2, L_KEYS_Y + (L_KEYS_H - 10) / 2, 1, 1, i == 3 ? C_BG : C_TEXT, i == 3 ? C_ACCENT : C_KEY, k[i]);
+    bool acc = main && i == 3;
+    l_fill(i * w + 2, L_KEYS_Y + 3, w - 4, L_KEYS_H - 5, acc ? C_ACCENT : C_KEY);
+    l_text(i * w + w / 2, L_KEYS_Y + (L_KEYS_H - 10) / 2, 1, 1, acc ? C_BG : C_TEXT, acc ? C_ACCENT : C_KEY, k[i]);
   }
 }
+#define l_keys(a, b, c, d)       l_keys5(a, b, c, d, true)
+#define l_keys_plain(a, b, c, d) l_keys5(a, b, c, d, false)
 
 // "Measuring..." where the soft keys are, while a blocking sweep runs
 static void l_busy(void) {

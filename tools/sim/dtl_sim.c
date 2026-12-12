@@ -376,6 +376,8 @@ static void ui_enter_dfu(void) { dfu_entered++; }
 #include "../../vna_modules/dt_fonts.c"
 static long l_decoded;            // pixels l_text decoded (see L_COUNT in dtl_ui.c)
 #define L_COUNT(n) (l_decoded += (n))
+static const char *sim_keys[4];   // the soft key labels as last drawn (see L_KEYS_HOOK in dtl_ui.c)
+#define L_KEYS_HOOK(k) memcpy(sim_keys, (k), sizeof sim_keys)
 #include "../../vna_modules/dtl_ui.c"
 #undef main
 
@@ -396,7 +398,12 @@ static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_B
 static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
 static void jog_hold(int d, int ms) { hold_mask = d > 0 ? BUTTON_UP : BUTTON_DOWN; hold_until = sim_now + ms; jog(d); hold_until = 0; }
 static void tap(int x, int y) { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; /* portrait -> landscape panel */ q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once(); }
-static void key(int k) { tap(k * 60 + 30, 300); }
+// Press the soft key with this label (by name, so a test still presses the same key when the layout changes)
+static void keyl(const char *label) {
+  if (L.dirty || L.live) l_render();               // as the unit would have drawn it by now
+  for (int i = 0; i < 4; i++) if (sim_keys[i] && !strcmp(sim_keys[i], label)) { tap(i * 60 + 30, 300); return; }
+  printf("  FAIL no key \"%s\" on view %d\n", label, L.view); fails++;
+}
 static uint8_t fb_live[320][240][3];
 // A sweep redraws in place: no large clear, and the result must be exactly what
 // a full redraw draws (nothing of the old values left behind)
@@ -450,12 +457,12 @@ int main(int argc, char **argv) {
   // The OPEN step is not judged alone (no fixed number tells an OPEN from a LOAD on every unit,
   // issue #45): a LOAD fitted there is caught at the SHORT step, which sends you back to OPEN.
   attached = PART_LOAD; push(); expect("a LOAD at the OPEN step: no warning yet, on to SHORT", L.cal_warn == 0 && L.cal_step == 1);
-  attached = PART_SHORT; key(3); expect("the SHORT step shows the OPEN step read a LOAD", L.cal_warn == 4 && L.cal_step == 1); screen("cal_redo_open");
-  key(3); expect("REDO goes back to the OPEN step", L.cal_step == 0 && L.cal_warn == 0);
-  attached = PART_OPEN; key(3); expect("OPEN measured, on to SHORT", L.cal_step == 1 && L.cal_warn == 0);
-  attached = PART_LOAD; key(3); expect("a LOAD at the SHORT step is caught", L.cal_warn == 3 && L.cal_step == 1); screen("cal_wrong_part");
-  attached = PART_OPEN; key(3); expect("an OPEN at the SHORT step is caught", L.cal_warn == 1 && L.cal_step == 1);
-  attached = PART_SHORT; key(3); attached = PART_LOAD; key(3);
+  attached = PART_SHORT; keyl("MEASURE"); expect("the SHORT step shows the OPEN step read a LOAD", L.cal_warn == 4 && L.cal_step == 1); screen("cal_redo_open");
+  keyl("REDO"); expect("REDO goes back to the OPEN step", L.cal_step == 0 && L.cal_warn == 0);
+  attached = PART_OPEN; keyl("MEASURE"); expect("OPEN measured, on to SHORT", L.cal_step == 1 && L.cal_warn == 0);
+  attached = PART_LOAD; keyl("MEASURE"); expect("a LOAD at the SHORT step is caught", L.cal_warn == 3 && L.cal_step == 1); screen("cal_wrong_part");
+  attached = PART_OPEN; keyl("MEASURE"); expect("an OPEN at the SHORT step is caught", L.cal_warn == 1 && L.cal_step == 1);
+  attached = PART_SHORT; keyl("MEASURE"); attached = PART_LOAD; keyl("MEASURE");
   expect("calibrated and saved", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]); screen("cal_done");
   printf("1b. A unit with a small raw signal (issue #45): the right parts give no warning\n");
   {
@@ -463,17 +470,17 @@ int main(int argc, char **argv) {
     raw_scale = 0.094;
     long_push(); L.sel = LM_CAL; push(); push();
     expect("calibration started", L.view == LV_CAL_STEP && L.cal_step == 0);
-    attached = PART_OPEN; key(3); expect("OPEN: no warning", L.cal_warn == 0 && L.cal_step == 1);
-    attached = PART_SHORT; key(3); expect("SHORT: no warning", L.cal_warn == 0 && L.cal_step == 2);
-    attached = PART_LOAD; key(3); expect("LOAD: no warning, calibrated and saved", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]);
+    attached = PART_OPEN; keyl("MEASURE"); expect("OPEN: no warning", L.cal_warn == 0 && L.cal_step == 1);
+    attached = PART_SHORT; keyl("MEASURE"); expect("SHORT: no warning", L.cal_warn == 0 && L.cal_step == 2);
+    attached = PART_LOAD; keyl("MEASURE"); expect("LOAD: no warning, calibrated and saved", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]);
     long_push(); L.sel = LM_CAL; push(); push();
-    attached = PART_OPEN; key(3); attached = PART_LOAD; key(3);
+    attached = PART_OPEN; keyl("MEASURE"); attached = PART_LOAD; keyl("MEASURE");
     expect("a LOAD at the SHORT step is still caught on this unit", L.cal_warn == 3 && L.cal_step == 1);
-    attached = PART_SHORT; key(3); attached = PART_LOAD; key(3);
+    attached = PART_SHORT; keyl("MEASURE"); attached = PART_LOAD; keyl("MEASURE");
     expect("calibrated again", L.view == LV_CAL_DONE && !L.cal_bad);
     raw_scale = 1.0;
     long_push(); L.sel = LM_CAL; push(); push();
-    attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); attached = PART_LOAD; key(3);
+    attached = PART_OPEN; keyl("MEASURE"); attached = PART_SHORT; keyl("MEASURE"); attached = PART_LOAD; keyl("MEASURE");
     expect("back on a normal unit: calibrated and saved", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]);
     (void)keep;
   }
@@ -488,23 +495,23 @@ int main(int argc, char **argv) {
 #define CALSTART() do { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); L.sel = LM_CAL; push(); L.sel = r; push(); } while (0)
 #define T(x) (snprintf(t, sizeof t, "%s%s: %s", rn[r], worse ? " (worse unit)" : "", x), t)
       CALSTART(); expect(T("started on the range"), L.view == LV_CAL_STEP && L.cal_step == 0 && L.cal_range == r);
-      attached = PART_OPEN; key(3); attached = PART_SHORT; key(3);
+      attached = PART_OPEN; keyl("MEASURE"); attached = PART_SHORT; keyl("MEASURE");
       expect(T("OPEN then SHORT accepted"), L.cal_step == 2 && !L.cal_warn);
-      attached = PART_LOAD; key(3); expect(T("LOAD accepted, calibration done"), L.view == LV_CAL_DONE);
-      CALSTART(); attached = PART_LOAD; key(3); expect(T("LOAD at the OPEN step passes for now"), L.cal_step == 1 && !L.cal_warn);
-      attached = PART_SHORT; key(3);
+      attached = PART_LOAD; keyl("MEASURE"); expect(T("LOAD accepted, calibration done"), L.view == LV_CAL_DONE);
+      CALSTART(); attached = PART_LOAD; keyl("MEASURE"); expect(T("LOAD at the OPEN step passes for now"), L.cal_step == 1 && !L.cal_warn);
+      attached = PART_SHORT; keyl("MEASURE");
       if (L.cal_warn == 4) expect(T("...and is caught at the SHORT step"), 1);
       else {                                         // not clear yet on this range: the LOAD step settles it
         expect(T("...SHORT step says nothing where it is not clear"), L.cal_step == 2 && !L.cal_warn);
-        attached = PART_LOAD; key(3); expect(T("...and is caught at the LOAD step"), L.cal_step == 2 && L.cal_warn == 4);
-        key(3); expect(T("...REDO goes back to OPEN"), L.cal_step == 0 && !L.cal_warn);
+        attached = PART_LOAD; keyl("MEASURE"); expect(T("...and is caught at the LOAD step"), L.cal_step == 2 && L.cal_warn == 4);
+        keyl("REDO"); expect(T("...REDO goes back to OPEN"), L.cal_step == 0 && !L.cal_warn);
       }
-      CALSTART(); attached = PART_OPEN; key(3); attached = PART_LOAD; key(3);
+      CALSTART(); attached = PART_OPEN; keyl("MEASURE"); attached = PART_LOAD; keyl("MEASURE");
       expect(T("LOAD at the SHORT step caught"), L.cal_warn == 3);
-      CALSTART(); attached = PART_OPEN; key(3); key(3); expect(T("OPEN left on at the SHORT step caught"), L.cal_warn == 1);
-      CALSTART(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); key(3);
+      CALSTART(); attached = PART_OPEN; keyl("MEASURE"); keyl("MEASURE"); expect(T("OPEN left on at the SHORT step caught"), L.cal_warn == 1);
+      CALSTART(); attached = PART_OPEN; keyl("MEASURE"); attached = PART_SHORT; keyl("MEASURE"); keyl("MEASURE");
       expect(T("SHORT left on at the LOAD step caught"), L.cal_warn == 2);
-      attached = PART_OPEN; key(3); expect(T("OPEN at the LOAD step caught"), L.cal_warn == 1);
+      attached = PART_OPEN; keyl("MEASURE"); expect(T("OPEN at the LOAD step caught"), L.cal_warn == 1);
 #undef T
 #undef CALSTART
     }
@@ -512,22 +519,22 @@ int main(int argc, char **argv) {
   printf("1d. A weak unit near 1 GHz (issue #72): a correct kit calibrates, wrong parts are still caught\n");
   real_h = 2; load_scale = 1.0;
 #define CALSTART() do { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); L.sel = LM_CAL; push(); L.sel = 2; push(); } while (0)
-  CALSTART(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3);
+  CALSTART(); attached = PART_OPEN; keyl("MEASURE"); attached = PART_SHORT; keyl("MEASURE");
   expect("weak unit: OPEN then SHORT accepted", L.cal_step == 2 && !L.cal_warn);
-  attached = PART_LOAD; key(3); expect("weak unit: LOAD accepted, calibration done", L.view == LV_CAL_DONE);
-  CALSTART(); attached = PART_LOAD; key(3); attached = PART_SHORT; key(3);
+  attached = PART_LOAD; keyl("MEASURE"); expect("weak unit: LOAD accepted, calibration done", L.view == LV_CAL_DONE);
+  CALSTART(); attached = PART_LOAD; keyl("MEASURE"); attached = PART_SHORT; keyl("MEASURE");
   expect("weak unit: LOAD at the OPEN step caught at the SHORT step", L.cal_warn == 4);
-  key(1); expect("...and that warning can be ignored", L.cal_step == 2 && !L.cal_warn);
-  CALSTART(); attached = PART_OPEN; key(3); attached = PART_LOAD; key(3);
+  keyl("IGNORE"); expect("...and that warning can be ignored", L.cal_step == 2 && !L.cal_warn);
+  CALSTART(); attached = PART_OPEN; keyl("MEASURE"); attached = PART_LOAD; keyl("MEASURE");
   expect("weak unit: LOAD at the SHORT step caught", L.cal_warn == 3);
-  CALSTART(); attached = PART_OPEN; key(3); key(3); expect("weak unit: OPEN left on at the SHORT step caught", L.cal_warn == 1);
-  CALSTART(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); key(3);
+  CALSTART(); attached = PART_OPEN; keyl("MEASURE"); keyl("MEASURE"); expect("weak unit: OPEN left on at the SHORT step caught", L.cal_warn == 1);
+  CALSTART(); attached = PART_OPEN; keyl("MEASURE"); attached = PART_SHORT; keyl("MEASURE"); keyl("MEASURE");
   expect("weak unit: SHORT left on at the LOAD step caught", L.cal_warn == 2);
-  attached = PART_OPEN; key(3); expect("weak unit: OPEN at the LOAD step caught, as OPEN and LOAD alike", L.cal_step == 2 && L.cal_warn == 4);
-  key(1); expect("...IGNORE finishes the calibration all the same", L.view == LV_CAL_DONE);
+  attached = PART_OPEN; keyl("MEASURE"); expect("weak unit: OPEN at the LOAD step caught, as OPEN and LOAD alike", L.cal_step == 2 && L.cal_warn == 4);
+  keyl("IGNORE"); expect("...IGNORE finishes the calibration all the same", L.view == LV_CAL_DONE);
 #undef CALSTART
   real_h = 0; load_scale = 1.0;
-  for (int r = 2; r >= 0; r--) { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); L.sel = LM_CAL; push(); L.sel = r; push(); attached = PART_OPEN; key(3); attached = PART_SHORT; key(3); attached = PART_LOAD; key(3); }
+  for (int r = 2; r >= 0; r--) { for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push(); L.sel = LM_CAL; push(); L.sel = r; push(); attached = PART_OPEN; keyl("MEASURE"); attached = PART_SHORT; keyl("MEASURE"); attached = PART_LOAD; keyl("MEASURE"); }
   slot_used[1] = keep1; slot_used[2] = keep2;
   for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push();
 
@@ -561,8 +568,8 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 20; i++) jog(1);
   loop_once(); screen("smith");
   { int m = L.marker; jog(1); expect("jog moves the marker", L.marker > m); }
-  key(2); loop_once(); expect("BAND+ stays on the Smith chart", L.view == LV_SMITH && dt_band == 6);
-  key(0); loop_once(); expect("BAND- back to 20m", L.view == LV_SMITH && dt_band == 5);
+  keyl("BAND+"); loop_once(); expect("BAND+ stays on the Smith chart", L.view == LV_SMITH && dt_band == 6);
+  keyl("BAND-"); loop_once(); expect("BAND- back to 20m", L.view == LV_SMITH && dt_band == 5);
   // After a sweep only the trace is redrawn (a full clear every sweep flickered on the device)
   res[0].fr = 14.25e6; live_check("smith, antenna moved");
   res[0].rr = 80; live_check("smith, antenna changed");
@@ -577,7 +584,7 @@ int main(int argc, char **argv) {
   attached = PART_LOAD; loop_once(); loop_once(); screen("smith_load");
   attached = PART_OPEN; loop_once(); loop_once(); screen("smith_open");
   attached = PART_ANTENNA; loop_once();
-  key(3); expect("MENU goes back to the menu on Smith Chart", L.view == LV_MENU && L.sel == LM_SMITH);
+  keyl("MENU"); expect("MENU goes back to the menu on Smith Chart", L.view == LV_MENU && L.sel == LM_SMITH);
 #endif
   printf("3b. HF Overview (an EFHW for 40/20/15/10 m)\n");
   {
@@ -592,7 +599,7 @@ int main(int argc, char **argv) {
     long_push(); L.sel = LM_HF;
     { bool u = slot_used[0]; slot_used[0] = false; push();
       expect("no HF calibration: says so, sweep left alone", L.view == LV_HF && !L.hf_ok); screen("hf_no_cal");
-      key(0); expect("CAL goes to Calibrate", L.view == LV_CAL_SETUP); slot_used[0] = u; }
+      keyl("CAL"); expect("CAL goes to Calibrate", L.view == LV_CAL_SETUP); slot_used[0] = u; }
     long_push(); L.sel = LM_HF; push(); loop_once();
     expect("HF Overview sweeps 1.5-31 MHz", L.view == LV_HF && L.hf_ok && frequency0 == 1500000 && frequency1 == 31000000 && L.have);
     // As on the device: opened with no sweep yet, then only sweep redraws. The band
@@ -616,7 +623,7 @@ int main(int argc, char **argv) {
     tap(L_CHART_X + (int)((21.3e6 - 1.5e6) / 29.5e6 * (L_CHART_W - 1)), 100);
     expect("a tap on the chart moves the marker to 15m", l_hf_band_at(getFrequency(L.marker)) == 7);
     screen("hf_marker_15m");
-    key(0); loop_once();
+    keyl("ZOOM"); loop_once();
     expect("ZOOM opens Antenna Check on 15m", L.view == LV_CHECK && dt_band == 7 && frequency0 < 21000000 && frequency1 > 21450000);
     screen("hf_zoom_15m");
     // Back out of HF Overview restores the band's own sweep
@@ -654,42 +661,42 @@ int main(int argc, char **argv) {
   long_push(); L.sel = LM_CABLE; push(); screen("cable_start");
   attached = PART_CABLE; cab_len = 15.39; cab_vf = 0.66; cab_k = 0.173; cab_end = 1;
   while (L_CFG_COAX != 0) jog(1);
-  key(2); expect("50 ft RG-58 open", (L.cab.flags & DT_CABLE_VALID) && !(L.cab.flags & DT_CABLE_SHORT)); screen("cable_open");
-  cab_end = -1; key(2); expect("shorted far end", L.cab.flags & DT_CABLE_SHORT); screen("cable_short");
+  keyl("MEASURE"); expect("50 ft RG-58 open", (L.cab.flags & DT_CABLE_VALID) && !(L.cab.flags & DT_CABLE_SHORT)); screen("cable_open");
+  cab_end = -1; keyl("MEASURE"); expect("shorted far end", L.cab.flags & DT_CABLE_SHORT); screen("cable_short");
   printf("5b. Coax Test\n");
   long_push(); L.sel = LM_COAX; push(); screen("coax_length");
-  if (L_CFG_FLAGS & L_FLAG_METRES) key(1);           // feet
+  L_CFG_FLAGS &= (uint8_t)~L_FLAG_METRES;            // feet
   L.cx_lstep = 2; for (int i = 0; i < 5; i++) jog(1); L.cx_lstep = 0; jog(1); jog(-1);
   expect("length entered: 50.0 ft", L.cx_len10 == 500);
   live_check("coax length");
   screen("coax_length_set");
-  key(0); expect("MENU on the length step goes back to the menu", L.view == LV_MENU && L.sel == LM_COAX);
+  keyl("MENU"); expect("MENU on the length step goes back to the menu", L.view == LV_MENU && L.sel == LM_COAX);
   push(); expect("back in Coax Test, length kept", L.view == LV_COAX && L.cx_len10 == 500);
   { int was = L.cx_lstep; tap(120, 120); expect("tapping STEP changes the step", L.cx_lstep == (was + 1) % 3); }
-  key(3); expect("on to the open step", L.cx_step == 1); screen("coax_open");
+  keyl("NEXT"); expect("on to the open step", L.cx_step == 1); screen("coax_open");
   attached = PART_CABLE; cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = -1;
-  key(3); expect("open step refuses a shorted far end", L.cx_step == 1 && L.cx_err == L_CX_SHORTED); screen("coax_open_shorted");
-  cab_end = 1; key(3); expect("open measured", L.cx_step == 2 && !L.cx_err);
-  key(3); expect("short step warns when the far end is still open", L.cx_step == 2 && L.cx_err == L_CX_NOSHORT); screen("coax_not_shorted");
-  cab_end = -1; key(3); expect("results", L.cx_step == 3);
+  keyl("MEASURE"); expect("open step refuses a shorted far end", L.cx_step == 1 && L.cx_err == L_CX_SHORTED); screen("coax_open_shorted");
+  cab_end = 1; keyl("MEASURE"); expect("open measured", L.cx_step == 2 && !L.cx_err);
+  keyl("MEASURE"); expect("short step warns when the far end is still open", L.cx_step == 2 && L.cx_err == L_CX_NOSHORT); screen("coax_not_shorted");
+  cab_end = -1; keyl("MEASURE"); expect("results", L.cx_step == 3);
   printf("   Z0 %.2f ohm (50), VF %.3f (0.66)\n", L.cx_z0, 2 * l_cx_len_m() / (299792458.0 * L.cx.delay));
   expect("Z0 within 3% of 50", fabsf(L.cx_z0 - 50) < 1.5f);
   expect("VF within 0.02 of 0.66", fabsf(2 * l_cx_len_m() / (299792458.0f * L.cx.delay) - 0.66f) < 0.02f);
   screen("coax_result");
   // A 75 ohm cable, 20 m of RG-6 (VF 0.85), no length given
-  key(0); L.cx_len10 = 0; key(3);
-  cab_len = 20; cab_vf = 0.85; cab_k = 0.12; cab_z0 = 75; cab_end = 1; key(3);
-  cab_end = -1; key(3);
+  keyl("AGAIN"); L.cx_len10 = 0; keyl("NEXT");
+  cab_len = 20; cab_vf = 0.85; cab_k = 0.12; cab_z0 = 75; cab_end = 1; keyl("MEASURE");
+  cab_end = -1; keyl("MEASURE");
   printf("   75 ohm: Z0 %.2f\n", L.cx_z0);
   expect("Z0 within 3% of 75", fabsf(L.cx_z0 - 75) < 2.25f);
   screen("coax_result_75");
   // A short jumper: 1 m of 50 ohm (the VHF/UHF sweep does it)
-  key(0); L.cx_len10 = 33; key(3);
-  cab_len = 1.0; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = 1; key(3);
-  cab_end = -1; key(3);
+  keyl("AGAIN"); L.cx_len10 = 33; keyl("NEXT");
+  cab_len = 1.0; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = 1; keyl("MEASURE");
+  cab_end = -1; keyl("MEASURE");
   printf("   1 m jumper: Z0 %.2f, VF %.3f\n", L.cx_z0, 2 * l_cx_len_m() / (299792458.0 * L.cx.delay));
   expect("1 m jumper: Z0 within 5% of 50", fabsf(L.cx_z0 - 50) < 2.5f);
-  cab_z0 = 50; attached = PART_ANTENNA; key(3);
+  cab_z0 = 50; attached = PART_ANTENNA; keyl("MENU");
   printf("6. Menu, About, easter egg\n");
   long_push(); L.sel = LM_GEN; screen("menu_gen");
   expect("portrait rotation set", rotation == L_ROT_PORTRAIT);
