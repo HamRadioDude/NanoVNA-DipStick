@@ -3791,11 +3791,24 @@ static void ui_process_touch(void) {
 #ifdef __DT_UI__
 static void dt_ui_input(void);
 #endif
+#ifdef DT_H_SD
+// Consume only the interrupts that woke this pass. A new rocker press while
+// a page is being painted belongs to the next pass through ui_process().
+static uint8_t dt_take_input(void) {
+  chSysLock();
+  uint8_t requests = operation_requested;
+  operation_requested = OP_NONE;
+  chSysUnlock();
+  return requests;
+}
+#endif
 void ui_process(void) {
 #ifdef __DT_ONLY__
   dt_ui_input();
   touch_start_watchdog();
+#ifndef DT_H_SD
   operation_requested = OP_NONE;
+#endif
   return;
 #endif
 //if (ui_mode >= UI_END) return; // for safe

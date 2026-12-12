@@ -90,7 +90,14 @@ velocity factor. Handy for odd or home-made transmission lines.
 slot**. It acquires 401 frequencies on both S11 and S21, calibrates at all 401,
 and runs the H4 DipStick screens, including the
 Smith and R+jX charts, multi-band scan, themes, help and result comparison.
-The 240×320 renderer draws two rows at a time with fonts rasterized for the H panel. Calibration coefficients are
+For quicker live readings, select **Settings → Antenna Check speed → Fast**.
+Fast widens the measurement bandwidth to 4 kHz on that screen only. Both
+channels still get all 401 points, but individual readings can fluctuate more.
+Normal uses the configured bandwidth (1 kHz by default).
+The 240×320 renderer uses fonts rasterized for the H panel. Menus and lists
+draw four rows at a time and can leave unchanged rows on the LCD. Other
+screens lay out a section of the page in the shared SPI buffer, then draw it
+in two-row strips. Calibration coefficients are
 stored at half precision and promoted to float for correction. During a sweep
 the two float traces share RAM with a 48-point window into the calibration
 on SD. While collecting standards that memory holds all five calibration terms

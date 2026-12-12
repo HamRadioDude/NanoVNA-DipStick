@@ -169,6 +169,15 @@ typedef struct {
 // Build the display list for the model's screen (call dt_gfx_render after)
 void dt_screen_build(const dt_model_t *m);
 
+#if defined(DT_H_SD) && !defined(DT_H_SD_REFERENCE)
+// Low bits select individual menu rows. These three bits select the rest of the LCD.
+enum { DT_MENU_HEADER = 1u << DT_LIST_MAX, DT_MENU_NOTE = DT_MENU_HEADER << 1,
+       DT_MENU_KEYS = DT_MENU_NOTE << 1, DT_MENU_ALL = (DT_MENU_KEYS << 1) - 1 };
+#define DT_MENU_STRIP_ROWS 4
+void dt_render_menu(const dt_model_t *m, unsigned changes, uint16_t *pixels, dt_flush_t flush);
+void dt_render_page(const dt_model_t *m, uint16_t *buf, int pixels, dt_flush_t flush);
+#endif
+
 // Layout constants shared with touch handling
 #define DT_STATUS_H   22
 #define DT_KEYS_Y     444

@@ -812,6 +812,9 @@ VNA_SHELL_FUNCTION(cmd_clearconfig)
     return;
   }
 
+#ifdef DT_H_SD
+  request_to_redraw(REDRAW_ALL);  // clear cached menu values even if the card fails partway
+#endif
   if (clear_all_config_prop_data()) {
     shell_printf("Could not clear stored data." VNA_SHELL_NEWLINE_STR);
     return;
@@ -1147,6 +1150,7 @@ duplicate_buffer_to_dump(audio_sample_t *p, size_t n)
 static systime_t ready_time = 0;
 // sweep operation variables
 volatile uint16_t wait_count = 0;
+static volatile uint16_t first_buffer_count;
 // i2s buffer must be 2x size (for process one while next buffer filled by DMA)
 static audio_sample_t rx_buffer[AUDIO_BUFFER_LEN * 2];
 
@@ -1156,7 +1160,7 @@ void i2s_lld_serve_rx_interrupt(uint32_t flags) {
   if (wait == 0 || chVTGetSystemTimeX() < ready_time) return;
   uint16_t count = AUDIO_BUFFER_LEN;
   audio_sample_t *p = (flags & STM32_DMA_ISR_TCIF) ? rx_buffer + AUDIO_BUFFER_LEN : rx_buffer; // Full or Half transfer complete
-  if (wait >= config._bandwidth+2)      // At this moment in buffer exist noise data, reset and wait next clean buffer
+  if (wait == first_buffer_count)       // Discard the first, potentially unsettled buffer
     reset_dsp_accumerator();
   else
     dsp_process(p, count);
@@ -1174,7 +1178,11 @@ extern uint16_t timings[16];
 #define DELAY_SWEEP_START     timings[4]
 #endif
 
-#define DSP_START(delay) {ready_time = chVTGetSystemTimeX() + delay; wait_count = config._bandwidth+2;}
+static inline void dsp_start(int delay, uint16_t bandwidth) {
+  ready_time = chVTGetSystemTimeX() + delay;
+  first_buffer_count = bandwidth + 2;
+  wait_count = first_buffer_count;
+}
 #define DSP_WAIT         while (wait_count) {__WFI();}
 #define RESET_SWEEP      {p_sweep = 0;}
 
@@ -1244,8 +1252,22 @@ static bool sweep(bool break_on_operation, uint16_t mask)
   if (break_on_operation && mask == 0)
     return false;
 #ifdef DT_H_SD
+  // Service an already pending input before opening the card or starting
+  // another RF point. Explicit acquisitions still run to completion.
+  if (break_on_operation && operation_requested) return false;
   if (collect_term < 0 && !hsd_begin_measurement()) return false;
   hsd_stream(true);
+#endif
+  bool show_progress = config._bandwidth >= BANDWIDTH_100;
+  uint16_t bandwidth = config._bandwidth;
+#ifdef DT_H_SD
+  show_progress = show_progress && !dt_ui_active();
+  if (break_on_operation && dt_ui_fast_check()) bandwidth = BANDWIDTH_4000;
+  // Input can interrupt a sweep between points. Don't publish a trace
+  // partly averaged at the old bandwidth after the view or speed changes.
+  static uint16_t previous_bandwidth;
+  if (bandwidth != previous_bandwidth) RESET_SWEEP;
+  previous_bandwidth = bandwidth;
 #endif
   float data[4];
   float c_data[CAL_TYPE_COUNT][2];
@@ -1276,7 +1298,7 @@ static bool sweep(bool break_on_operation, uint16_t mask)
     // CH0:REFLECTION, reset and begin measure
     if (mask & SWEEP_CH0_MEASURE) {
       tlv320aic3204_select(0);
-      DSP_START(delay+st_delay);
+      dsp_start(delay + st_delay, bandwidth);
       delay = DELAY_CHANNEL_CHANGE;
       // Get calibration data
 #ifndef DT_H_SD
@@ -1294,7 +1316,7 @@ static bool sweep(bool break_on_operation, uint16_t mask)
     // CH1:TRANSMISSION, reset and begin measure
     if (mask & SWEEP_CH1_MEASURE) {
       tlv320aic3204_select(1);
-      DSP_START(delay+st_delay);
+      dsp_start(delay + st_delay, bandwidth);
       // Get calibration data, only if not do this in 0 channel wait
 #ifndef DT_H_SD
       if ((mask & SWEEP_APPLY_CALIBRATION) && !(mask & SWEEP_CH0_MEASURE))
@@ -1335,7 +1357,7 @@ static bool sweep(bool break_on_operation, uint16_t mask)
     if (operation_requested && break_on_operation) break;
     st_delay = 0;
     // Display SPI made noise on measurement (can see in CW mode), use reduced update
-    if (config._bandwidth >= BANDWIDTH_100){
+    if (show_progress) {
       int current_bar =  (p_sweep * WIDTH)/(sweep_points-1);
       if (current_bar - bar_start > 0){
         lcd_fill(OFFSETX+CELLOFFSETX + bar_start, OFFSETY, current_bar - bar_start, 1);
@@ -1370,7 +1392,7 @@ VNA_SHELL_FUNCTION(cmd_dump)
     dump_selection = my_atoi(argv[0]) == 1 ? 0 : 1;
 
   tlv320aic3204_select(0);
-  DSP_START(DELAY_SWEEP_START);
+  dsp_start(DELAY_SWEEP_START, config._bandwidth);
   while (dump_len > 0) {__WFI();}
   for (i = 0, j = 0; i < len; i++) {
     shell_printf("%6d ", dump[i]);
@@ -2670,7 +2692,7 @@ VNA_SHELL_FUNCTION(cmd_stat)
   (void)argv;
   for (int ch=0;ch<2;ch++){
     tlv320aic3204_select(ch);
-    DSP_START(4);
+    dsp_start(4, config._bandwidth);
     DSP_WAIT;
 //    reset_dsp_accumerator();
 //    dsp_process(&p[               0], AUDIO_BUFFER_LEN);

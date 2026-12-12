@@ -23,10 +23,16 @@ typedef struct {
 } sd_header_t;
 
 static uint32_t sd_crc(uint32_t crc, const void *data, unsigned bytes) {
+  // Four bits of the existing reflected CRC-32 per lookup; 64 bytes of flash.
+  static const uint32_t nibble[16] = {
+    0, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158, 0x5005713c,
+    0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c
+  };
   const uint8_t *p = data;
   while (bytes--) {
     crc ^= *p++;
-    for (int i = 0; i < 8; i++) crc = (crc >> 1) ^ (0xedb88320u & -(crc & 1u));
+    crc = (crc >> 4) ^ nibble[crc & 15];
+    crc = (crc >> 4) ^ nibble[crc & 15];
   }
   return crc;
 }
@@ -37,11 +43,10 @@ static void sd_name(char path[12], unsigned id, int copy) {
   path[8] += copy;
 }
 
-// Copy at most `keep` bytes; always verify the entire object, including
-// generation and slot identity. No second calibration-sized buffer required.
-// Return 1 for a valid record, 0 for absent/incomplete, -1 for device errors.
+// A probe only ranks candidates. A payload read always verifies the entire
+// object, including generation and slot identity, before reporting success.
 static int sd_read(unsigned id, int copy, unsigned bytes, void *dst,
-                   unsigned keep, uint32_t *generation) {
+                   unsigned keep, uint32_t *generation, bool probe) {
   char name[12];
   sd_name(name, id, copy);
   FRESULT fr = f_open(fs_file, name, FA_READ);
@@ -55,6 +60,11 @@ static int sd_read(unsigned id, int copy, unsigned bytes, void *dst,
                             h.bytes == LEGACY_BYTES)) goto done;
   bytes = h.bytes;
   if (h.format != 0x31445348 || h.id != id || f_size(fs_file) != sizeof h + bytes + 4) goto done;
+  if (probe) {
+    *generation = h.generation;
+    ok = 1;
+    goto done;
+  }
   uint32_t crc = sd_crc(~0u, &h, sizeof h), stored;
   uint8_t scratch[64];
   for (unsigned pos = 0; pos < bytes;) {
@@ -74,23 +84,29 @@ done:
   return ok;
 }
 
-static int sd_current(unsigned id, unsigned bytes, uint32_t *gen) {
+// Return the newest CRC-valid copy and optionally collect its payload in
+// that same pass. Don't reread 8 KiB of calibration just to copy its prefix.
+static int sd_current(unsigned id, unsigned bytes, void *dst, unsigned keep, uint32_t *gen) {
   uint32_t a = 0, b = 0;
-  int va = sd_read(id, 0, bytes, NULL, 0, &a);
-  int vb = sd_read(id, 1, bytes, NULL, 0, &b);
+  int va = sd_read(id, 0, bytes, NULL, 0, &a, true);
+  int vb = sd_read(id, 1, bytes, NULL, 0, &b, true);
   if (va < 0 || vb < 0) return -2;
   if (!va && !vb) return -1;
   int copy = vb && (!va || (int32_t)(b - a) > 0);
-  *gen = copy ? b : a;
-  return copy;
+  for (int i = 0; i < va + vb; i++, copy ^= 1) {
+    int ok = sd_read(id, copy, bytes, dst, keep, gen, false);
+    if (ok < 0) return -2;
+    if (ok) return copy;
+  }
+  return -1;
 }
 
 static int sd_load(unsigned id, unsigned bytes, void *dst, unsigned keep) {
   if (f_mount(fs_volume, "", 1) != FR_OK) return -1;
   uint32_t gen;
-  int copy = sd_current(id, bytes, &gen);
+  int copy = sd_current(id, bytes, dst, keep, &gen);
   if (copy < 0) return copy == -1 ? 1 : -1;
-  return sd_read(id, copy, bytes, dst, keep, &gen) == 1 ? 0 : -1;
+  return 0;
 }
 
 static bool sd_write(const void *buf, UINT size) {
@@ -103,7 +119,7 @@ static int sd_save(unsigned id, const void *src, unsigned bytes) {
   FRESULT fr = f_mkdir("HSD1");
   if (fr != FR_OK && fr != FR_EXIST) return -1;
   uint32_t gen = 0;
-  int active = sd_current(id, bytes, &gen);
+  int active = sd_current(id, bytes, NULL, 0, &gen);
   if (active == -2) return -1;
   int copy = active == 0;
   char name[12];
@@ -113,7 +129,7 @@ static int sd_save(unsigned id, const void *src, unsigned bytes) {
   if (f_open(fs_file, name, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) return -1;
   bool ok = sd_write(&h, sizeof h) && sd_write(src, bytes) && sd_write(&crc, sizeof crc);
   if (f_close(fs_file) != FR_OK || !ok) return -1;
-  if (sd_read(id, copy, bytes, NULL, 0, &gen) != 1 || gen != h.generation) return -1;
+  if (sd_read(id, copy, bytes, NULL, 0, &gen, false) != 1 || gen != h.generation) return -1;
   if (id < SAVEAREA_MAX || id == SD_WORK) {
     source_copy = copy;
     source_id = id;
@@ -153,7 +169,7 @@ bool hsd_edit_cal(void) {
     uint32_t gen;
     bool ok = source_copy >= 0 && f_mount(fs_volume, "", 1) == FR_OK &&
               sd_read(source_id, source_copy, sizeof current_props, &current_props,
-                      sizeof current_props, &gen) == 1 && gen == source_gen;
+                       sizeof current_props, &gen, false) == 1 && gen == source_gen;
     memcpy(&current_props, header, PREFIX);
     if (!ok) {
       cal_status = 0;
@@ -295,8 +311,9 @@ int caldata_recall(uint32_t id) {
   if (id >= SAVEAREA_MAX) return -1;
   uint8_t header[PREFIX];
   uint32_t gen;
-  int copy = f_mount(fs_volume, "", 1) == FR_OK ? sd_current(id, sizeof current_props, &gen) : -1;
-  if (copy < 0 || sd_read(id, copy, sizeof current_props, header, PREFIX, &gen) != 1) {
+  int copy = f_mount(fs_volume, "", 1) == FR_OK ?
+             sd_current(id, sizeof current_props, header, PREFIX, &gen) : -1;
+  if (copy < 0) {
     cal_status = 0;
     source_copy = -1;
     hsd_drop_window();

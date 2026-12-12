@@ -52,6 +52,7 @@ int main(int argc, char **argv) {
   card = fopen(argv[1], "r+b");
   assert(card);
   assert(config_recall() != 0 && dt_slot_info(0) == NULL);
+  assert(~sd_crc(~0u, "123456789", 9) == 0xcbf43926u);
   config._reserved[0] = 3;
   assert(config_save() == 0);
   config._reserved[0] = 4;

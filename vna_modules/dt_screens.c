@@ -85,11 +85,17 @@ char *dt_fmt_freq(char *p, uint32_t hz) {
 static const dt_theme_t *T;
 // Curve points for dt_polyline (it copies them), kept off the small UI thread stack
 #ifdef DT_H_SD
-// The first 640 pixels are the two rows being composed. Neither of these
-// screen-local temporaries is live during filesystem access or LCD transfer.
 extern uint16_t spi_buffer[];
+#ifdef DT_H_SD_REFERENCE
 #define dt_pts ((int16_t *)(spi_buffer + 640))
 #define help_paragraph ((char *)(spi_buffer + 640))
+#else
+// While recording, the pixel strip is idle and can hold the curve or help
+// paragraph. The direct two-row fallback needs separate scratch.
+static uint16_t *layout_scratch;
+#define dt_pts ((int16_t *)layout_scratch)
+#define help_paragraph ((char *)layout_scratch)
+#endif
 #else
 static int16_t dt_pts[2 * (DT_CHART_MAX + 1)];
 #endif
@@ -203,56 +209,46 @@ static void highlight(int y, int h, dt_color_t bar) {
   dt_rect(0, y, 6, h - 1, bar);
 }
 
+// Copy one wrapped line and return the start of the next.
+static const char *wrap_line(char line[64], const char *s, int w, const dt_font_t *f) {
+  int len = 0, fit = 0;
+  while (s[len] && len < 63) {
+    if (s[len] == ' ') {
+      memcpy(line, s, len); line[len] = 0;
+      if (dt_text_width(f, line) > w) break;
+      fit = len;
+    }
+    len++;
+  }
+  if (!s[len]) {
+    memcpy(line, s, len); line[len] = 0;
+    if (dt_text_width(f, line) <= w || !fit) fit = len;
+  }
+  if (!fit) fit = len;
+  memcpy(line, s, fit); line[fit] = 0;
+  s += fit;
+  while (*s == ' ') s++;
+  return s;
+}
+
 // Word-wrapped text, returns the height used
 static int wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, const char *s, int line_h) {
   char line[64];
   int lines = 0;
   while (*s) {
-    int len = 0, fit = 0;
-    while (s[len] && len < 63) {
-      if (s[len] == ' ') {
-        memcpy(line, s, len); line[len] = 0;
-        if (dt_text_width(f, line) > w) break;
-        fit = len;
-      }
-      len++;
-    }
-    if (!s[len]) {                                   // rest of the string
-      memcpy(line, s, len); line[len] = 0;
-      if (dt_text_width(f, line) <= w || !fit) fit = len;
-    }
-    if (!fit) fit = len;
-    memcpy(line, s, fit); line[fit] = 0;
+    s = wrap_line(line, s, w, f);
     dt_text(x, y + lines * line_h, f, c, DT_LEFT, dt_strdup(line));
     lines++;
-    s += fit;
-    while (*s == ' ') s++;
   }
   return lines * line_h;
 }
 
-// Number of lines wrap() would use
 static int wrap_lines(int w, const dt_font_t *f, const char *s) {
   char line[64];
   int lines = 0;
   while (*s) {
-    int len = 0, fit = 0;
-    while (s[len] && len < 63) {
-      if (s[len] == ' ') {
-        memcpy(line, s, len); line[len] = 0;
-        if (dt_text_width(f, line) > w) break;
-        fit = len;
-      }
-      len++;
-    }
-    if (!s[len]) {
-      memcpy(line, s, len); line[len] = 0;
-      if (dt_text_width(f, line) <= w || !fit) fit = len;
-    }
-    if (!fit) fit = len;
+    s = wrap_line(line, s, w, f);
     lines++;
-    s += fit;
-    while (*s == ' ') s++;
   }
   return lines;
 }
@@ -295,33 +291,40 @@ static int stars(int x_right, int y, const dt_font_t *f, int n) {
   return dt_text_width(f, five);
 }
 
+static void build_list_row(const dt_model_t *m, int i, int y, int row_h) {
+  char num[4];
+  const dt_item_t *it = &m->items[i];
+  bool sel = (i == m->sel);
+  if (sel) highlight(y, row_h, T->accent);
+  else dt_hline(0, y + row_h - 1, DT_W, 1, T->rule);
+  int x = 18;
+  if (m->numbered) {
+    dt_fmt_uint(num, i + 1);
+    if (i + 1 < 10) { num[1] = num[0]; num[0] = '0'; num[2] = 0; }
+    dt_text(x, y + (row_h - dt_font_small.height) / 2, &dt_font_small, T->muted, DT_LEFT, dt_strdup(num));
+    x += 22;
+  }
+  dt_text(x, y + (row_h - dt_font_big.height) / 2, &dt_font_big, sel ? T->accent_text : T->text, DT_LEFT, it->label);
+  int r = DT_W - 14;
+  if (sel) { tri_right(r - 4, y + row_h / 2, 6, T->accent_text); r -= 16; }
+  if (it->value) {
+    dt_color_t vc = it->value_good ? T->good : it->value_warn ? T->warn : (sel ? T->accent_text : T->muted);
+    dt_text(r, y + (row_h - dt_font_small.height) / 2, &dt_font_small, vc, DT_RIGHT, it->value);
+    if (it->stars) stars(r - dt_text_width(&dt_font_small, it->value) - 10, y + (row_h - dt_font_star16.height) / 2, &dt_font_star16, it->stars);
+  }
+}
+
+static int list_row_height(const dt_model_t *m, int row_h) {
+  // Lists don't scroll: tighten rows that would run under the keys.
+  if (m->n_items * row_h > DT_KEYS_Y - DT_STATUS_H) row_h = (DT_KEYS_Y - DT_STATUS_H) / m->n_items;
+  return row_h;
+}
+
 static void build_list(const dt_model_t *m, int row_h) {
   int y = DT_STATUS_H;
-  // Lists don't scroll: if this one would run under the keys, tighten the rows
-  // (12 rows still leave 35 px each, room for the 25 px big text)
-  if (m->n_items * row_h > DT_KEYS_Y - DT_STATUS_H) row_h = (DT_KEYS_Y - DT_STATUS_H) / m->n_items;
-  char num[4];
-  for (int i = 0; i < m->n_items; i++, y += row_h) {
-    const dt_item_t *it = &m->items[i];
-    bool sel = (i == m->sel);
-    if (sel) highlight(y, row_h, T->accent);
-    else dt_hline(0, y + row_h - 1, DT_W, 1, T->rule);
-    int x = 18;
-    if (m->numbered) {
-      char *e = dt_fmt_uint(num, i + 1);
-      if (i + 1 < 10) { num[1] = num[0]; num[0] = '0'; num[2] = 0; (void)e; }
-      dt_text(x, y + (row_h - dt_font_small.height) / 2, &dt_font_small, T->muted, DT_LEFT, dt_strdup(num));
-      x += 22;
-    }
-    dt_text(x, y + (row_h - dt_font_big.height) / 2, &dt_font_big, sel ? T->accent_text : T->text, DT_LEFT, it->label);
-    int r = DT_W - 14;
-    if (sel) { tri_right(r - 4, y + row_h / 2, 6, T->accent_text); r -= 16; }
-    if (it->value) {
-      dt_color_t vc = it->value_good ? T->good : it->value_warn ? T->warn : (sel ? T->accent_text : T->muted);
-      dt_text(r, y + (row_h - dt_font_small.height) / 2, &dt_font_small, vc, DT_RIGHT, it->value);
-      if (it->stars) stars(r - dt_text_width(&dt_font_small, it->value) - 10, y + (row_h - dt_font_star16.height) / 2, &dt_font_star16, it->stars);
-    }
-  }
+  row_h = list_row_height(m, row_h);
+  for (int i = 0; i < m->n_items; i++, y += row_h)
+    build_list_row(m, i, y, row_h);
   // The note only if all of it fits above the keys (long lists leave no room)
   if (m->note && y + 18 + 18 * wrap_lines(DT_W - 36, &dt_font_body, m->note) <= DT_KEYS_Y - 4) {
     int ny = y + 10;
@@ -352,6 +355,68 @@ static void build_owner(const dt_model_t *m) {
 }
 #else
 static void build_owner(const dt_model_t *m) { (void)m; }
+#endif
+
+#if defined(DT_H_SD) && !defined(DT_H_SD_REFERENCE)
+// Wrap a menu note once for all strips, keeping just the lengths up to the
+// last line that fits. As in build_list, omit the whole note if it won't fit.
+static int menu_note_lines(const char *s, int top, uint8_t *lengths) {
+  char line[64];
+  int n = 0;
+  while (s && *s) {
+    if (top + 18 + (n + 1) * 18 > DT_KEYS_Y - 4) return 0;
+    s = wrap_line(line, s, DT_W - 36, &dt_font_body);
+    lengths[n++] = strlen(line);
+  }
+  return n;
+}
+
+static void draw_note_strip(const char *s, int top, int y, int end,
+                            const uint8_t *lengths, int n) {
+  if (n) dt_hline(14, top + 10, DT_W - 28, 1, T->rule);
+  for (int i = 0; i < n; i++) {
+    int ly = top + 18 + i * 18;
+    if (DT_Y(ly) < end && DT_Y(ly + dt_font_body.height) + 2 > y) {
+      char line[64];
+      memcpy(line, s, lengths[i]);
+      line[lengths[i]] = 0;
+      dt_text(18, ly, &dt_font_body, T->para, DT_LEFT, line);
+    }
+    s += lengths[i];
+    while (*s == ' ') s++;
+  }
+}
+
+// The LCD retains untouched strips. Recompose everything that intersects a
+// changed strip, in the original paint order (including adjoining row rules).
+void dt_render_menu(const dt_model_t *m, unsigned changes, uint16_t *pixels, dt_flush_t flush) {
+  T = &dt_themes[m->theme < DT_THEME_COUNT ? m->theme : 0];
+  int row_h = list_row_height(m, m->screen == DT_SCR_MENU ? DT_MENU_ROW_H : DT_LIST_ROW_H);
+  int list_end = DT_STATUS_H + m->n_items * row_h;
+  uint8_t lengths[DT_H / 18];
+  int lines = -1;
+  for (int y = 0; y < DT_DH; y += DT_MENU_STRIP_ROWS) {
+    int end = y + DT_MENU_STRIP_ROWS;
+    unsigned visible = 0;
+    if (y <= DT_Y(DT_STATUS_H)) visible |= DT_MENU_HEADER;
+    for (int i = 0, top = DT_STATUS_H; i < m->n_items; i++, top += row_h)
+      if (DT_Y(top) < end && DT_Y(top + row_h) >= y) visible |= 1u << i;
+    if (DT_Y(list_end + 10) < end && y < DT_Y(DT_KEYS_Y)) visible |= DT_MENU_NOTE;
+    if (DT_Y(DT_KEYS_Y) < end) visible |= DT_MENU_KEYS;
+    if (changes != DT_MENU_ALL && !(visible & changes)) continue;
+    dt_gfx_strip(pixels, y, DT_MENU_STRIP_ROWS);
+    dt_gfx_begin(T->bg);
+    if (visible & DT_MENU_HEADER) status_bar(m);
+    for (int i = 0; i < m->n_items; i++)
+      if (visible & (1u << i)) build_list_row(m, i, DT_STATUS_H + i * row_h, row_h);
+    if (visible & DT_MENU_NOTE) {
+      if (lines < 0) lines = menu_note_lines(m->note, list_end, lengths);
+      draw_note_strip(m->note, list_end, y, end, lengths, lines);
+    }
+    if (visible & DT_MENU_KEYS) soft_keys(m);
+    flush(y, DT_MENU_STRIP_ROWS, pixels);
+  }
+}
 #endif
 
 //------------------------------------------------------------------------------
@@ -1343,3 +1408,35 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
   }
 }
+
+#if defined(DT_H_SD) && !defined(DT_H_SD_REFERENCE)
+void dt_render_page(const dt_model_t *m, uint16_t *buf, int pixels, dt_flush_t flush) {
+  const int strip = 2 * DT_DW;
+  // The chart model keeps its second float ordinate at the end of buf.
+  if (m->screen == DT_SCR_CHART) pixels -= DT_CHART_MAX * sizeof(float) / sizeof(*buf);
+  int rows = 64;
+  for (int y = 0; y < DT_DH;) {
+    if (rows > DT_DH - y) rows = DT_DH - y;
+    layout_scratch = buf;
+    dt_gfx_record(buf + strip, (pixels - strip) * sizeof(*buf), y, rows);
+    dt_screen_build(m);
+    if (dt_gfx_finish_record()) {
+      for (int line = y; line < y + rows; line += 2) {
+        dt_gfx_replay(buf, line, 2);
+        flush(line, 2, buf);
+      }
+    } else if (rows > 2) {
+      rows = ((rows + 2) / 4) * 2;  // halve, rounded to a whole pixel strip
+      continue;
+    } else {
+      // Even a dense two-row slice must render without dropping commands.
+      layout_scratch = buf + 640;
+      dt_gfx_strip(buf, y, 2);
+      dt_screen_build(m);
+      flush(y, 2, buf);
+    }
+    y += rows;
+    if (rows < 64) rows *= 2;
+  }
+}
+#endif

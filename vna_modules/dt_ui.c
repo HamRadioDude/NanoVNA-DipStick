@@ -24,7 +24,11 @@ void lcd_set_flip(bool flip);
 #define DT_FLAG_ROT_ALT  0x01
 #define DT_FLAG_JOG_REV  0x02
 #define DT_FLAG_ITU0     0x04      // ITU region bit 0 (was Classic Mode; ignored legacy bit reused)
+#ifdef DT_H_SD
+#define DT_FLAG_FAST_CHECK 0x08    // H-SD never imports stock calibration slots
+#else
 #define DT_FLAG_IMPORTED 0x08      // stock-layout calibrations already looked for
+#endif
 #define DT_FLAG_METRES   0x20      // Cable Check in metres (default feet)
 #define DT_FLAG_VF_CUSTOM 0x40     // Cable Check uses a typed velocity factor, not a coax in the list
 #define DT_FLAG_VF_B4    0x80      // custom VF hundredths, bit 4
@@ -114,7 +118,7 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 // stays inside M.items[].
 enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_SCREEN, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
 #elif defined(DT_H_SD)
-enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_BACKUP, S_RESTORE };
+enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_SPEED, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_BACKUP, S_RESTORE };
 #elif defined(DT_V2)
 // V2_2: no dimmable backlight, no SD card, no H4 generator chip: those entries
 // sit past S_COUNT, so they are never listed (their code stays as is). They
@@ -210,6 +214,19 @@ static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
 #define DT_TUNE_STEPS (int)(sizeof dt_tune_steps / sizeof dt_tune_steps[0])
 
 static dt_model_t M;
+#if defined(DT_H_SD) && !defined(DT_H_SD_REFERENCE)
+// Describes the menu actually on the LCD. Touch hit testing can rebuild M
+// between paints, so M itself cannot serve as the previous frame.
+static struct {
+  int8_t battery, cal, saved;
+  uint8_t sel, theme, z75;
+  const char *title, *note, *values[DT_LIST_MAX];
+} painted_menu;
+_Static_assert(A_COUNT <= M_COUNT && M_COUNT <= DT_LIST_MAX, "menu row mask capacity");
+#endif
+#ifdef DT_H_SD
+static int8_t menu_saved_count = -1;
+#endif
 static char dt_cal_name[12];
 #ifdef DT_H_SD
 #define dt_multi_txt M.result_values
@@ -221,6 +238,9 @@ bool dt_ui_active(void) { return U.active; }
 #ifdef DT_H_SD
 bool dt_ui_collecting_standards(void) {
   return U.active && (U.view == V_CAL_STEP || (U.view == V_HELP && U.help_from == V_CAL_STEP));
+}
+bool dt_ui_fast_check(void) {
+  return U.active && U.view == V_CHECK && (DT_CFG_FLAGS & DT_FLAG_FAST_CHECK);
 }
 #endif
 
@@ -248,7 +268,9 @@ static bool dt_own_cal(void) {
 
 // Name for a saved slot: preset name if it is one of ours, else "SLOT n"
 static const char *dt_slot_name(int slot) {
+#ifndef DT_H_SD
   static char buf[8];
+#endif
   if (slot < 0) return NULL;
   { const dt_slot_info_t *p = dt_slot_info(slot);
     if (p && p->_reserved == DT_CAL_STARTER) return "STARTER"; }
@@ -261,9 +283,16 @@ static const char *dt_slot_name(int slot) {
   const dt_slot_info_t *p = dt_slot_info(slot);
   if (p && p->_reserved == DT_CAL_IMPORTED) return "IMPORTED";
   if (p && p->_reserved == DT_CAL_FROM_SD) return "FROM SD";
+#ifdef DT_H_SD
+  // Several bands can refer to different custom slots on the same screen.
+  static const char names[][7] = {"SLOT 0", "SLOT 1", "SLOT 2", "SLOT 3", "SLOT 4", "SLOT 5", "SLOT 6"};
+  _Static_assert(sizeof names / sizeof names[0] == SAVEAREA_MAX, "one label per slot");
+  return slot < SAVEAREA_MAX ? names[slot] : NULL;
+#else
   memcpy(buf, "SLOT ", 5);
   dt_fmt_uint(buf + 5, slot);
   return buf;
+#endif
 }
 
 static void dt_view_range(int b, freq_t *lo, freq_t *hi) {
@@ -277,6 +306,12 @@ static int dt_sd_restore(uint8_t mark);
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
 static void dt_go(uint8_t view, uint8_t sel) {
+#if defined(DT_H_SD) && !defined(DT_H_SD_REFERENCE)
+  painted_menu.title = NULL;
+#endif
+#ifdef DT_H_SD
+  menu_saved_count = -1;  // recheck on entry: the user may have changed cards
+#endif
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
   U.cab_pick = 0;
@@ -300,6 +335,9 @@ static void dt_set_keys(const char *a, const char *b, const char *c, const char 
 }
 
 static void dt_apply_rotation(void) {
+#if defined(DT_H_SD) && !defined(DT_H_SD_REFERENCE)
+  painted_menu.title = NULL;
+#endif
   lcd_set_rotation((DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? DT_ROT_PORTRAIT_ALT : DT_ROT_PORTRAIT);
 }
 
@@ -394,6 +432,9 @@ static void dt_saved_delete(int i) {
   int n = dt_saved_read();
   if (i < 0 || i >= n) return;
   dt_saved_image(n, i);
+#ifdef DT_H_SD
+  menu_saved_count = -1;
+#endif
   DT_SAVED_WRITE(spi_buffer);
 }
 
@@ -418,6 +459,7 @@ static int dt_saved_add(void) {
   r->curve_n = pts;
   r->check = dt_saved_sum(r);
 #ifdef DT_H_SD
+  menu_saved_count = -1;
   if (DT_SAVED_WRITE(spi_buffer)) return -1;
 #else
   DT_SAVED_WRITE(spi_buffer);
@@ -541,7 +583,15 @@ static void dt_build_model(void) {
     M.items[M_MULTI].value = dt_groups[U.multi_group].name;
     M.items[M_TUNE].value = "one freq";
     M.items[M_CABLE].value = dt_vf_on() ? "Custom" : dt_coax[DT_COAX_IDX].name;
-    { static char cnt[10]; int n = dt_saved_count();
+    { static char cnt[10];
+#ifdef DT_H_SD
+      // Only the displayed count is cached. Code consuming records must
+      // still reload them because the LCD reuses the SPI buffer.
+      if (menu_saved_count < 0) menu_saved_count = dt_saved_count();
+      int n = menu_saved_count;
+#else
+      int n = dt_saved_count();
+#endif
       if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
       else M.items[M_SAVED].value = "none"; }
     M.items[M_ADV].value = "charts, coax";
@@ -739,10 +789,15 @@ static void dt_build_model(void) {
     M.items[S_DFU].label = "Firmware update";       M.items[S_DFU].value = U.dfu_armed ? "press again" : "DFU mode";
     M.items[S_DFU].value_warn = U.dfu_armed;
     M.items[S_ABOUT].label = "About";
+#ifdef DT_H_SD
+    M.items[S_SPEED].label = "Antenna Check speed";
+    M.items[S_SPEED].value = DT_CFG_FLAGS & DT_FLAG_FAST_CHECK ? "Fast" : "Normal";
+#endif
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
 #ifdef DT_H_SD
+           : U.sel == S_SPEED ? "Fast uses less averaging for quicker updates. Choose Normal if readings jump around."
            : U.sel == S_GEN ? "Match the generator chip fitted to your H. A wrong setting can give bad readings above 300 MHz."
 #else
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
@@ -964,7 +1019,6 @@ static uint16_t dt_dbg_renders, dt_dbg_flushes, dt_dbg_sweeps, dt_dbg_trace = 3;
 #define DT_STEP(...) do {} while (0)
 #endif
 
-#if !defined(DT_H_SD) || defined(DT_H_SD_REFERENCE)
 static void dt_flush(int y, int h, const uint16_t *buf) {
   (void)buf;                       // buf is spi_buffer, which lcd_bulk sends
 #ifdef DT_DEBUG
@@ -973,16 +1027,54 @@ static void dt_flush(int y, int h, const uint16_t *buf) {
 #endif
   lcd_bulk(0, y, DT_DW, h);
 }
+
+#if defined(DT_H_SD) && !defined(DT_H_SD_REFERENCE)
+static unsigned dt_menu_changes(void) {
+  unsigned changes = DT_MENU_ALL;
+  if (painted_menu.title == M.title && painted_menu.theme == M.theme) {
+    changes = 0;
+    if (painted_menu.sel != M.sel)
+      changes |= (1u << painted_menu.sel) | (1u << M.sel);
+    if (painted_menu.note != M.note) changes |= DT_MENU_NOTE;
+    if (painted_menu.battery != M.battery || painted_menu.cal != M.cal || painted_menu.z75 != M.z75)
+      changes |= DT_MENU_HEADER;
+    // All menu labels and values are constants except the formatted saved
+    // count. The calibration row's value also determines its color.
+    for (int i = 0; i < M.n_items; i++)
+      if (painted_menu.values[i] != M.items[i].value) changes |= 1u << i;
+    if (U.view == V_MENU && painted_menu.saved != menu_saved_count) changes |= 1u << M_SAVED;
+  }
+  painted_menu.title = M.title;
+  painted_menu.sel = M.sel;
+  painted_menu.note = M.note;
+  painted_menu.theme = M.theme;
+  painted_menu.battery = M.battery;
+  painted_menu.cal = M.cal;
+  painted_menu.z75 = M.z75;
+  painted_menu.saved = menu_saved_count;
+  for (int i = 0; i < M.n_items; i++) painted_menu.values[i] = M.items[i].value;
+  return changes;
+}
 #endif
 
 static void dt_render(void) {
 #if defined(DT_H_SD) && !defined(DT_H_SD_REFERENCE)
   // Glyphs and shapes are rasterized directly into the LCD's physical rows.
   dt_build_model();
-  for (int y = 0; y < DT_DH; y += 2) {
-    dt_gfx_strip(spi_buffer, y, 2);
-    dt_screen_build(&M);
-    lcd_bulk(0, y, DT_DW, 2);
+  if (M.screen == DT_SCR_MENU || M.screen == DT_SCR_LIST) {
+    _Static_assert(DT_DW * DT_MENU_STRIP_ROWS <= SPI_BUFFER_SIZE, "menu strips must fit");
+    // These views have stable labels, keys, and immutable value strings.
+    // Lists containing formatted results can reuse the same strings for new
+    // values, so repaint those lists even when their pointers are unchanged.
+    bool stable = M.screen == DT_SCR_MENU || U.view == V_SETTINGS || U.view == V_GROUPS ||
+                  U.view == V_CAL_SETUP || U.view == V_BANDS;
+    unsigned changes = DT_MENU_ALL;
+    if (stable) changes = dt_menu_changes();
+    else painted_menu.title = NULL;
+    dt_render_menu(&M, changes, spi_buffer, dt_flush);
+  } else {
+    painted_menu.title = NULL;
+    dt_render_page(&M, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
   }
 #else
   // DipStick's own drawing memory. (It used to borrow the classic plot's
@@ -1014,6 +1106,15 @@ bool dt_ui_draw(uint16_t redraw) {
       DT_LOG("alive act%d v%d sweeps%u renders%u flushes%u", U.active, U.view, dt_dbg_sweeps, dt_dbg_renders, dt_dbg_flushes); } }
 #endif
   if (!U.active) return false;
+#ifdef DT_H_SD
+  if ((redraw & REDRAW_ALL) == REDRAW_ALL) {
+#ifndef DT_H_SD_REFERENCE
+    painted_menu.title = NULL;
+#endif
+    menu_saved_count = -1;
+    U.dirty = true;
+  }
+#endif
 #if defined(DT_H_SD) && !defined(DT_SIM)
   if (!hsd_samples_valid) {
     if (U.have) U.dirty = true;
@@ -1822,6 +1923,9 @@ static void dt_select(void) {
   case V_CAL_DONE:  dt_open_check(); break;
   case V_SETTINGS:
     switch (U.sel) {
+#ifdef DT_H_SD
+      case S_SPEED: DT_CFG_FLAGS ^= DT_FLAG_FAST_CHECK; break;
+#endif
       case S_THEME:  DT_CFG_THEME = (DT_CFG_THEME & 0xF0) | ((DT_THEME_IDX + 1) % DT_THEME_COUNT); break;
       case S_BRIGHT: config._brightness = config._brightness >= 100 ? 25 : config._brightness + 25 - config._brightness % 25;
 #ifdef __LCD_BRIGHTNESS__
@@ -2093,12 +2197,13 @@ static void dt_touch(int lx, int ly) {
     return;
   }
   int row_h = U.view == V_MENU || U.view == V_ADV ? DT_MENU_ROW_H : DT_LIST_ROW_H;
-  if (dt_list_len() && y >= DT_STATUS_H) {
+  int n = dt_list_len();
+  if (n && y >= DT_STATUS_H) {
     // A long list is drawn with tighter rows (build_list): use the same height
     // here, or taps further down the list land on the row above
-    if (dt_list_len() * row_h > DT_KEYS_Y - DT_STATUS_H) row_h = (DT_KEYS_Y - DT_STATUS_H) / dt_list_len();
+    if (n * row_h > DT_KEYS_Y - DT_STATUS_H) row_h = (DT_KEYS_Y - DT_STATUS_H) / n;
     int i = (y - DT_STATUS_H) / row_h;
-    if (i < dt_list_len()) { U.sel = i; dt_select(); }
+    if (i < n) { U.sel = i; dt_select(); }
     return;
   }
   if (U.view == V_ABOUT) {                       // easter egg: 5 taps on the screen
@@ -2143,13 +2248,14 @@ static void dt_touch(int lx, int ly) {
 // then about 8 steps a second, speeding up the longer it is held. The screen
 // updates every step; sweeps wait until the jog is released.
 #define DT_HOLD_DELAY   MS2ST(400)
-static void dt_jog_hold(int d) {
-  if (U.view == V_CABLE && !U.cab_pick) return;    // each saved coax or custom VF step: no repeat. The list and keypad may scroll.
+static void dt_jog_hold(int d, uint16_t held) {
+  bool repeat = U.view != V_CABLE || U.cab_pick;   // each saved coax or custom VF step: no repeat
   systime_t t0 = chVTGetSystemTimeX(), last = t0;
   int n = 0;
   if (U.dirty) dt_render();
-  while (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) {
+  while (get_buttons() & held) {
     chThdSleepMilliseconds(10);
+    if (!repeat) continue;
     systime_t now = chVTGetSystemTimeX();
     if (now - t0 < DT_HOLD_DELAY) continue;
     if (now - last < (n < 8 ? MS2ST(120) : MS2ST(60))) continue;
@@ -2159,19 +2265,35 @@ static void dt_jog_hold(int d) {
     n++;
     if (U.dirty) dt_render();
   }
-  last_button = get_buttons();                     // the release is not a new press
+  last_button &= ~held;                            // don't consume a different, newly pressed button
   last_button_down_ticks = chVTGetSystemTimeX();
 }
 
 static void dt_ui_input(void) {
-  if (operation_requested & OP_LEVER) {
+#if defined(DT_H_SD) && !defined(DT_SIM)
+  uint8_t requests = dt_take_input();
+#else
+  uint8_t requests = operation_requested;
+#endif
+  if (requests & OP_LEVER) {
     uint16_t status = btn_check();
     if (status & EVT_BUTTON_SINGLE_CLICK) {
-      if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) dt_back();
+      bool back = btn_wait_release() == EVT_BUTTON_DOWN_LONG;
+      if (back) dt_back();
       else if (U.view == V_CHECK) { dt_mode_cycle(1); U.dirty = true; }   // jog push: next MODE (hold or MENU: back)
       else if (U.view == V_CAL_STEP && U.cal_warn == 4) dt_cal_redo_open();
       else if (U.view == V_CAL_STEP && U.cal_warn) dt_cal_measure();
       else dt_select();
+#ifdef DT_H_SD
+      // The GPIO interrupt is rising-edge only. A short click has already
+      // released. A long press fires Back while still down: show it now,
+      // then consume that release before rearming the center contact.
+      if (back) {
+        if (U.dirty && U.active) dt_render();
+        while (get_buttons() & BUTTON_PUSH) chThdSleepMilliseconds(10);
+      }
+      last_button &= ~BUTTON_PUSH;
+#endif
     }
     // The jog's UP/DOWN are for the landscape screen. Turned on its side with the
     // ports on top, rolling the wheel up sends DOWN, so swap them; the flipped
@@ -2179,14 +2301,22 @@ static void dt_ui_input(void) {
     int d = (status & EVT_UP) ? 1 : (status & EVT_DOWN) ? -1 : 0;
     if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) d = -d;
     if (DT_CFG_FLAGS & DT_FLAG_JOG_REV) d = -d;
-    if (d) { dt_move(d); dt_jog_hold(d); }
+    if (d) { dt_move(d); dt_jog_hold(d, status & EVT_UP ? BUTTON_UP : BUTTON_DOWN); }
   }
-  if (operation_requested & OP_TOUCH) {
+#ifndef DT_H_SD
+  // These ports acknowledge inputs after dispatch; a touch may have
+  // arrived while the jog was held.
+  requests = operation_requested;
+#endif
+  if (requests & OP_TOUCH) {
     int status = touch_check();
     if (status == EVT_TOUCH_PRESSED) {
       int lx, ly;
       touch_position(&lx, &ly);
       dt_touch(lx, ly);
+#ifdef DT_H_SD
+      if (U.dirty && U.active) dt_render();  // show the destination while the finger is still down
+#endif
       dt_touch_wait_up_or_cmd();   // (not "until RELEASED": a routine run by the tap may have seen the release already)
     }
   }

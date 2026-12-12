@@ -35,12 +35,19 @@ static int16_t   *points;
 static char      *text_pool;
 static int        max_prims, max_points, max_text;
 static int        n_prims, n_points, n_text, overflow;
+static uint16_t *band;          // current pixel strip
+static int band_y, band_h;
 
 #ifdef DT_IMMEDIATE
 static dt_prim_t immediate;
 static void paint(const dt_prim_t *p);
 static void strip_background(dt_color_t c);
-#define EMIT(p) paint(p)
+// Within one vertical slice, commands grow up and their owned text and
+// polyline coordinates grow down. The pixel buffer is separate from both.
+static uint8_t *commands;
+static int payload_end;
+static void record(const dt_prim_t *p);
+#define EMIT(p) do { if (commands) record(p); else paint(p); } while (0)
 #else
 #define EMIT(p) ((void)0)
 #endif
@@ -73,7 +80,7 @@ void dt_gfx_begin(dt_color_t background) {
   n_prims = n_points = n_text = overflow = 0;
   bg_color = background;
 #ifdef DT_IMMEDIATE
-  strip_background(background);
+  if (!commands) strip_background(background);
 #endif
 }
 
@@ -216,6 +223,9 @@ int dt_text_width(const dt_font_t *f, const char *s) {
 
 void dt_text(int x, int y, const dt_font_t *f, dt_color_t c, int align, const char *s) {
   if (!s || !*s) return;
+#ifdef DT_IMMEDIATE
+  if (DT_Y(y) >= band_y + band_h || DT_Y(y) + DT_Y(f->height) + 2 <= band_y) return;
+#endif
   int w = text_width_px(f, s);
   x = DT_X(x);
   if (align == DT_CENTER) x -= w / 2;
@@ -231,9 +241,6 @@ void dt_text(int x, int y, const dt_font_t *f, dt_color_t c, int align, const ch
 //------------------------------------------------------------------------------
 // Rendering
 //------------------------------------------------------------------------------
-static uint16_t *band;          // current band buffer
-static int band_y, band_h;
-
 #define SWAP16(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
 
 static inline void put(int x, int y, dt_color_t c) {
@@ -266,9 +273,17 @@ static inline void blend(int x, int y, dt_color_t c, int a) {
   uint16_t b = SWAP16(*d);
   int br = b >> 11, bg = (b >> 5) & 63, bb = b & 31;
   int fr = c >> 11, fg = (c >> 5) & 63, fb = c & 31;
+#ifdef DT_IMMEDIATE
+  // Exact unsigned /15 for RGB565 blend numerators (0..952). The M0
+  // otherwise calls the software division routine three times per pixel.
+  int r = ((fr * a + br * (15 - a) + 7) * 2185) >> 15;
+  int g = ((fg * a + bg * (15 - a) + 7) * 2185) >> 15;
+  int bl = ((fb * a + bb * (15 - a) + 7) * 2185) >> 15;
+#else
   int r = (fr * a + br * (15 - a) + 7) / 15;
   int g = (fg * a + bg * (15 - a) + 7) / 15;
   int bl = (fb * a + bb * (15 - a) + 7) / 15;
+#endif
   *d = SWAP16((uint16_t)((r << 11) | (g << 5) | bl));
 }
 
@@ -408,6 +423,69 @@ void dt_gfx_strip(uint16_t *buf, int y, int rows) {
   band = buf;
   band_y = y;
   band_h = rows;
+}
+
+static void save_command(dt_prim_t p, const void *data, int bytes) {
+  // Keep coordinate payloads halfword aligned; commands are serialized so
+  // the SPI buffer need not have dt_prim_t's native pointer alignment.
+  int offset = (payload_end - bytes) & ~1;
+  if (offset < (n_prims + 1) * (int)sizeof p) { overflow = 1; return; }
+  if (bytes) {
+    memcpy(commands + offset, data, bytes);
+    if (p.type == P_TEXT) p.u.t.s = (const char *)commands + offset;
+    else p.u.p.first = offset / 2;
+    payload_end = offset;
+  }
+  memcpy(commands + n_prims++ * sizeof p, &p, sizeof p);
+}
+
+static void record(const dt_prim_t *p) {
+  if (overflow || p->y >= band_y + band_h || p->y + p->h <= band_y) return;
+  if (p->type == P_LINE) {
+    // Keep only connected runs of segments touching this slice. In
+    // particular, a Smith grid circle need not be stored in its entirety.
+    int first = 0;
+    for (int i = 1; i <= p->u.p.n; i++) {
+      if (i < p->u.p.n) {
+        int a = DT_Y(points[i * 2 - 1]), b = DT_Y(points[i * 2 + 1]);
+        int lo = band_y - p->a, hi = band_y + band_h + p->a;
+        if (!(a < lo && b < lo) && !(a >= hi && b >= hi)) continue;
+      }
+      if (i - first >= 2) {
+        dt_prim_t run = *p;
+        run.u.p.n = i - first;
+        save_command(run, points + 2 * first, run.u.p.n * 4);
+        if (overflow) return;
+      }
+      first = i;
+    }
+  } else if (p->type == P_POLY) save_command(*p, points, p->u.p.n * 4);
+  else if (p->type == P_TEXT) save_command(*p, p->u.t.s, strlen(p->u.t.s) + 1);
+  else save_command(*p, NULL, 0);
+}
+
+void dt_gfx_record(uint16_t *arena, int bytes, int y, int rows) {
+  commands = (uint8_t *)arena;
+  payload_end = bytes;
+  band_y = y;
+  band_h = rows;
+}
+
+bool dt_gfx_finish_record(void) {
+  points = (int16_t *)(void *)commands;
+  commands = NULL;
+  return !overflow;
+}
+
+void dt_gfx_replay(uint16_t *buf, int y, int rows) {
+  dt_gfx_strip(buf, y, rows);
+  strip_background(bg_color);
+  const uint8_t *src = (const uint8_t *)(const void *)points;
+  for (int i = 0; i < n_prims; i++) {
+    dt_prim_t p;
+    memcpy(&p, src + i * sizeof p, sizeof p);
+    paint(&p);
+  }
 }
 #endif
 

@@ -1125,6 +1125,7 @@ float dt_swr_at_freq(freq_t f);
 bool dt_ui_active(void);
 #ifdef DT_H_SD
 bool dt_ui_collecting_standards(void);
+bool dt_ui_fast_check(void);
 #endif
 bool dt_ui_draw(uint16_t redraw);   // called from draw_all(), true if it drew the screen
 void dt_ui_start(void);             // called once at boot

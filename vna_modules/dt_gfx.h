@@ -49,6 +49,11 @@ void dt_gfx_set_memory(void *mem, uint32_t size);
 void dt_gfx_begin(dt_color_t background);
 #ifdef DT_H_SD
 void dt_gfx_strip(uint16_t *buf, int y, int rows);
+#ifndef DT_H_SD_REFERENCE
+void dt_gfx_record(uint16_t *arena, int bytes, int y, int rows);
+bool dt_gfx_finish_record(void);
+void dt_gfx_replay(uint16_t *buf, int y, int rows);
+#endif
 #endif
 
 // Primitives (coordinates in portrait pixels, 320 x 480)

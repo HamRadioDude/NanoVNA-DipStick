@@ -40,13 +40,15 @@ class Instrument:
         self.top = wa["st_value"] + wa["st_size"]
         self.usage = 0
         self.rows = 0
-        self.frame = bytearray()
+        self.frame = bytearray(240 * 320 * 2)
+        self.transfers = 0
         self.card = b""
         for name, value in [("adc_vbat_read", 0), ("lcd_bulk_finish", 0)]:
             self.cpu.mem_write(self.addr(name), bytes([value, 0x20, 0x70, 0x47]))  # movs r0,#n; bx lr
         self.stub("disk_initialize", self.mount_card)
         self.stub("disk_read", self.read_sectors)
-        transfer = self.addr("lcd_bulk_buffer")
+        # GCC can inline the buffer helper into the public LCD entry point.
+        transfer = self.addr("lcd_bulk" if "lcd_bulk" in self.symbols else "lcd_bulk_buffer")
         self.cpu.mem_write(transfer, b"\x70\x47")
         self.cpu.hook_add(UC_HOOK_CODE, self.transfer, begin=transfer, end=transfer)
 
@@ -85,9 +87,10 @@ class Instrument:
 
     def transfer(self, cpu, address, size, data):
         x, y, w, h = [cpu.reg_read(reg) for reg in ARGS]
-        assert x == 0 and y == self.rows and w == 240 and 0 < h <= 320 - y
-        self.frame.extend(cpu.mem_read(self.addr("spi_buffer"), 2 * w * h))
+        assert x == 0 and w == 240 and 0 < h <= 320 - y
+        self.frame[y * w * 2:(y + h) * w * 2] = cpu.mem_read(self.addr("spi_buffer"), 2 * w * h)
         self.rows += h
+        self.transfers += 1
 
     def call(self, name, *args):
         # Fill the application portion only, not ChibiOS's thread/control space.
@@ -131,6 +134,7 @@ def properties_layout(elf):
 
 
 def test(elf):
+    test_rocker(Instrument(elf))
     board = Instrument(elf)
     test_usb(board)
     # Equivalent to si5351_set_band_mode(0), which boot normally calls.
@@ -169,9 +173,73 @@ def test(elf):
     board.call("dt_go", 0, 0)
     board.call("dt_render")
     assert board.rows == 320 and len(set(board.frame)) > 10
+    board.rows = board.transfers = 0
+    board.call("dt_move", 1)
+    board.call("dt_render")
+    assert 0 < board.rows <= 56, board.rows
+    print(f"Menu jog: {board.rows} of 320 rows sent in {board.transfers} transfers.")
+    incremental = board.frame[:]
+    board.call("dt_go", 0, 1)
+    board.call("dt_render")
+    assert incremental == board.frame
     print(f"Cortex-M0: solved both {points}-point fixtures; max |gamma error| {max_error:.6f}.")
     test_acquisition(board, fields, fixture)
     print(f"Menu: 240 x 320 pixels. Max stack touched in tested calls: {board.usage}/1536 bytes.")
+
+
+def test_rocker(board):
+    # Drive PA1/2/3 and TIM2 through ui_process; do not stub the button
+    # decoder. Only a press raises EXTI. Releasing never wakes the UI.
+    gpio = 0x48000010
+    timer = 0x40000024
+    board.cpu.mem_map(gpio & ~0xfff, 4096)
+    board.cpu.mem_map(timer & ~0xfff, 4096)
+    board.stub("touch_start_watchdog", lambda *_: 0)
+    now = release_at = 0
+
+    def advance(ticks, *_):
+        nonlocal now
+        now += ticks
+        board.cpu.mem_write(timer, struct.pack("<I", now))
+        if now >= release_at:
+            board.cpu.mem_write(gpio, bytes(4))
+
+    board.stub("chThdSleep", advance)
+    board.cpu.mem_write(board.addr("U"), b"\x01")  # U.active
+    main, groups, bands = 0, 3, 4
+
+    def frame(view, sel):
+        board.call("dt_go", view, sel)
+        board.call("dt_render")
+        return bytes(board.frame)
+
+    group_list = frame(groups, 0)
+    band_list = frame(bands, 0)
+    frame(main, 0)  # Antenna Check, no band chosen yet
+
+    def press(pin, duration_ms):
+        nonlocal release_at
+        advance(5000)
+        release_at = now + duration_ms * 100  # 100 kHz system timer
+        board.cpu.mem_write(gpio, struct.pack("<I", 1 << pin))
+        board.call("handle_button_interrupt", pin)
+        board.call("ui_process")
+        advance(max(0, release_at - now))
+
+    press(2, 60)
+    assert board.frame == group_list, "first center click should open band groups"
+    press(2, 60)
+    assert board.frame == band_list, "second center click should open bands without rocking"
+    press(2, 800)
+    assert board.frame == group_list, "one long press should go back exactly once"
+    press(2, 60)
+    assert board.frame == band_list, "center click immediately after Back should open bands"
+    row2 = frame(bands, 2)
+    frame(bands, 0)
+    press(3, 60)
+    press(3, 60)
+    assert board.frame == row2, "successive same-direction presses should each move one row"
+    print("Rocker: consecutive clicks, long Back then click, and repeated direction passed.")
 
 
 def test_usb(board):
@@ -211,6 +279,10 @@ def test_acquisition(board, fields, fixture):
     # Feed the production file reader the actual record bytes just solved in
     # emulated SRAM. Only disk_read is replaced; FatFS and the CRC run on ARM.
     points = 401
+    board.cpu.mem_write(board.addr("U"), b"\x01")  # U.active
+    board.call("dt_go", 8, 7)  # Settings > Antenna Check speed
+    board.call("dt_select")
+    board.call("dt_go", 1, 0)  # Antenna Check
     props = board.addr("current_props")
     board.cpu.mem_write(props + fields["_frequency0"], struct.pack("<II", 1_000_000, 21_000_000))
     payload = board.cpu.mem_read(props, board.symbol("current_props")["st_size"])
@@ -227,9 +299,12 @@ def test_acquisition(board, fields, fixture):
     assert board.call("load_properties", 0) == 0
     frequencies, expected = [], [[], []]
     standard = None
+    interrupt_at = 0
 
     def tune(freq, *_):
         frequencies.append(freq)
+        if len(frequencies) == interrupt_at:
+            board.cpu.mem_write(board.addr("operation_requested"), b"\x01")
 
     def sample(dest, *_):
         p = len(frequencies) - 1
@@ -250,16 +325,38 @@ def test_acquisition(board, fields, fixture):
     board.cpu.mem_map(0x48000000, 0x4000)  # GPIO LED
     board.cpu.mem_map(0x40000000, 0x1000)  # free-running timer
     wait = board.addr("wait_count")
-    board.cpu.hook_add(UC_HOOK_MEM_READ, lambda cpu, *_: cpu.mem_write(wait, b"\0\0"),
-                       begin=wait, end=wait)
-    assert board.call("sweep", 0, 3 | 1 << 5) == 1  # S11 + S21 + calibration
-    assert frequencies == [1_000_000 + p * 50_000 for p in range(points)]
-    for ch in range(2):
-        assert len(expected[ch]) == points
-        data = board.cpu.mem_read(props + fields["_cal_data"] + ch * points * 8, points * 8)
-        error = max(abs(complex(r, i) - g) for (r, i), g in zip(struct.iter_unpack("<ff", data), expected[ch]))
-        assert error < .003, (ch, error)
-    print("Linked sweep: acquired and corrected 401 distinct frequencies on each channel from a FAT-backed slot.")
+    buffers = []
+
+    def finish_capture(cpu, *_):
+        buffers.append(struct.unpack("<H", cpu.mem_read(wait, 2))[0])
+        cpu.mem_write(wait, b"\0\0")
+
+    board.cpu.hook_add(UC_HOOK_MEM_READ, finish_capture, begin=wait, end=wait)
+    # Explicit scans and charts keep their bandwidth even with Fast selected.
+    for live, view, count in [(0, 1, 5), (1, 1, 2), (1, 13, 5)]:
+        if view == 13:
+            # Navigate from Fast Check mid-sweep. The next chart frame must
+            # restart at point zero so every point uses normal averaging.
+            frequencies.clear()
+            expected = [[], []]
+            interrupt_at = 17
+            assert board.call("sweep", 1, 3 | 1 << 5) == 0
+            assert len(frequencies) == interrupt_at
+            interrupt_at = 0
+            board.cpu.mem_write(board.addr("operation_requested"), b"\0")
+        board.call("dt_go", view, 0)
+        frequencies.clear()
+        expected = [[], []]
+        buffers.clear()
+        assert board.call("sweep", live, 3 | 1 << 5) == 1  # S11 + S21 + calibration
+        assert buffers == [count] * (2 * points)
+        assert frequencies == [1_000_000 + p * 50_000 for p in range(points)]
+        for ch in range(2):
+            assert len(expected[ch]) == points
+            data = board.cpu.mem_read(props + fields["_cal_data"] + ch * points * 8, points * 8)
+            error = max(abs(complex(r, i) - g) for (r, i), g in zip(struct.iter_unpack("<ff", data), expected[ch]))
+            assert error < .003, (ch, error)
+    print("Linked 401-point dual-channel sweep: 5 buffers/channel for scans and charts, 2 for Fast Antenna Check.")
 
     # A 512-point inverse transform pads past the end of a 401-point channel.
     # A single occupied bin has a known phase at every sample, including 400.
@@ -280,8 +377,10 @@ def test_acquisition(board, fields, fixture):
     board.cpu.mem_write(props + fields["_cal_status"], b"\0\0")
     for term, standard in [(1, 1), (2, -1), (0, 0)]:
         frequencies.clear()
+        buffers.clear()
         board.call("cal_collect", term)
         assert len(frequencies) == points
+        assert buffers == [41] * points  # standards still use 100 Hz
         data = board.cpu.mem_read(arena + term * points * 4, points * 4)
         for p, (r, i) in enumerate(struct.iter_unpack("<ee", data)):
             ed, es, er = fixture(p)

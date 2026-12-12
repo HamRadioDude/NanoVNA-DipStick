@@ -139,6 +139,9 @@ static uint32_t scratch[8020 / 4];
 #define SIM_DH (480 * DT_SCALE2 / 2)
 #endif
 static uint8_t fb[SIM_DH][SIM_DW][3];
+#ifdef DT_H_SD
+static int sim_lcd_rows, sim_result_reads;
+#endif
 
 static systime_t chVTGetSystemTimeX(void) { return sim_now; }
 static void chThdSleepMilliseconds(int ms) { sim_now += ms; }
@@ -200,6 +203,9 @@ static void ui_touch_cal_exec(void) { touch_cal_runs++; if (sim_finger_down()) t
 static void *plot_scratch_memory(uint32_t *size) { *size = sizeof scratch; return scratch; }
 static void lcd_bulk(int x, int y, int w, int h) {
   if (x < 0 || y < 0 || x + w > SIM_DW || y + h > SIM_DH || w*h > SPI_BUFFER_SIZE) abort();
+#ifdef DT_H_SD
+  sim_lcd_rows += h;
+#endif
   for (int r = 0; r < h; r++)
     for (int c = 0; c < w; c++) {
       uint16_t v = spi_buffer[r * w + c]; v = (uint16_t)((v >> 8) | (v << 8));
@@ -344,7 +350,7 @@ const dt_slot_info_t *dt_slot_info(unsigned id) {
 int dt_sd_results(void *buf, unsigned bytes, bool write) {
   if (bytes > sizeof fake_flash) abort();
   if (write) memcpy(fake_flash, buf, bytes);
-  else memcpy(buf, fake_flash, bytes);
+  else { memcpy(buf, fake_flash, bytes); sim_result_reads++; }
   return 0;
 }
 #else
@@ -666,10 +672,42 @@ static int dt_sim_fv2(void) {
 }
 #endif
 
+#ifdef DT_H_SD
+static void test_menu_navigation(int view, bool calibrated) {
+  dt_go(view, 0);
+  int n = dt_list_len();
+  dt_render();
+  int reads = sim_result_reads;
+  for (int i = 0; i < n; i++) {
+    sim_lcd_rows = 0;
+    dt_move(-1);  // Includes the wrap from first to last.
+    dt_render();
+    char name[48];
+    snprintf(name, sizeof name, "menu_jog_%d_%d_%d", view, calibrated, U.sel);
+    golden_add(name, fb, sizeof fb);
+#ifndef DT_H_SD_REFERENCE
+    int limit = calibrated || view == V_ADV ? SIM_DH - 1 : 56;
+    expect("jog updates only affected strips", sim_lcd_rows > 0 && sim_lcd_rows <= limit);
+#endif
+  }
+  expect("jog does not reread SD results", sim_result_reads == reads);
+  memset(fb, 0xa5, sizeof fb);  // e.g. an LCD test used the screen
+  sim_lcd_rows = 0;
+  dt_ui_draw(REDRAW_ALL);
+  expect("full refresh repaints the entire menu", sim_lcd_rows == SIM_DH);
+  if (view == V_MENU) expect("full refresh rereads saved count", sim_result_reads == reads + 1);
+  char name[48];
+  snprintf(name, sizeof name, "menu_refresh_%d_%d", view, calibrated);
+  golden_add(name, fb, sizeof fb);
+}
+#endif
+
 int main(int argc, char **argv) {
 #if defined(DT_H_SD)
   dt_ui_start(); loop_once();
   expect_view(V_MENU, M_CAL);
+  test_menu_navigation(V_MENU, false);
+  dt_go(V_MENU, M_CAL); dt_render();
   push(); push();
   expect_view(V_CAL_STEP, -1);
   expect("401 calibration points", sweep_points == 401);
@@ -692,6 +730,12 @@ int main(int argc, char **argv) {
   }
   tap(60, 190);
   expect("small-panel touch places a chart marker", U.mk_set);
+  test_menu_navigation(V_MENU, true);
+  test_menu_navigation(V_ADV, true);
+  test_menu_navigation(V_SETTINGS, true);
+  test_menu_navigation(V_CAL_SETUP, true);
+  test_menu_navigation(V_GROUPS, true);
+  test_menu_navigation(V_BANDS, true);
   help_pages();
   for (int view = V_MENU; view <= V_ADV; view++) {
     dt_go(view, 0); dt_render(); shot(view_name[view]);
