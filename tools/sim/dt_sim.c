@@ -71,7 +71,11 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define VNA_MODE(x) 0
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
+#ifdef DT_V2
+#define DT_BAND_COUNT     26
+#else
 #define DT_BAND_COUNT     24
+#endif
 #define DT_BAND_HF_FIRST    0
 #define DT_BAND_VU_FIRST   10
 #define DT_BAND_LORA_FIRST 16
@@ -417,6 +421,16 @@ static int dt_sim_v2(void) {
   attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
   expect("band calibration saved to the last slot", slot_used[SAVEAREA_MAX - 1]);
 
+  // ADS-B (from pull request #104): no range of its own here, the 1-3 GHz one covers 1090 and LoRa / 33cm covers 978
+  expect("26 bands, ADS-B 978 and 1090 last", DT_BAND_COUNT == 26 && !strcmp(dt_bands[24].name, "ADS-B 978") && !strcmp(dt_bands[25].name, "ADS-B 1090"));
+  attached = PART_ANTENNA; dt_select_band(25);
+  expect("ADS-B 1090 uses the 1-3 GHz calibration, target 1090", dt_band == 25 && dt_band_cal_slot(25) == 3 && dt_target_freq == 1090000000U);
+  expect("its sweep is 1070 to 1110 MHz", frequency0 == 1070000000U && frequency1 == 1110000000U);
+  expect("ADS-B 978 is not covered by the 1-3 GHz range", dt_band_cal_slot(24) != 3);
+  dt_select_band(24); expect("ADS-B 978: target 978, sweep 958 to 998 MHz", dt_target_freq == 978000000U && frequency0 == 958000000U && frequency1 == 998000000U);
+  dt_go(V_CHECK, 0); dt_select_band(25); loop_once(); dt_build_model(); shot("v2_check_adsb_1090");
+  dt_go(V_GROUPS, 3); push(); dt_build_model(); shot("v2_bands_services");
+
   dt_go(V_SETTINGS, 0); dt_build_model(); shot("v2_settings");
   int h4_only = 0;
   for (int i = 0; i < M.n_items; i++)
@@ -560,6 +574,14 @@ static int dt_sim_fv2(void) {
   dt_select_band(15); dt_band = 15; dt_go(V_CHECK, 0); loop_once(); loop_once(); dt_build_model();
   expect("23cm is calibrated", M.cal && !M.uncal);
   snap("fv2_check_23cm");
+  // ADS-B on the F V2 (from pull request #104): covered by the ranges it already has
+  { int b0 = dt_band;
+    expect("F V2: 26 bands with ADS-B 978 and 1090", DT_BAND_COUNT == 26 && !strcmp(dt_bands[25].name, "ADS-B 1090"));
+    dt_select_band(25); loop_once();
+    expect("F V2: ADS-B 1090 targets 1090 and sweeps 1070 to 1110 MHz", dt_target_freq == 1090000000U && frequency0 == 1070000000U && frequency1 == 1110000000U);
+    dt_go(V_CHECK, 0); loop_once(); dt_build_model(); snap("fv2_check_adsb_1090");
+    dt_go(V_GROUPS, 3); push(); dt_build_model(); snap("fv2_bands_services");
+    dt_select_band(b0); dt_go(V_CHECK, 0); loop_once(); }
 
   printf("Multi-band Scan\n");
   n_res = 3; res[0] = (typeof(res[0])){7.10e6, 55, 14}; res[1] = (typeof(res[1])){14.20e6, 65, 14}; res[2] = (typeof(res[2])){21.30e6, 70, 14};

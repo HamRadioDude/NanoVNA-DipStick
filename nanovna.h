@@ -1029,12 +1029,16 @@ typedef struct {
   freq_t lo, hi;
   const char *name;
 } dt_band_t;
+#ifdef DT_V2
+#define DT_BAND_COUNT     26   // with ADS-B 978 and 1090 (units that measure past 1 GHz)
+#else
 #define DT_BAND_COUNT     24
+#endif
 // Menu groups (index ranges in dt_bands)
 #define DT_BAND_HF_FIRST    0   // 160m .. 10m
 #define DT_BAND_VU_FIRST   10   // 6m, 2m, 1.25m, 70cm, 33cm, 23cm
 #define DT_BAND_LORA_FIRST 16   // LoRa 433 / 868 / 915
-#define DT_BAND_SVC_FIRST  19   // Airband, MURS, Marine, GMRS/FRS, CB
+#define DT_BAND_SVC_FIRST  19   // Airband, MURS, Marine, GMRS/FRS, CB (and ADS-B 978 / 1090 with DT_V2)
 // Antenna Check operating mode: TARGET snaps to the midpoint of that
 // mode's IARU segment for the current band and ITU region.
 enum {

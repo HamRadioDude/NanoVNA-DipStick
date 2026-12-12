@@ -118,6 +118,19 @@
   load, HF Overview and its CHECK key, the number pad, Touch cal and the Smith
   chart. Not run on a unit in this version: Cable Check and Coax Test.
 
+## DipStick for the NanoVNA-F V2, V0.17 (experimental)
+- **New: ADS-B 978 and ADS-B 1090 in Antenna Check**, under Other services
+  (from chevybowtie's pull request #104). The F V2 needs no new calibration
+  for them: 978 MHz is inside the LoRa / 33cm range and 1090 MHz inside the
+  1 to 3 GHz range. The sweeps are 958 to 998 MHz and 1070 to 1110 MHz. Coax
+  loses a lot up there, so an antenna on a long thin lead reads better than
+  it really is.
+- The H4 and DipStick Lite do not have these two bands yet. On those units
+  the pull request also adds a calibration range and moves a calibration
+  slot, which needs its own testing.
+- Everything else is V0.16, which ran on a real Rev.D unit. The two ADS-B
+  bands pass the simulator and have not run on a unit yet.
+
 ## DipStick for the NanoVNA-F V2, V0.16 (experimental)
 - **MENU and BACK are always the last key, at the bottom right** (issue #100,
   asked for by mikepesh), as in DT-1.16 on the H4. It reads MENU when it goes

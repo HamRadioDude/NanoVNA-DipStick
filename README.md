@@ -95,9 +95,9 @@ velocity factor. Handy for odd or home-made transmission lines.
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
 in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board,
 installed through the unit's own update drive. The current experimental build,
-**V0.16**, is a pre-release on the Releases page. There are two files: Rev.D
-boards take `NanoVNA-FV2_DipStick-V0.16.bin`, Rev.C boards take
-`NanoVNA-FV2-RevC_DipStick-V0.16.bin` (the stock firmware's About screen shows
+**V0.17**, is a pre-release on the Releases page. There are two files: Rev.D
+boards take `NanoVNA-FV2_DipStick-V0.17.bin`, Rev.C boards take
+`NanoVNA-FV2-RevC_DipStick-V0.17.bin` (the stock firmware's About screen shows
 which you have on its Hardware line). Rename the file to `update.bin` and copy it to the
 update drive. F V2 units are built with several different LCD panels: check the
 screen ID note in its README before you install. Its README has the full install steps, how to go back to the stock
@@ -458,6 +458,8 @@ Thank you to everyone who has tested, reported and built DipStick.
   page at a time (PR #96); finding, tracing and testing the `touch` and
   `release` hang (issue #93); hardware runs of Lite 0.13 and 0.14; and install
   and build fixes in this README (PRs #91, #92).
+- **chevybowtie**: ADS-B 978 and 1090 in Antenna Check, in the F V2 build from
+  V0.17 (from pull request #104).
 - **qetuo**: testing and issue reports (band arrows into uncalibrated bands,
   button outlines on the dark themes, SWR at target as the main reading,
   23cm calibration check) and generator chip research (PR #6).
