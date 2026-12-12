@@ -360,7 +360,15 @@ static void tap(int x, int y) {   // portrait coordinates -> landscape touch (de
   q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; q_touch_phase = 1;
   operation_requested |= OP_TOUCH; dt_ui_input(); loop_once();
 }
-static void key(int k) { dt_build_model(); int x = -1; for (int px = 0; px < 320; px++) if (dt_key_at(&M, px) == k) { x = px + 10; break; } tap(x, 460); }
+// Press the soft key with this label (by name, so a test still presses the same key when the layout changes)
+static void keyl(const char *label) {
+  dt_build_model();
+  int k = -1, x = -1;
+  for (int i = 0; i < 5 && M.keys[i]; i++) if (!strcmp(M.keys[i], label)) k = i;
+  for (int px = 0; k >= 0 && px < 320; px++) if (dt_key_at(&M, px) == k) { x = px + 10; break; }
+  if (x < 0) { printf("  FAIL no key \"%s\" on view %s\n", label, view_name[U.view]); fails++; return; }
+  tap(x, 460);
+}
 static void row(int i, int row_h) { tap(160, DT_STATUS_H + i * row_h + row_h / 2); }
 static int list_row_h(void) {    // as build_list() lays a settings-style list out
   dt_build_model();
@@ -532,16 +540,16 @@ static int dt_sim_fv2(void) {
   push(); expect_view(V_CHECK, -1); loop_once(); dt_build_model();
   expect("20m: dip near 14.050 MHz, SWR 1.20", dt_band == 5 && fabs((double)M.f_dip - 14.05e6) < 5e3 && fabs(M.swr - 1.20f) < 0.02f);
   snap("fv2_check_20m");
-  tap(40, 8); expect_view(V_HELP, -1); snap("fv2_help_check"); key(0); expect_view(V_CHECK, -1);
+  tap(40, 8); expect_view(V_HELP, -1); snap("fv2_help_check"); keyl("BACK"); expect_view(V_CHECK, -1);
   push(); dt_build_model(); expect("middle key steps MODE", U.view == V_CHECK && dt_mode == DT_MODE_CW);
   loop_once(); snap("fv2_check_mode_cw");
   dt_mode = DT_MODE_BAND; dt_mode_apply(); loop_once();
-  key(3); expect_view(V_SAVED, 0); expect("one result saved", dt_saved_count() == 1);
+  keyl("SAVE"); expect_view(V_SAVED, 0); expect("one result saved", dt_saved_count() == 1);
   snap("fv2_saved_list");
   push(); expect_view(V_CHECK, -1);
   res[0] = (typeof(res[0])){14.175e6, 52, 12}; loop_once(); loop_once();
   snap("fv2_check_compare");
-  key(1); loop_once(); snap("fv2_check_on_target");
+  keyl("CLEAR"); loop_once(); snap("fv2_check_on_target");
 
   printf("23cm on the 1 to 3 GHz calibration\n");
   res[0] = (typeof(res[0])){1270.0e6, 55, 20};
@@ -561,19 +569,19 @@ static int dt_sim_fv2(void) {
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
   dt_go(V_MENU, M_TUNE); push(); expect_view(V_TUNE, 0); loop_once();
   snap("fv2_tune");
-  { const char *t = "14.074"; dt_build_model(); key(3);
+  { const char *t = "14.074"; dt_build_model(); keyl("FREQ");
     for (; *t; t++) { char c = *t; int done = 0;
       for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
         for (int kx = 20; kx < 320 && !done; kx += 106) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
   expect("number pad open with 14.074 typed", U.view == V_KEYPAD && !strcmp(U.kp, "14.074"));
   snap("fv2_keypad");
-  key(2); expect_view(V_TUNE, 0);
+  keyl("MHz"); expect_view(V_TUNE, 0);
 
   printf("Charts\n");
   dt_select_band(5); dt_band = 5;
   dt_go(V_MENU, M_SWR); push(); expect_view(V_CHART, -1); loop_once(); snap("fv2_chart_swr");
   push(); loop_once(); snap("fv2_chart_smith");
-  key(1); loop_once(); snap("fv2_chart_rx");
+  keyl("CHART"); loop_once(); snap("fv2_chart_rx");
 
   printf("Cable Check and Coax Test\n");
   dt_go(V_MENU, M_CABLE); push(); expect_view(V_CABLE, -1);
@@ -582,15 +590,15 @@ static int dt_sim_fv2(void) {
   push(); dt_build_model();
   expect("10 m cable reads within 1%", (M.cab_flags & DT_CABLE_VALID) && fabs(M.cab_len - 10) < 0.1);
   snap("fv2_cable_10m");
-  key(2); expect_view(V_CABLE_TBL, -1); snap("fv2_cable_table");
+  keyl("TABLE"); expect_view(V_CABLE_TBL, -1); snap("fv2_cable_table");
   push(); expect_view(V_CABLE, -1);
   dt_go(V_ADV, A_COAXT); push(); expect_view(V_COAXT, -1);
   if (DT_CFG_FLAGS & DT_FLAG_METRES) DT_CFG_FLAGS &= ~DT_FLAG_METRES;
   U.cx_len10 = 0; U.cx_lstep = 2; for (int i = 0; i < 5; i++) jog(1); U.cx_lstep = 0;
   snap("fv2_coaxt_length");
-  key(4); snap("fv2_coaxt_open");
-  cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = 1; key(1);
-  cab_end = -1; key(1); expect("Coax Test: results", U.cx_step == 3);
+  keyl("NEXT"); snap("fv2_coaxt_open");
+  cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = 1; keyl("MEASURE");
+  cab_end = -1; keyl("MEASURE"); expect("Coax Test: results", U.cx_step == 3);
   dt_build_model(); expect("Coax Test: Z0 50 within 3%, VF 0.66 within 0.02", fabsf(M.cx_z0 - 50) < 1.5f && fabsf(M.cx_vf - 0.66f) < 0.02f);
   snap("fv2_coaxt_result");
   attached = PART_ANTENNA;
@@ -621,10 +629,10 @@ static int dt_sim_fv2(void) {
   dt_go(V_SETTINGS, S_TOUCH); dt_build_model();
   { int runs = touch_cal_runs; row(S_TOUCH, list_row_h());
     expect("touch calibration by a tap starts only once the finger is up", touch_cal_runs == runs + 1 && touch_cal_finger_down == 0); }
-  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_tune_open(); loop_once(); key(3);
-  strcpy(U.kp, "9000"); key(2); dt_build_model();
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_tune_open(); loop_once(); keyl("FREQ");
+  strcpy(U.kp, "9000"); keyl("MHz"); dt_build_model();
   expect("too high a frequency: the message does not name the H4", U.view == V_KEYPAD && U.kp_err && !strstr(U.kp_err, "H4"));
-  key(0);
+  keyl("BACK");
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
   fv2_callsign();
@@ -694,7 +702,7 @@ int main(int argc, char **argv) {
   attached = PART_LOAD; push(); expect("LOAD on the OPEN step can't be told apart yet: accepted", U.cal_step == 1);
   attached = PART_SHORT; push(); dt_build_model();
   expect("...but the SHORT step catches it", U.cal_warn == 4 && !strcmp(M.keys[2], "REDO OPEN")); shot("cal_open_was_load");
-  key(2); expect("REDO OPEN goes back to step 1", U.cal_step == 0 && !U.cal_warn && U.view == V_CAL_STEP);
+  keyl("REDO OPEN"); expect("REDO OPEN goes back to step 1", U.cal_step == 0 && !U.cal_warn && U.view == V_CAL_STEP);
   attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
   expect("then saves cleanly", U.view == V_CAL_DONE && slot_used[2]);
   weak_uhf = 0;
@@ -708,7 +716,7 @@ int main(int argc, char **argv) {
   weak_all = 0;
   dt_go(V_CAL_SETUP, 1); dt_select(); attached = PART_LOAD; push(); expect("a LOAD on the OPEN step is not judged alone", U.cal_step == 1 && !U.cal_warn);
   attached = PART_SHORT; push(); expect("...the SHORT step catches it", U.cal_warn == 4);
-  key(0);
+  keyl("BACK");
   dt_go(V_CAL_SETUP, 1); dt_select(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
   expect("slot 1 saved", slot_used[1]);
 
@@ -732,16 +740,16 @@ int main(int argc, char **argv) {
         attached = PART_LOAD; push(); expect(T("...and is caught at the LOAD step"), U.cal_step == 2 && U.cal_warn == 4);
         dt_build_model(); expect(T("...with REDO OPEN offered"), !strcmp(M.keys[2], "REDO OPEN"));
       }
-      key(0);
+      keyl("BACK");
       CALSTART(); attached = PART_OPEN; push(); attached = PART_LOAD; push(); dt_build_model();
       expect(T("LOAD at the SHORT step caught"), U.cal_warn == 3);
-      key(0);
+      keyl("BACK");
       CALSTART(); attached = PART_OPEN; push(); push(); expect(T("OPEN left on at the SHORT step caught"), U.cal_warn == 1);
-      key(0);
+      keyl("BACK");
       CALSTART(); attached = PART_OPEN; push(); attached = PART_SHORT; push(); push();
       expect(T("SHORT left on at the LOAD step caught"), U.cal_warn == 2);
       attached = PART_OPEN; push(); expect(T("OPEN at the LOAD step caught"), U.cal_warn == 1);
-      key(0);
+      keyl("BACK");
 #undef T
 #undef CALSTART
     }
@@ -796,23 +804,23 @@ int main(int argc, char **argv) {
          !strcmp(M.keys[2], DT_KEY_UP) && !strcmp(M.keys[3], "SAVE") && !strcmp(M.keys[4], "MENU"));
   printf("4a. Band up / down\n");
   int writes0 = config_saves;
-  key(2); expect("BAND up: 20m -> 17m", U.view == V_CHECK && dt_band == 6 && frequency0 == 18018000);
+  keyl(DT_KEY_UP); expect("BAND up: 20m -> 17m", U.view == V_CHECK && dt_band == 6 && frequency0 == 18018000);
   expect("target follows the band", dt_target_freq == 18118000);
-  key(2); key(2); expect("up twice more: 12m", dt_band == 8);
+  keyl(DT_KEY_UP); keyl(DT_KEY_UP); expect("up twice more: 12m", dt_band == 8);
   expect("no flash write while stepping", config_saves == writes0);
   for (int i = 0; i < 20; i++) loop_once();
   expect("remembered once it settles: one write", DT_CFG_BAND == 9 && config_saves == writes0 + 1);
-  key(0); key(0); key(0); key(0); expect("down four: 30m", dt_band == 4);
-  dt_select_band(9); dt_band = 9; key(2); expect("10m steps up to 6m (VHF/UHF cal)", dt_band == 10);
-  dt_select_band(0); dt_band = 0; key(0); expect("160m is the bottom: stays", dt_band == 0);
-  dt_select_band(18); dt_band = 18; key(0); expect("LoRa 915 steps down to LoRa 868, not 33cm", dt_band == 17);
-  dt_select_band(19); dt_band = 19; key(2); expect("Airband up: MURS (services by frequency)", dt_band == 20);
-  dt_select_band(23); dt_band = 23; key(2); expect("CB up: Airband", dt_band == 19);
-  dt_select_band(14); dt_band = 14; key(2); loop_once(); dt_build_model();
+  keyl(DT_KEY_DOWN); keyl(DT_KEY_DOWN); keyl(DT_KEY_DOWN); keyl(DT_KEY_DOWN); expect("down four: 30m", dt_band == 4);
+  dt_select_band(9); dt_band = 9; keyl(DT_KEY_UP); expect("10m steps up to 6m (VHF/UHF cal)", dt_band == 10);
+  dt_select_band(0); dt_band = 0; keyl(DT_KEY_DOWN); expect("160m is the bottom: stays", dt_band == 0);
+  dt_select_band(18); dt_band = 18; keyl(DT_KEY_DOWN); expect("LoRa 915 steps down to LoRa 868, not 33cm", dt_band == 17);
+  dt_select_band(19); dt_band = 19; keyl(DT_KEY_UP); expect("Airband up: MURS (services by frequency)", dt_band == 20);
+  dt_select_band(23); dt_band = 23; keyl(DT_KEY_UP); expect("CB up: Airband", dt_band == 19);
+  dt_select_band(14); dt_band = 14; keyl(DT_KEY_UP); loop_once(); dt_build_model();
   expect("33cm up opens uncalibrated 23cm anyway", U.view == V_CHECK && dt_band == 15 && frequency0 == 1210000000U);
   expect("...showing NO CAL and the CAL key", M.cal == 0 && M.uncal && !strcmp(M.keys[3], "CAL") && !M.stars); shot("check_step_nocal");
-  key(0); loop_once(); dt_build_model(); expect("back down to 33cm: calibrated again", dt_band == 14 && M.cal == 1 && !M.uncal);
-  key(4); expect_view(V_MENU, M_CHECK);
+  keyl(DT_KEY_DOWN); loop_once(); dt_build_model(); expect("back down to 33cm: calibrated again", dt_band == 14 && M.cal == 1 && !M.uncal);
+  keyl("MENU"); expect_view(V_MENU, M_CHECK);
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
 
   printf("4f. Target SWR is the big number, best SWR in its own row\n");
@@ -833,7 +841,7 @@ int main(int argc, char **argv) {
   expect("leftover flash reads as nothing saved", dt_saved_count() == 0);
   flash_writes = 0;
   dt_build_model(); expect("fourth key is SAVE", !strcmp(M.keys[3], "SAVE"));
-  key(3); expect_view(V_SAVED, 0); expect("one result saved", dt_saved_count() == 1 && flash_writes == 1);
+  keyl("SAVE"); expect_view(V_SAVED, 0); expect("one result saved", dt_saved_count() == 1 && flash_writes == 1);
   expect("saved SWR 1.20 at 14.050", DT_SAVED_AREA[0].swr100 == 120 && fabs((double)DT_SAVED_AREA[0].f_dip - 14.05e6) < 5e3);
   expect("saved on 20m with a full curve", DT_SAVED_AREA[0].band == 5 && DT_SAVED_AREA[0].curve_n == DT_CURVE_MAX);
   dt_build_model(); expect("list row reads #1 20m", !strcmp(M.items[0].label, "#1  20m") && !strcmp(M.items[0].value, "1.20 \x80 14.050"));
@@ -844,16 +852,16 @@ int main(int argc, char **argv) {
   dt_build_model(); expect("compare title and saved curve", !strcmp(M.title, "COMPARE #1") && M.ref_curve && M.ref_n == DT_CURVE_MAX);
   expect("second key is CLEAR while comparing", !strcmp(M.keys[1], "CLEAR"));
   shot("check_compare");
-  key(1); dt_build_model(); expect("CLEAR removes it", !U.cmp_seq && !M.ref_curve && !strcmp(M.keys[1], "BAND"));
-  for (int i = 0; i < 10; i++) { dt_go(V_CHECK, 0); key(3); }
+  keyl("CLEAR"); dt_build_model(); expect("CLEAR removes it", !U.cmp_seq && !M.ref_curve && !strcmp(M.keys[1], "BAND"));
+  for (int i = 0; i < 10; i++) { dt_go(V_CHECK, 0); keyl("SAVE"); }
   expect("only the newest 10 are kept", dt_saved_count() == 10 && DT_SAVED_AREA[0].seq == 2 && DT_SAVED_AREA[9].seq == 11);
   expect("new save is selected", U.view == V_SAVED && U.sel == 9);
-  key(0); expect("DELETE asks first", U.del_armed && dt_saved_count() == 10);
+  keyl("DELETE"); expect("DELETE asks first", U.del_armed && dt_saved_count() == 10);
   dt_build_model(); expect("key reads DELETE?", !strcmp(M.keys[0], "DELETE?"));
-  key(0); expect("second press deletes #11", dt_saved_count() == 9 && DT_SAVED_AREA[8].seq == 10 && U.sel == 8);
-  key(0); jog(-1); expect("moving disarms DELETE", !U.del_armed);
+  keyl("DELETE?"); expect("second press deletes #11", dt_saved_count() == 9 && DT_SAVED_AREA[8].seq == 10 && U.sel == 8);
+  keyl("DELETE"); jog(-1); expect("moving disarms DELETE", !U.del_armed);
   dt_go(V_SAVED, 0); push(); dt_build_model(); expect("compare from the list", U.view == V_CHECK && U.cmp_seq == 2 && M.ref_curve);
-  key(2); expect("BAND up clears the compare", U.view == V_CHECK && dt_band == 6 && !U.cmp_seq);
+  keyl(DT_KEY_UP); expect("BAND up clears the compare", U.view == V_CHECK && dt_band == 6 && !U.cmp_seq);
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_SAVED); push(); expect_view(V_SAVED, 8);
   dt_build_model(); expect("menu shows the count", 1);
   dt_go(V_MENU, 0); dt_build_model(); expect("menu says 9 saved", !strcmp(M.items[M_SAVED].value, "9 saved"));
@@ -885,15 +893,15 @@ int main(int argc, char **argv) {
   jog(1); expect("jog moves 10 kHz and restarts best", U.tune_f == 14060000 && frequency0 == 14060000 && fabsf(U.tune_best - U.tune_swr) < 1e-4f);
   loop_once(); dt_build_model(); expect("above resonance reads inductive", U.tune_x > 0 && !strcmp(M.keys[1], "\x81"));
   push(); expect("jog push changes the step to 100 kHz", dt_tune_steps[U.tune_step] == 100000);
-  key(1); expect("- key steps down", U.tune_f == 13960000);
+  keyl("\x81"); expect("- key steps down", U.tune_f == 13960000);
   loop_once(); expect("below resonance reads capacitive", U.tune_x < 0);
   shot("tune_capacitive");
-  key(0); key(0); key(0); key(0); expect("STEP wraps round to 10 kHz", dt_tune_steps[U.tune_step] == 10000);
+  keyl("STEP"); keyl("STEP"); keyl("STEP"); keyl("STEP"); expect("STEP wraps round to 10 kHz", dt_tune_steps[U.tune_step] == 10000);
   U.tune_f = 600000000; dt_tune_apply(); loop_once(); dt_build_model();
   expect("no calibration at 600 MHz: warned", U.tune_cal < 0 && M.uncal);
   shot("tune_uncal");
   printf("4e. Typing a frequency\n");
-  key(3); expect_view(V_KEYPAD, 0);
+  keyl("FREQ"); expect_view(V_KEYPAD, 0);
   expect("still sweeping one frequency (Tune Mode kept)", sweep_points == SWEEP_POINTS_MIN);
   { const char *t = "14.0744"; for (; *t; t++) { char c = *t; int done = 0;
       for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
@@ -902,20 +910,20 @@ int main(int argc, char **argv) {
   tap(266, DT_KP_Y + 3 * DT_KP_ROW_H + 30); expect("backspace", !strcmp(U.kp, "14.074"));
   tap(20, DT_KP_Y + 3 * DT_KP_ROW_H + 30); expect("only one decimal point", !strcmp(U.kp, "14.074"));
   dt_build_model(); shot("keypad");
-  key(2); expect_view(V_TUNE, 0);
+  keyl("MHz"); expect_view(V_TUNE, 0);
   expect("MHz: 14.074 MHz", U.tune_f == 14074000 && frequency0 == 14074000);
   expect("step kept at 10 kHz", dt_tune_steps[U.tune_step] == 10000);
   loop_once(); expect("measures there", U.tune_have && U.tune_cal >= 0);
   tap(160, DT_STATUS_H + 100 + 10); expect_view(V_KEYPAD, 0);
-  strcpy(U.kp, "7150"); key(1); expect("kHz: 7.150 MHz", U.view == V_TUNE && U.tune_f == 7150000);
-  key(3); strcpy(U.kp, "5"); key(1); dt_build_model();
+  strcpy(U.kp, "7150"); keyl("kHz"); expect("kHz: 7.150 MHz", U.view == V_TUNE && U.tune_f == 7150000);
+  keyl("FREQ"); strcpy(U.kp, "5"); keyl("kHz"); dt_build_model();
   expect("5 kHz refused with a reason", U.view == V_KEYPAD && U.kp_err && M.kp_err && U.tune_f == 7150000); shot("keypad_error");
-  strcpy(U.kp, "9000"); key(2); expect("9 GHz refused", U.view == V_KEYPAD && U.kp_err);
-  strcpy(U.kp, "0.05"); key(2); expect("0.05 MHz = 50 kHz, step shrinks to fit", U.tune_f == 50000 && dt_tune_steps[U.tune_step] <= 5000);
-  key(3); key(0); expect("BACK leaves it unchanged", U.view == V_TUNE && U.tune_f == 50000);
-  key(3); strcpy(U.kp, "146.52"); push(); expect("jog push enters MHz", U.view == V_TUNE && U.tune_f == 146520000);
-  key(3); long_push(); expect("long press backs out to Tune", U.view == V_TUNE);
-  key(4); expect_view(V_MENU, M_TUNE);
+  strcpy(U.kp, "9000"); keyl("MHz"); expect("9 GHz refused", U.view == V_KEYPAD && U.kp_err);
+  strcpy(U.kp, "0.05"); keyl("MHz"); expect("0.05 MHz = 50 kHz, step shrinks to fit", U.tune_f == 50000 && dt_tune_steps[U.tune_step] <= 5000);
+  keyl("FREQ"); keyl("BACK"); expect("BACK leaves it unchanged", U.view == V_TUNE && U.tune_f == 50000);
+  keyl("FREQ"); strcpy(U.kp, "146.52"); push(); expect("jog push enters MHz", U.view == V_TUNE && U.tune_f == 146520000);
+  keyl("FREQ"); long_push(); expect("long press backs out to Tune", U.view == V_TUNE);
+  keyl("MENU"); expect_view(V_MENU, M_TUNE);
   expect("leaving restores the 20m sweep", sweep_points == SWEEP_POINTS_MAX && frequency0 == 13825000 && frequency1 == 14525000);
   dt_go(V_CHECK, 0); loop_once();
 
@@ -949,21 +957,21 @@ int main(int argc, char **argv) {
   dt_build_model();
   expect("40m row has stars, a band with no dip has none", M.items[3].stars >= 4 && !M.items[0].stars && !strcmp(M.items[0].value, "HIGH"));
   shot("multi_hf");
-  key(0); expect("GROUP -> VHF/UHF, 2m etc scanned with slot 1", U.multi_group == 1 && U.multi_state[1] == 1);
+  keyl("GROUP"); expect("GROUP -> VHF/UHF, 2m etc scanned with slot 1", U.multi_group == 1 && U.multi_state[1] == 1);
   shot("multi_vhf");
-  key(0); key(0); key(0); expect("GROUP wraps to HF", U.multi_group == 0);
+  keyl("GROUP"); keyl("GROUP"); keyl("GROUP"); expect("GROUP wraps to HF", U.multi_group == 0);
   row(3, DT_LIST_ROW_H); expect_view(V_CHECK, -1); expect("tapping 40m opens it", dt_band == 3);
   n_res = 1; res[0] = (typeof(res[0])){14.05e6, 60, 12};
 
   printf("8. A band with no calibration goes to calibration\n");
-  key(1); expect_view(V_GROUPS, 0); jog(1); jog(1); push();       // LoRa / ISM
+  keyl("BAND"); expect_view(V_GROUPS, 0); jog(1); jog(1); push();       // LoRa / ISM
   expect_view(V_BANDS, 0); push();                                 // LoRa 433: VHF/UHF cal covers 433
   expect_view(V_CHECK, -1); expect("LoRa 433 uses VHF/UHF slot", dt_band == 16);
-  key(1); jog(1); jog(1); jog(1); push(); expect_view(V_BANDS, 0);  // Other services
+  keyl("BAND"); jog(1); jog(1); jog(1); push(); expect_view(V_BANDS, 0);  // Other services
   push(); expect_view(V_CHECK, -1); expect("Airband 118-137 inside VHF/UHF cal", dt_band == 19);
   // wipe VHF slot: Airband now has no calibration
   slot_used[1] = false;
-  key(1); jog(1); jog(1); jog(1); push(); push();
+  keyl("BAND"); jog(1); jog(1); jog(1); push(); push();
   expect_view(V_CAL_SETUP, 1); shot("nocal_to_setup");
   slot_used[1] = true;
 
@@ -994,7 +1002,7 @@ int main(int argc, char **argv) {
   printf("9. Not calibrated warning on Antenna Check\n");
   cal_status = 0; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
   expect("uncal flag and CAL key", M.uncal && !strcmp(M.keys[3], "CAL")); shot("check_uncal");
-  key(3); expect_view(V_CAL_SETUP, -1);
+  keyl("CAL"); expect_view(V_CAL_SETUP, -1);
   long_push(); expect_view(V_MENU, M_CAL);
 
   printf("10. Settings\n");
@@ -1074,12 +1082,12 @@ int main(int argc, char **argv) {
   loop_once(); dt_build_model();
   expect("Smith data is gamma (|g| <= 1)", fabsf(M.ca[50]) <= 1.01f && fabsf(M.cb[50]) <= 1.01f);
   dt_render(); expect("chart_smith fits its display list", !dt_gfx_overflow()); shot("chart_smith");
-  key(1); expect("CHART key: R + jX chart", U.chart == DT_CHART_RX);
+  keyl("CHART"); expect("CHART key: R + jX chart", U.chart == DT_CHART_RX);
   loop_once(); dt_build_model();
   expect("R/X data: R near 60 at the marker sample nearest the dip", M.ca[mk0] > 40 && M.ca[mk0] < 80);
   dt_render(); expect("chart_rx fits its display list", !dt_gfx_overflow()); shot("chart_rx");
-  key(2); loop_once(); expect("band up from the chart: 17m, marker back on the dip", dt_band == 6 && U.view == V_CHART && !U.mk_set);
-  key(3); expect("MENU from a chart opened on the main menu goes back there, even after CHART moved to R + jX", U.view == V_MENU && U.sel == M_SWR);
+  keyl(DT_KEY_UP); loop_once(); expect("band up from the chart: 17m, marker back on the dip", dt_band == 6 && U.view == V_CHART && !U.mk_set);
+  keyl("MENU"); expect("MENU from a chart opened on the main menu goes back there, even after CHART moved to R + jX", U.view == V_MENU && U.sel == M_SWR);
   push(); long_push(); expect_view(V_MENU, M_SWR);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
   expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 12);
@@ -1096,18 +1104,18 @@ int main(int argc, char **argv) {
   expect("...charts show the band in use", M.items[A_SMITH].value && !strcmp(M.items[A_SMITH].value, dt_bands[dt_band].name));
   expect("...keys: UP, DOWN, BACK, OPEN", !strcmp(M.keys[0], "UP") && !strcmp(M.keys[1], "DOWN") && !strcmp(M.keys[2], "BACK") && !strcmp(M.keys[3], "OPEN"));
   dt_render(); expect("Advanced fits its display list", !dt_gfx_overflow()); shot("advanced");
-  key(0); expect("UP wraps to Coax Test", U.sel == A_COAXT); key(1); expect("DOWN wraps to Smith Chart", U.sel == A_SMITH);
+  keyl("UP"); expect("UP wraps to Coax Test", U.sel == A_COAXT); keyl("DOWN"); expect("DOWN wraps to Smith Chart", U.sel == A_SMITH);
   jog(1); expect("jog moves down the list", U.sel == A_RX);
   push(); expect("push opens that chart", U.view == V_CHART && U.chart == DT_CHART_RX);
   long_push(); expect_view(V_ADV, A_RX);
   row(A_SMITH, DT_MENU_ROW_H); expect("tap a row: Smith chart", U.view == V_CHART && U.chart == DT_CHART_SMITH);
-  key(3); expect_view(V_ADV, A_SMITH);
-  push(); key(1); key(1); expect("CHART twice from Smith: the SWR chart", U.view == V_CHART && U.chart == DT_CHART_SWR);
+  keyl("MENU"); expect_view(V_ADV, A_SMITH);
+  push(); keyl("CHART"); keyl("CHART"); expect("CHART twice from Smith: the SWR chart", U.view == V_CHART && U.chart == DT_CHART_SWR);
   long_push(); expect("...and back still returns to Advanced, where it was opened", U.view == V_ADV && U.sel == A_SMITH);
   { int b = dt_band; dt_band = -1; dt_go(V_ADV, A_SMITH); push(); expect_view(V_GROUPS, 0); dt_band = b; dt_go(V_ADV, A_SMITH); }
   row(A_COAXT, DT_MENU_ROW_H); expect_view(V_COAXT, -1); long_push(); expect_view(V_ADV, A_COAXT);
   tap(160, DT_STATUS_H + A_COUNT * DT_MENU_ROW_H + 20); expect("tap below the list does nothing", U.view == V_ADV);
-  key(2); expect_view(V_MENU, M_ADV);
+  keyl("BACK"); expect_view(V_MENU, M_ADV);
   push(); long_push(); expect_view(V_MENU, M_ADV);
   tap(40, 8); expect("tap the title: Advanced has a help page", U.view == V_ADV || U.view == V_HELP);
   DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old Classic flag set", U.active);
@@ -1135,7 +1143,7 @@ int main(int argc, char **argv) {
   expect("back on the band's calibration afterwards", cal_frequency0 == slots[dt_band_cal_slot(dt_band)]._cal_frequency0);
   dt_render(); expect("cable screen fits", !dt_gfx_overflow()); shot("cable_10m");
   dt_build_model(); expect("20m in use: LOSS ON 20m shown", M.cab_band && !strcmp(M.cab_band, "20m") && fabs(M.cab_loss_band - 0.05 * sqrt(14.175)) < 0.05);
-  key(2); expect_view(V_CABLE_TBL, -1); dt_build_model();
+  keyl("TABLE"); expect_view(V_CABLE_TBL, -1); dt_build_model();
   expect("loss table: 12 bands, all measured, LoRa too", M.n_items == 12 && strcmp(M.items[0].value, "-") && strcmp(M.items[9].value, "-")
          && strcmp(M.items[10].value, "-") && strcmp(M.items[11].value, "-"));
   printf("     table: 160m %s | 20m %s | 70cm %s | LoRa 915 %s\n", M.items[0].value, M.items[3].value, M.items[9].value, M.items[11].value);
@@ -1143,8 +1151,8 @@ int main(int argc, char **argv) {
   expect("per 100 ft from the length", strstr(M.items[3].value, "/100ft") != NULL);
   dt_render(); expect("table fits", !dt_gfx_overflow()); shot("cable_table");
   push(); expect_view(V_CABLE, -1);
-  key(2); key(0); expect_view(V_CABLE, -1);
-  key(1); dt_build_model(); expect("units: metres", !M.cab_feet && (DT_CFG_FLAGS & DT_FLAG_METRES)); key(1);
+  keyl("TABLE"); keyl("BACK"); expect_view(V_CABLE, -1);
+  keyl("M"); dt_build_model(); expect("units: metres", !M.cab_feet && (DT_CFG_FLAGS & DT_FLAG_METRES)); keyl("FT");
   cab_len = 0.8; push(); dt_build_model(); printf("     short jumper %.3f m (true 0.800)\n", M.cab_len);
   expect("0.8 m jumper within 3 cm", fabs(M.cab_len - 0.8) < 0.03);
   cab_len = 60; push(); dt_build_model(); printf("     long run %.2f m (true 60.00)\n", M.cab_len);
@@ -1178,40 +1186,40 @@ int main(int argc, char **argv) {
   U.cx_len10 = 0; U.cx_lstep = 2; for (int i = 0; i < 5; i++) jog(1); U.cx_lstep = 0; jog(1); jog(-1);
   expect("Coax Test: length 50.0 ft", U.cx_len10 == 500); shot("coaxt_length_set");
   dt_build_model(); expect("Coax Test: MENU key on the length step", M.keys[0] && !strcmp(M.keys[0], "MENU"));
-  key(0); expect_view(V_ADV, A_COAXT); push(); expect("Coax Test: back in, length kept", U.view == V_COAXT && U.cx_len10 == 500);
-  key(4); expect("Coax Test: on to the open step", U.cx_step == 1); shot("coaxt_open");
+  keyl("MENU"); expect_view(V_ADV, A_COAXT); push(); expect("Coax Test: back in, length kept", U.view == V_COAXT && U.cx_len10 == 500);
+  keyl("NEXT"); expect("Coax Test: on to the open step", U.cx_step == 1); shot("coaxt_open");
   attached = PART_CABLE; cab_len = 15.24; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = -1;
-  key(1); expect("Coax Test: open step refuses a shorted far end", U.cx_step == 1 && U.cx_err == DT_CX_SHORTED); shot("coaxt_open_shorted");
-  cab_end = 1; key(1); expect("Coax Test: open measured", U.cx_step == 2 && !U.cx_err);
-  key(1); expect("Coax Test: short step warns when still open", U.cx_step == 2 && U.cx_err == DT_CX_NOSHORT); shot("coaxt_not_shorted");
-  cab_end = -1; key(1); expect("Coax Test: results", U.cx_step == 3);
+  keyl("MEASURE"); expect("Coax Test: open step refuses a shorted far end", U.cx_step == 1 && U.cx_err == DT_CX_SHORTED); shot("coaxt_open_shorted");
+  cab_end = 1; keyl("MEASURE"); expect("Coax Test: open measured", U.cx_step == 2 && !U.cx_err);
+  keyl("MEASURE"); expect("Coax Test: short step warns when still open", U.cx_step == 2 && U.cx_err == DT_CX_NOSHORT); shot("coaxt_not_shorted");
+  cab_end = -1; keyl("MEASURE"); expect("Coax Test: results", U.cx_step == 3);
   dt_build_model(); printf("     Z0 %.2f (50), VF %.3f (0.66)\n", M.cx_z0, M.cx_vf);
   expect("Coax Test: Z0 50 within 3%", fabsf(M.cx_z0 - 50) < 1.5f);
   expect("Coax Test: VF 0.66 within 0.02", fabsf(M.cx_vf - 0.66f) < 0.02f);
   expect("Coax Test: USE VF offered", M.keys[2] && !strcmp(M.keys[2], "USE VF"));
   shot("coaxt_result");
-  key(2); expect("USE VF: Cable Check now uses custom VF 0.66", U.view == V_CABLE && dt_vf_on() && dt_vf_hh() == 66);
+  keyl("USE VF"); expect("USE VF: Cable Check now uses custom VF 0.66", U.view == V_CABLE && dt_vf_on() && dt_vf_hh() == 66);
   dt_vf_clear();
-  dt_go(V_ADV, A_COAXT); push(); U.cx_len10 = 0; key(4);
-  cab_len = 20; cab_vf = 0.85; cab_k = 0.12; cab_z0 = 75; cab_end = 1; key(1); cab_end = -1; key(1);
+  dt_go(V_ADV, A_COAXT); push(); U.cx_len10 = 0; keyl("NEXT");
+  cab_len = 20; cab_vf = 0.85; cab_k = 0.12; cab_z0 = 75; cab_end = 1; keyl("MEASURE"); cab_end = -1; keyl("MEASURE");
   dt_build_model(); printf("     75 ohm: Z0 %.2f\n", M.cx_z0);
   expect("Coax Test: Z0 75 within 3%", fabsf(M.cx_z0 - 75) < 2.25f);
   expect("Coax Test: no VF without a length", M.cx_vf == 0 && !strcmp(M.keys[2], "MENU"));
   shot("coaxt_result_75");
-  key(2); expect_view(V_ADV, A_COAXT);
+  keyl("MENU"); expect_view(V_ADV, A_COAXT);
   cab_z0 = 50; cab_vf = 0.78; cab_k = 0.05; cab_end = 1; cab_len = 10; attached = PART_ANTENNA;
   DT_CFG_THEME = cx_saved_theme; DT_CFG_FLAGS = cx_saved_flags; DT_CFG_BAND = cx_saved_band; dt_go(cx_saved_view, 0);
   attached = PART_CABLE; push(); dt_build_model();
   float len78 = M.cab_len;
   expect("measured on RG-8X before the list", (M.cab_flags & DT_CABLE_VALID) && fabs(len78 - 10) < 0.15);
-  key(0); dt_build_model();
+  keyl("COAX"); dt_build_model();
   expect("COAX opens the list on the current cable", U.cab_pick && M.coax_open && M.coax_n == DT_COAX_COUNT && M.coax_sel == 1
          && !strcmp(M.coax_name[4], "LMR-400") && !strcmp(M.keys[0], "CANCEL") && !strcmp(M.keys[1], "CUSTOM") && !strcmp(M.keys[2], "SELECT"));
   expect("opening the list does not change the cable", DT_COAX_IDX == 1);
   dt_render(); expect("coax list fits", !dt_gfx_overflow()); shot("cable_coax");
   jog(-1); dt_build_model();
   expect("jog previews RG-58, not saved yet", U.cab_pick_sel == 0 && DT_COAX_IDX == 1 && fabs(M.cab_len - len78 * 0.66 / 0.78) < 0.02);
-  key(0); dt_build_model();
+  keyl("CANCEL"); dt_build_model();
   expect("CANCEL restores the cable", !U.cab_pick && DT_COAX_IDX == 1 && fabs(M.cab_len - len78) < 0.01);
   tap(200, DT_CABLE_COAX_Y + 8); expect("tap the COAX row opens the list", U.cab_pick);
   { int y4 = -1; dt_build_model();
@@ -1220,16 +1228,16 @@ int main(int argc, char **argv) {
     tap(160, y4); }
   dt_build_model();
   expect("tap selects LMR-400 and closes the list", !U.cab_pick && DT_COAX_IDX == 4 && !strcmp(M.cab_coax, "LMR-400"));
-  key(0); tap(160, 70); expect("tap above the box cancels", !U.cab_pick && DT_COAX_IDX == 4);
-  key(0); jog(1); push(); dt_build_model();
+  keyl("COAX"); tap(160, 70); expect("tap above the box cancels", !U.cab_pick && DT_COAX_IDX == 4);
+  keyl("COAX"); jog(1); push(); dt_build_model();
   expect("jog push selects the highlighted cable", !U.cab_pick && DT_COAX_IDX == 5 && !strcmp(M.cab_coax, "RG-174"));
-  key(0); long_push(); expect("long press closes the list", U.view == V_CABLE && !U.cab_pick && DT_COAX_IDX == 5);
-  { int s0; key(0); s0 = U.cab_pick_sel; jog_hold(1, 800);
+  keyl("COAX"); long_push(); expect("long press closes the list", U.view == V_CABLE && !U.cab_pick && DT_COAX_IDX == 5);
+  { int s0; keyl("COAX"); s0 = U.cab_pick_sel; jog_hold(1, 800);
     expect("holding the jog scrolls the list", U.cab_pick && U.cab_pick_sel != s0 && DT_COAX_IDX == 5);
-    key(0); }
+    keyl("CANCEL"); }
   expect("CUSTOM fits a Cancel-sized key", dt_text_width(&dt_font_bodyb, "CUSTOM") < 76 && dt_text_width(&dt_font_bodyb, "CANCEL") < 76);
   { int band0 = DT_CFG_BAND & 0x1F;
-    key(0); jog(-1); key(1); dt_build_model();
+    keyl("COAX"); jog(-1); keyl("CUSTOM"); dt_build_model();
     expect("CUSTOM opens a blank 0.XX", U.vf_edit && M.vf_edit && M.vf_n == 0
            && !strcmp(M.title, "CUSTOM VF") && !strcmp(M.keys[0], "CANCEL") && !strcmp(M.keys[1], "OK"));
     dt_render(); expect("custom keypad fits", !dt_gfx_overflow()); shot("cable_vf");
@@ -1237,12 +1245,12 @@ int main(int argc, char **argv) {
     expect("jog moves the keypad highlight", U.vf_edit && U.vf_key == 1 && M.vf_n == 0);
     push(); dt_build_model();
     expect("push types the highlighted digit", U.vf_n == 1 && M.vf_d0 == 2);
-    key(0); dt_build_model();
+    keyl("CANCEL"); dt_build_model();
     expect("CANCEL returns to the list without saving", U.cab_pick && !U.vf_edit && !(DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM) && DT_COAX_IDX == 5);
-    key(1); key(1); dt_build_model();
+    keyl("CUSTOM"); keyl("OK"); dt_build_model();
     expect("OK with nothing returns the last cable", !U.vf_edit && !U.cab_pick && !(DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM)
            && DT_COAX_IDX == 5 && !strcmp(M.cab_coax, "RG-174"));
-    key(0); key(1);
+    keyl("COAX"); keyl("CUSTOM");
     { int xb = -1, yb = -1, x7 = -1, y7 = -1, x2 = -1, y2 = -1, xok = -1, yok = -1;
       for (int y = DT_KP_Y; y < DT_KP_Y + 4 * DT_KP_ROW_H; y++)
         for (int x = 4; x < DT_W; x += 20) {
@@ -1264,32 +1272,32 @@ int main(int argc, char **argv) {
            && fabs(M.cab_len - len78 * 0.72f / 0.78f) < 0.02f && (DT_CFG_BAND & 0x1F) == band0);
     dt_go(V_MENU, M_CABLE); dt_build_model();
     expect("menu shows Custom", !strcmp(M.items[M_CABLE].value, "Custom"));
-    dt_go(V_CABLE, 0); key(0); key(1); dt_build_model();
+    dt_go(V_CABLE, 0); keyl("COAX"); keyl("CUSTOM"); dt_build_model();
     expect("CUSTOM reopens blank", U.vf_edit && M.vf_n == 0 && U.cab_pick_sel == 0);
     for (int i = 0; i < 6; i++) jog(1);
-    push(); key(1); dt_build_model();
+    push(); keyl("OK"); dt_build_model();
     expect("OK wants both digits", U.vf_edit && M.vf_err && M.vf_n == 1 && M.vf_d0 == 7);
     long_push(); dt_build_model();
     expect("long press leaves the editor and keeps Custom", U.cab_pick && !U.vf_edit && (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM) && dt_vf_hh() == 72);
-    key(0); dt_build_model();
+    keyl("CANCEL"); dt_build_model();
     expect("back on Custom 0.72", !U.cab_pick && fabs(M.cab_vf - 0.72f) < 0.001f);
     jog(1); dt_build_model();
     expect("jog steps the custom velocity factor", !U.cab_pick && fabs(M.cab_vf - 0.73f) < 0.001f && (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM));
-    key(0); key(1); dt_vf_digit(2); dt_vf_digit(5); dt_vf_commit(); dt_build_model(); dt_render(); shot("cable_vf_low");
+    keyl("COAX"); keyl("CUSTOM"); dt_vf_digit(2); dt_vf_digit(5); dt_vf_commit(); dt_build_model(); dt_render(); shot("cable_vf_low");
     expect("0.25 is refused: 0.30 or more", U.vf_edit && M.vf_err == 2 && dt_vf_hh() == 73);
-    long_push(); key(0); dt_build_model();
+    long_push(); keyl("CANCEL"); dt_build_model();
     expect("still Custom 0.73 after the refusal", !U.cab_pick && !U.vf_edit && fabs(M.cab_vf - 0.73f) < 0.001f);
     for (int i = 0; i < 60; i++) jog(-1);
     dt_build_model();
     expect("the jog stops at 0.30", fabs(M.cab_vf - 0.30f) < 0.001f);
-    key(0); key(2); dt_build_model();
+    keyl("COAX"); keyl("SELECT"); dt_build_model();
     expect("SELECT clears Custom for the named cable", !U.cab_pick && !(DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM)
            && DT_COAX_IDX == 0 && !strcmp(M.cab_coax, "RG-58") && !(DT_CFG_BAND & 0x60) && !(DT_CFG_FLAGS & DT_FLAG_VF_B4));
   }
   DT_CFG_FLAGS &= (uint8_t)~(DT_FLAG_VF_CUSTOM | DT_FLAG_VF_B4);
   DT_CFG_BAND &= (uint8_t)~0x60;
   DT_CFG_THEME &= 0x0F;
-  key(3); expect_view(V_MENU, M_CABLE);
+  keyl("MENU"); expect_view(V_MENU, M_CABLE);
   DT_CFG_THEME &= 0x0F; attached = PART_ANTENNA;
 
   printf("11b. Help pages, 75 ohm reference, Tune data\n");
@@ -1298,13 +1306,13 @@ int main(int argc, char **argv) {
   tap(40, 8); expect_view(V_HELP, -1); dt_build_model();
   expect("help page for Antenna Check", M.note && strstr(M.note, "SHORTEN"));
   dt_render(); expect("help fits", !dt_gfx_overflow()); shot("help_check");
-  key(0); expect_view(V_CHECK, -1);
+  keyl("BACK"); expect_view(V_CHECK, -1);
   help_pages();
   dt_go(V_CHECK, 0);
   dt_tune_open(); loop_once(); tap(40, 8); expect_view(V_HELP, -1);
   push(); expect("back from help to Tune, still in Tune Mode", U.view == V_TUNE && sweep_points == SWEEP_POINTS_MIN);
   dt_build_model(); dt_render(); shot("tune_data");
-  key(4);
+  keyl("MENU");
   { float s50; dt_go(V_CHECK, 0); loop_once(); dt_build_model(); s50 = M.swr;
     DT_CFG_FLAGS |= DT_FLAG_Z75; loop_once(); dt_build_model();
     printf("     SWR at the 60 ohm dip %.3f (50 ohm) -> %.3f (75 ohm, expect 1.250)\n", s50, M.swr);
@@ -1332,7 +1340,7 @@ int main(int argc, char **argv) {
   { freq_t f0 = U.tune_f; jog_hold(1, 5000); int n = (int)((U.tune_f - f0) / dt_tune_steps[U.tune_step]);
     printf("     Tune held 5 s: %d steps\n", n);
     expect("held 5 s in Tune: speeds up (more than 50 steps)", n > 50); }
-  key(4);
+  keyl("MENU");
   dt_go(V_CABLE, 0); { int c = DT_COAX_IDX; jog_hold(1, 2000); expect("Cable Check coax: no repeat (each step is saved)", DT_COAX_IDX == (c + 1) % DT_COAX_COUNT); }
   DT_CFG_THEME &= 0x0F;
 
@@ -1360,11 +1368,11 @@ int main(int argc, char **argv) {
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();
   row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);
-  key(2); expect_view(V_MENU, M_SETTINGS);
+  keyl("BACK"); expect_view(V_MENU, M_SETTINGS);
   row(M_ADV, DT_MENU_ROW_H); expect_view(V_ADV, 0);
-  key(2); expect_view(V_MENU, M_ADV);
-  key(1); expect("DOWN wraps to top", U.sel == M_CHECK);
-  key(0); expect("UP wraps to bottom", U.sel == M_ADV);
+  keyl("BACK"); expect_view(V_MENU, M_ADV);
+  keyl("DOWN"); expect("DOWN wraps to top", U.sel == M_CHECK);
+  keyl("UP"); expect("UP wraps to bottom", U.sel == M_ADV);
   tap(160, DT_STATUS_H + M_COUNT * DT_MENU_ROW_H + 20); expect("tap below the list does nothing", U.view == V_MENU);
 
   printf("13. Long-press back from every screen\n");
