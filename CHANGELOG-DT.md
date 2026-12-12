@@ -37,6 +37,17 @@
 - Not run on a real H4 yet. DT-1.13 stays the tested version for now.
 
 ## DipStick Lite 0.15 (2.8" NanoVNA-H, experimental)
+- **The settings are under a Settings entry**, as on the H4 (issue #97, by
+  pid1, pull request #98, who tried it on a real 2.8" H). The main menu is
+  down from 16 entries to 8, so it fits on one page: Antenna Check, Tune Mode,
+  SWR Chart, HF Overview, Cable Check, Coax Test, Calibrate and Settings (9
+  with the Smith chart). Generator, Screen, Jog, Power on, ITU region, PC
+  link, Touch cal, Firmware and About are under Settings, each working as it
+  did. About goes back to Settings.
+- **UP and DOWN on a long list move a whole page** (pid1, pull request #96).
+  The band list has 24 entries on 8-row pages, so it is a press or two and a
+  tap. The jog still moves one row, and a list that fits on one page keeps one
+  row per press.
 - **MENU and BACK are always the first key, at the bottom left** (issue #100,
   asked for by mikepesh), as in DT-1.16 on the H4. It reads MENU when it goes
   to the main menu and BACK when it goes one step back, and the main action

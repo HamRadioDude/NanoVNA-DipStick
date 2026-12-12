@@ -127,7 +127,7 @@ Run the touch calibration again, and use the stylus or a fingernail for it,
 not a fingertip. These screens sense pressure, and a fingertip presses a wide
 patch, so the unit records a point that is a little off and every tap after
 that is off by the same amount. On the H4 and the F V2 it is under Settings,
-Touch calibration. On the 2.8" H it is Touch cal in the menu. On the H4 and the
+Touch calibration. On the 2.8" H it is Settings, Touch cal. On the H4 and the
 H the calibration screen is drawn sideways: tap each cross where it is drawn.
 
 ## Does NanoVNA-Saver still work?

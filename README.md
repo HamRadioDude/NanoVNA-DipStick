@@ -73,7 +73,7 @@ velocity factor. Handy for odd or home-made transmission lines.
 - **Calibrations** already saved on your H aren't erased. DipStick Lite uses
   calibration slots 0 (HF ALL, 1.5 to 31 MHz), 1 (VHF/UHF) and 2 (LoRa/33cm);
   calibrate each range you use before trusting a reading.
-- **Screen** and **Jog** in the menu turn the picture the other way up or
+- **Screen** and **Jog** under Settings turn the picture the other way up or
   reverse the jog, if your H is built differently.
 - **Sweep points:** 101 per sweep (Antenna Check, SWR Chart, Cable Check, Coax
   Test, calibration), the same as stock firmware on the H; the H4 version uses
@@ -453,9 +453,10 @@ Thank you to everyone who has tested, reported and built DipStick.
 - **Specter242**: the fix for PC programs freezing the H4 (pull request #35),
   the board name that lets NanoVNA-Saver sweep Lite to 1.5 GHz (PR #36), and the
   time limit on waiting for a touch to lift (from pull request #37).
-- **pid1**: finding, tracing and testing the `touch` and `release` hang
-  (issue #93), hardware runs of Lite 0.13 and 0.14, and install and build fixes
-  in this README (PRs #91, #92).
+- **pid1**: on Lite, the Settings submenu (PR #98) and list keys that move a
+  page at a time (PR #96); finding, tracing and testing the `touch` and
+  `release` hang (issue #93); hardware runs of Lite 0.13 and 0.14; and install
+  and build fixes in this README (PRs #91, #92).
 - **qetuo**: testing and issue reports (band arrows into uncalibrated bands,
   button outlines on the dark themes, SWR at target as the main reading,
   23cm calibration check) and generator chip research (PR #6).
