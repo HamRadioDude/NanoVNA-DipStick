@@ -220,9 +220,9 @@ static struct {
   uint8_t tune_step, tune_have;
   int8_t tune_cal;                     // calibration slot covering tune_f, -1 none
   float tune_swr, tune_r, tune_x, tune_best;
-  // frequency keypad (Tune Mode, and Antenna Check's TARGET)
+  // frequency keypad (Tune Mode, and the TARGET of Antenna Check and Resonance)
   char kp[DT_KP_LEN + 1];
-  uint8_t kp_target;                   // the keypad was opened from Antenna Check, to type the TARGET (issue #68)
+  uint8_t kp_target;                   // typing a TARGET: 1 from Antenna Check (issue #68), 2 from Resonance
   const char *kp_err;
 } U;
 
@@ -287,6 +287,7 @@ static void dt_tune_leave(void);
 static int dt_sd_restore(uint8_t mark);
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
+static bool dt_reson_off(void);
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
@@ -485,7 +486,7 @@ static const char *dt_help_text(uint8_t view) {
                           "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
   case V_RESON:    return "#RESONANCE\nThe big number is where the antenna's reactance (X) crosses zero: its resonant frequency. There the impedance is pure resistance, shown under it with the SWR.\n"
                           "Series: X rises through zero, as at a dipole's or vertical's resonance. Parallel: X falls through zero, with a high R, as at the end of a half wave.\n"
-                          "The trim hint moves the resonance onto your TARGET. Jog moves the target; tap TARGET to reset it. The arrows step bands.\n"
+                          "The trim hint moves the resonance onto your TARGET. Jog moves the target; tap TARGET to type any frequency, in a band or not. The arrows step bands.\n"
                           "WIDE (or push the jog) sweeps well past the band, to find a resonance that is outside it.\n"
                           "#CUTTING A STUB\nTap TYPE for a 1/4 or 1/2 wave stub, far end open or shorted, then CABLE for its velocity factor: coax, ribbon or CUSTOM. Start a little long, cut part of what it says, and look again.";
   case V_SAVED:    return "#SAVED RESULTS\nResults you saved in Antenna Check. Select one to lay its curve under a live sweep and see what your last change did.";
@@ -809,13 +810,15 @@ static void dt_build_model(void) {
     bool stub = U.rs_stub != DT_STUB_NONE, rise = U.rs_stub == DT_STUB_Q_OPEN || U.rs_stub == DT_STUB_H_SHORT;
     M.screen = DT_SCR_RESON; M.title = stub ? "CUT A STUB" : "RESONANCE";
     M.rs_stub = U.rs_stub; M.rs_type = types[U.rs_stub];
-    M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
+    M.band = dt_band >= 0 && !dt_reson_off() ? dt_bands[dt_band].name : NULL;
     M.cal = dt_cal_state();
     M.uncal = !dt_cal_ok();
     M.rs_wide = U.rs_wide;
     M.f0 = frequency0; M.f1 = frequency1;
     M.target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
-    if (dt_band >= 0) { M.band_lo = dt_band_lo(dt_band); M.band_hi = dt_band_hi(dt_band); }
+    if (dt_band >= 0 && dt_band_lo(dt_band) < frequency1 && dt_band_hi(dt_band) > frequency0) {   // shaded if any of it shows
+      M.band_lo = dt_band_lo(dt_band); M.band_hi = dt_band_hi(dt_band);
+    }
     if (U.have && sweep_points >= 2) {
       M.flags = U.res.flags;
       dt_reson_t rs[DT_RS_MAX];
@@ -1523,7 +1526,7 @@ static void dt_back(void) {
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
-    case V_KEYPAD:    dt_go(U.kp_target ? V_CHECK : V_TUNE, 0); break;
+    case V_KEYPAD:    dt_go(U.kp_target == 2 ? V_RESON : U.kp_target ? V_CHECK : V_TUNE, 0); break;
     case V_CHART:                                  // back to the menu it was opened from
       if (U.chart_adv) dt_go(V_ADV, U.chart == DT_CHART_RX ? A_RX : A_SMITH);
       else             dt_go(V_MENU, M_SWR);
@@ -1555,25 +1558,42 @@ static void dt_chart_open(int chart) {
 // frequency each side, so a resonance well outside the band still shows. The
 // calibration that covers the whole wide sweep is loaded if there is one;
 // otherwise the sweep stays inside the band's own calibration.
+// A target typed in from outside the band view gets a sweep of its own, centred on it.
+static bool dt_reson_off(void) {
+  if (dt_band < 0 || !dt_target_freq) return false;
+  freq_t vlo, vhi;
+  dt_view_range(dt_band, &vlo, &vhi);
+  return dt_target_freq < vlo || dt_target_freq > vhi;
+}
+
 static void dt_reson_span(void) {
   if (dt_band < 0) return;
   freq_t t = dt_target_freq;
   dt_select_band(dt_band);                         // band view and its calibration
   dt_target_freq = t;                              // ...but keep a target set with the jog
   U.have = false;
-  if (!U.rs_wide) return;
-  freq_t c = dt_band_center(dt_band), m = c / 6;
+  bool off = dt_reson_off();
+  if (!U.rs_wide && !off) return;
+  freq_t c = off ? t : dt_band_center(dt_band), m = U.rs_wide ? c / 6 : c / 40;
   freq_t lo = c - m, hi = c + m;
+  if (lo < FREQUENCY_MIN) lo = FREQUENCY_MIN;
+  if (hi > FREQUENCY_MAX || hi < c) hi = FREQUENCY_MAX;   // hi < c: past 32 bits
   int slot = dt_cal_slot_for(lo, hi);
+  if (slot < 0 && off) slot = dt_cal_slot_for(c, c);
   if (slot >= 0) load_properties(slot);            // this also restores the slot's own sweep: ours is set below
-  else if (dt_cal_ok()) {
+  else if (off) cal_status &= ~CALSTAT_APPLY;      // the band's calibration is for somewhere else
+  if (dt_cal_ok()) {
     if (lo < cal_frequency0) lo = cal_frequency0;
     if (hi > cal_frequency1) hi = cal_frequency1;
   }
-  freq_t vlo, vhi;
-  dt_view_range(dt_band, &vlo, &vhi);              // never narrower than the band view
-  set_sweep_frequency(ST_START, lo < vlo ? lo : vlo);
-  set_sweep_frequency(ST_STOP,  hi > vhi ? hi : vhi);
+  if (!off) {                                      // never narrower than the band view
+    freq_t vlo, vhi;
+    dt_view_range(dt_band, &vlo, &vhi);
+    if (lo > vlo) lo = vlo;
+    if (hi < vhi) hi = vhi;
+  }
+  set_sweep_frequency(ST_START, lo);
+  set_sweep_frequency(ST_STOP,  hi);
 }
 
 static void dt_reson_open(void) {
@@ -1640,6 +1660,22 @@ static void dt_band_step(int dir) {
   U.band_save = 1;                                 // remembered for power-up once it has settled
   U.band_time = chVTGetSystemTimeX();
   U.dirty = true;
+}
+
+// A target typed in on Resonance: the band it is in, if any, is the one in use from then on
+static void dt_reson_target(freq_t f) {
+  if (f < FREQUENCY_MIN) f = FREQUENCY_MIN;        // the keypad goes lower than some units do
+  int b = dt_band;
+  if (f < dt_band_lo(b) || f > dt_band_hi(b))
+    for (int i = 0; i < DT_BAND_COUNT; i++) if (f >= dt_band_lo(i) && f <= dt_band_hi(i)) { b = i; break; }
+  if (b != dt_band) {
+    U.cmp_seq = 0;
+    dt_select_band(b);
+    U.band_save = 1; U.band_time = chVTGetSystemTimeX();
+  }
+  dt_target_freq = f;
+  dt_reson_span();
+  dt_go(V_RESON, 0);
 }
 
 // Antenna Check on a saved result's band, with the saved curve under the live one
@@ -1761,9 +1797,9 @@ static void dt_kp_open(void) {
   U.kp[0] = 0; U.kp_err = NULL; U.kp_target = 0;
   dt_go(V_KEYPAD, 0);
 }
-// The same keypad from Antenna Check: the typed frequency becomes the TARGET (issue #68)
+// The same keypad from Antenna Check or Resonance: the typed frequency becomes the TARGET (issue #68)
 static void dt_kp_open_target(void) {
-  U.kp[0] = 0; U.kp_err = NULL; U.kp_target = 1;
+  U.kp[0] = 0; U.kp_err = NULL; U.kp_target = U.view == V_RESON ? 2 : 1;
   dt_go(V_KEYPAD, 0);
 }
 
@@ -1793,14 +1829,14 @@ static freq_t dt_kp_value(uint32_t unit) {
 
 static void dt_kp_enter(uint32_t unit) {
   freq_t f = dt_kp_value(unit);
-  if (U.kp_target) {                               // Antenna Check's TARGET: anywhere in the sweep on screen
+  if (U.kp_target == 1) {                          // Antenna Check's TARGET: anywhere in the sweep on screen
     if (!U.kp[0]) { dt_go(V_CHECK, 0); return; }   // nothing typed: back unchanged
     if (f < frequency0 || f > frequency1) { U.kp_err = "Outside this band's sweep"; U.dirty = true; return; }
     dt_target_freq = f;
     dt_go(V_CHECK, 0);
     return;
   }
-  if (!U.kp[0]) { dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
+  if (!U.kp[0]) { dt_back(); return; }             // nothing typed: back unchanged
   if (f < DT_KP_MIN || f > FREQUENCY_MAX) {
 #ifdef DT_V2
     U.kp_err = f && f < DT_KP_MIN ? "Too low: 10 kHz or more" : "Too high for this unit";
@@ -1810,6 +1846,7 @@ static void dt_kp_enter(uint32_t unit) {
     U.dirty = true;
     return;
   }
+  if (U.kp_target) { dt_reson_target(f); return; }   // Resonance: any frequency
   U.tune_f = f;
   while (U.tune_step > 0 && dt_tune_steps[U.tune_step] > f / 10) U.tune_step--;   // a step that fits
   dt_go(V_TUNE, 0);
@@ -1970,6 +2007,7 @@ static void dt_move(int dir) {
   if (U.view == V_CHECK || U.view == V_RESON) {   // jog nudges the target frequency
     freq_t span = dt_band >= 0 ? dt_band_hi(dt_band) - dt_band_lo(dt_band) : frequency1 - frequency0;
     freq_t step = span / 50 ? span / 50 : 1;
+    if (U.view == V_RESON && dt_reson_off()) step = dt_target_freq / 2000;   // the band's step means nothing out here
     freq_t t = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
     if (dir > 0 && t + step <= frequency1) t += step;
     if (dir < 0 && t >= frequency0 + step) t -= step;
@@ -2086,7 +2124,7 @@ static void dt_key(int k) {
   case V_KEYPAD:
     if (k == 0) dt_back();
     else if (U.kp_target) {                        // BACK, RESET, kHz, MHz
-      if (k == 1) { dt_mode_apply(); dt_go(V_CHECK, 0); }
+      if (k == 1) { dt_mode_apply(); if (U.kp_target == 2) dt_reson_span(); dt_back(); }
       if (k == 2) dt_kp_enter(1000);
       if (k == 3) dt_kp_enter(1000000);
     } else {                                       // BACK, kHz, MHz
@@ -2178,10 +2216,7 @@ static void dt_touch(int lx, int ly) {
     dt_mode_cycle(1);
     U.dirty = true;
   }
-  if (U.view == V_RESON && y >= DT_RESON_TARGET_Y && y < DT_RESON_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: snap to the mode center
-    dt_mode_apply();
-    U.dirty = true;
-  }
+  if (U.view == V_RESON && y >= DT_RESON_TARGET_Y && y < DT_RESON_TARGET_Y + DT_CHECK_ROW_H) { dt_kp_open_target(); return; }   // tap TARGET: type it
   if (U.view == V_RESON && y >= DT_RESON_TYPE_Y && y < DT_RESON_TYPE_Y + DT_CHECK_ROW_H) { dt_reson_type(); return; }
   if (U.view == V_RESON && U.rs_stub && y >= DT_RESON_CABLE_Y && y < DT_RESON_CABLE_Y + DT_CHECK_ROW_H) {
     dt_go(V_CABLE, 0); dt_coax_open(); U.rs_pick = 1;   // the cable list, then back here

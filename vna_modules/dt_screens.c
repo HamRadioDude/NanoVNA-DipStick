@@ -367,6 +367,14 @@ static int graph_y(float swr) {
   return G_Y + G_H - (int)((swr - 1.0f) * G_H / 3.0f);
 }
 
+// TARGET, on Antenna Check and Resonance: drawn as a field, so it reads as something to tap
+static void target_row(int y, int rh, const char *f) {
+  const char *tv = dt_strdup(f);
+  int tw = dt_text_width(&dt_font_body, tv) + 16;
+  dt_frame(DT_W - 6 - tw, y + 3, tw, rh - 7, 1, T->accent);
+  row(y, rh, "TARGET (TAP TO TYPE)", tv, T->accent_text);
+}
+
 static void build_check(const dt_model_t *m) {
   char b1[24], b2[24];
   // Hero row: big SWR
@@ -426,12 +434,7 @@ static void build_check(const dt_model_t *m) {
   } else row(y, rh, "BAND EDGES", "-", T->text);
   y += rh;
   dt_fmt_freq(b2, m->target);
-  { // drawn as a field, so it reads as something to tap
-    const char *tv = dt_strdup(b2);
-    int tw = dt_text_width(&dt_font_body, tv) + 16;
-    dt_frame(DT_W - 6 - tw, y + 3, tw, rh - 7, 1, T->accent);
-    row(y, rh, "TARGET (TAP TO TYPE)", tv, T->accent_text); y += rh;
-  }
+  target_row(y, rh, b2); y += rh;
   // MODE is a sub of TARGET: indented, snaps the target into that band-plan segment
   row_at(y, DT_CHECK_MODE_H, 32, "MODE (TAP OR PUSH)", m->mode ? m->mode : "-", T->accent_text); y += DT_CHECK_MODE_H;
   // Action row: trim hint
@@ -1087,7 +1090,7 @@ static void build_reson(const dt_model_t *m) {
   } else row(y, rh, "SWR AT RESONANCE", have ? dt_strdup(b1) : "-", sc);
   y += rh;
   dt_fmt_freq(b2, m->target);
-  row(y, rh, "TARGET", dt_strdup(b2), T->accent_text); y += rh;
+  target_row(y, rh, b2); y += rh;
   // The other zero crossings, low to high
   char *p = b1; int shown = 0;
   for (int i = 0; !stub && have && i < m->rs_n; i++) {

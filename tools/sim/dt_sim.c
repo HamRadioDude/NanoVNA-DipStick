@@ -1202,7 +1202,9 @@ int main(int argc, char **argv) {
   expect("X graph data: negative below, positive above", M.chart_n == DT_CHART_MAX && M.cb[0] < 0 && M.cb[DT_CHART_MAX - 1] > 0);
   dt_render(); expect("reson_20m fits its display list", !dt_gfx_overflow()); shot("reson_20m");
   freq_t t1 = dt_target_freq; jog(1); expect("jog moves the target", dt_target_freq > t1);
-  tap(160, DT_RESON_TARGET_Y + 10); expect("tap TARGET: back to the mode center", dt_target_freq == 14175000);
+  tap(160, DT_RESON_TARGET_Y + 10); dt_build_model(); expect("tap TARGET: the keypad, with RESET", U.view == V_KEYPAD && !strcmp(M.title, "ENTER TARGET") && !strcmp(M.keys[1], "RESET"));
+  keyl("BACK"); expect("BACK leaves the target alone", U.view == V_RESON && dt_target_freq > t1);
+  tap(160, DT_RESON_TARGET_Y + 10); keyl("RESET"); expect("RESET: back to the mode center", U.view == V_RESON && dt_target_freq == 14175000);
   res[0] = (typeof(res[0])){14.05e6, 25, 12}; loop_once(); dt_build_model();
   expect("low-R resonance: R 25, SWR 2.0", M.rs_n == 1 && fabsf(M.rs_r - 25) < 1 && fabsf(M.rs_swr - 2.0f) < 0.03f);
   dt_render(); shot("reson_low_r");
@@ -1292,6 +1294,35 @@ int main(int argc, char **argv) {
     dt_coax_set(9); cab_z0 = 300; cab_k = 0.03; cab_vf = 0.82; cab_end = -1; U.rs_stub = DT_STUB_Q_SHORT; cab_len = 4.6; loop_once();
     dt_render(); expect("stub_ribbon_feet fits", !dt_gfx_overflow()); shot("stub_ribbon_feet");
     keyl("BAND"); loop_once(); dt_build_model(); expect("BAND works for a stub too", !U.rs_wide && U.rs_stub == DT_STUB_Q_SHORT); keyl("WIDE");
+    // Typing the target
+    dt_select_band(5); U.rs_wide = 1; U.rs_stub = DT_STUB_Q_OPEN; dt_reson_span(); freq_t tune0 = U.tune_f;
+    tap(160, DT_RESON_TARGET_Y + 10); strcpy(U.kp, "14.0744"); dt_render(); expect("target keypad fits", !dt_gfx_overflow()); shot("stub_keypad");
+    keyl("MHz"); expect("14.0744 MHz: same band, exact", U.view == V_RESON && dt_target_freq == 14074400 && dt_band == 5 && U.tune_f == tune0);
+    tap(160, DT_RESON_TARGET_Y + 10); strcpy(U.kp, "7100"); keyl("kHz"); expect("7100 kHz: on to 40m", dt_target_freq == 7100000 && dt_band == 3 && frequency0 < 7100000 && frequency1 > 7100000 && U.rs_wide);
+    tap(160, DT_RESON_TARGET_Y + 10); strcpy(U.kp, "9000"); keyl("MHz"); expect("9 GHz refused", U.view == V_KEYPAD && U.kp_err && dt_target_freq == 7100000);
+    long_push(); expect("long press: back on the stub, unchanged", U.view == V_RESON && dt_target_freq == 7100000);
+    tap(160, DT_RESON_TARGET_Y + 10); push(); expect("nothing typed: unchanged", U.view == V_RESON && dt_target_freq == 7100000);
+    { static const double off[] = {1.6, 9.5, 12.3, 30.5, 100, 300, 472};
+      dt_coax_set(9); cab_z0 = 300; cab_k = 0.03; cab_vf = 0.82; cab_end = 1;
+      for (int i = 0; i < 7; i++) for (int w = 0; w < 2; w++) {
+        tap(160, DT_RESON_TARGET_Y + 10); snprintf(U.kp, sizeof U.kp, "%.1f", off[i]); keyl("MHz");
+        if (U.rs_wide != w) keyl(w ? "WIDE" : "BAND");
+        cab_len = 1.01 * 299792458.0 * 0.82 / 4 / (off[i] * 1e6); loop_once(); dt_build_model();
+        char b[96]; snprintf(b, sizeof b, "%.1f MHz, in no band, %s: sweep %.2f-%.2f covers it, calibrated, 1%% long read right", off[i], w ? "WIDE" : "BAND", frequency0 / 1e6, frequency1 / 1e6);
+        expect(b, !M.band && labs((long)dt_target_freq - (long)(off[i] * 1e6)) < 2 && frequency0 < dt_target_freq && frequency1 > dt_target_freq && dt_cal_ok()
+               && cal_frequency0 <= frequency0 && cal_frequency1 >= frequency1 && M.rs_n >= 1 && fabs(M.rs_len / cab_len - 1) < 0.0005);
+        if (i == 1 && w) { dt_render(); expect("stub_off_band fits", !dt_gfx_overflow()); shot("stub_off_band"); }
+      } }
+    { freq_t t0 = dt_target_freq; jog(-1); expect("jog still moves it, by 1/2000", dt_target_freq == t0 - t0 / 2000); }
+    tap(160, DT_RESON_TARGET_Y + 10); strcpy(U.kp, "600"); keyl("MHz"); loop_once(); dt_build_model();
+    expect("600 MHz, no calibration there: says so", dt_target_freq == 600000000 && M.uncal && frequency0 < 600000000 && frequency1 > 600000000);
+    tap(160, DT_RESON_TARGET_Y + 10); strcpy(U.kp, "2700"); keyl("MHz"); expect("the top frequency: sweep stays in range", frequency1 == FREQUENCY_MAX && frequency0 < frequency1);
+    tap(160, DT_RESON_TARGET_Y + 10); strcpy(U.kp, "0.01"); keyl("MHz"); expect("10 kHz: sweep stays in range", frequency0 >= FREQUENCY_MIN && frequency0 < frequency1);
+    tap(160, DT_RESON_TARGET_Y + 10); keyl("RESET"); expect("RESET from out there: back on the band and calibrated", U.view == V_RESON && dt_band_lo(dt_band) <= dt_target_freq && dt_band_hi(dt_band) >= dt_target_freq && dt_cal_ok());
+    { int b = dt_band; tap(160, DT_RESON_TARGET_Y + 10); strcpy(U.kp, "9.5"); keyl("MHz"); dt_go(V_MENU, M_CHECK); push();
+      expect("Antenna Check afterwards: its band and target as usual", U.view == V_CHECK && dt_band == b && dt_target_freq >= dt_band_lo(b) && dt_target_freq <= dt_band_hi(b) && frequency0 < dt_band_lo(b) && dt_cal_ok());
+      dt_go(V_TUNE, 0); dt_kp_open(); dt_build_model(); expect("Tune Mode's keypad is as it was", !strcmp(M.keys[1], "kHz") && !U.kp_target && !strcmp(M.title, "ENTER FREQUENCY")); keyl("BACK"); expect_view(V_TUNE, 0);
+      dt_go(V_RESON, 0); sweep_points = pts0; }
     // 30m is so narrow that X stays within half an ohm of zero across the BAND view
     dt_select_band(4); dt_band = 4; dt_mode_apply(); U.rs_wide = 0; dt_reson_span(); dt_coax_set(0); cab_z0 = 50; cab_k = 0.173; cab_vf = 0.66; cab_end = 1;
     U.rs_stub = DT_STUB_Q_OPEN; cab_len = 1.001 * 299792458.0 * 0.66 / 4 / dt_target_freq; loop_once(); dt_build_model();
@@ -1686,6 +1717,7 @@ int main(int argc, char **argv) {
     WAYOUT("Tune Mode",                dt_tune_open(),                                "MENU",   U.view == V_MENU && U.sel == M_TUNE);
     WAYOUT("Frequency keypad",         (dt_tune_open(), dt_kp_open()),                "BACK",   U.view == V_TUNE);
     WAYOUT("Target keypad",            (dt_go(V_CHECK, 0), dt_kp_open_target()),      "BACK",   U.view == V_CHECK);
+    WAYOUT("Resonance's target keypad", (dt_go(V_RESON, 0), dt_kp_open_target()),     "BACK",   U.view == V_RESON);
     WAYOUT("Chart from the main menu", (U.chart_adv = 0, dt_go(V_CHART, 0)),          "MENU",   U.view == V_MENU && U.sel == M_SWR);
     WAYOUT("Chart from Advanced",      (U.chart_adv = 1, U.chart = DT_CHART_SMITH, dt_go(V_CHART, 0)), "BACK", U.view == V_ADV && U.sel == A_SMITH);
     U.chart_adv = 0; U.chart = DT_CHART_SWR;
