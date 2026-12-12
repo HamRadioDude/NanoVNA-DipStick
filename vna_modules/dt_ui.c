@@ -1091,6 +1091,14 @@ static void dt_cal_advance(void) {
   cal_done();
   dt_cal_repair();                           // spikes where the generator changes mode
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : DT_CAL_BAND_SLOT;
+#ifndef DT_V2
+  // "This band only" again: write over this band's last one, wherever it is (DT-1.15 and
+  // earlier used slots 3-6). A second copy in a lower slot would be picked instead.
+  for (int id = 3; U.cal_range >= DT_CAL_PRESETS && id < SAVEAREA_MAX; id++) {
+    const properties_t *p = get_properties(id);
+    if (p && p->_cal_frequency0 == cal_frequency0 && p->_cal_frequency1 == cal_frequency1) { slot = id; break; }
+  }
+#endif
   current_props._reserved = 0;               // a new calibration is never "imported"
   U.cal_save_bad = caldata_save(slot) != 0 || !caldata_verify(slot);
   if (U.cal_save_bad) DT_LOG("cal save %d did not verify", slot);

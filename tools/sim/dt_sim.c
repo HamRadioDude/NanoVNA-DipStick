@@ -1426,6 +1426,13 @@ int main(int argc, char **argv) {
   expect("978 uses the ADS-B range, the narrower one", dt_band_cal_slot(24) == 3);
   expect("LoRa 915 does not", dt_band_cal_slot(18) != 3);
   key(0); expect("BAND down from 1090 is 978", dt_band == 24 && dt_target_freq == 978000000U && cal_frequency0 == 940000000U);
+#ifndef DT_V2
+  // 23cm's "This band only" as an older version left it, in another slot than today's
+  slots[6] = slots[4]; slot_used[6] = false; slots[5] = slots[4]; slot_used[5] = true; slot_used[4] = false;
+  dt_band = 15; dt_go(V_CAL_SETUP, DT_CAL_PRESETS); dt_select();
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+  expect("redoing a band calibration writes over the old one", U.view == V_CAL_DONE && slot_used[5] && !slot_used[4] && !slot_used[6]);
+#endif
 
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
