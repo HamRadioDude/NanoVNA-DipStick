@@ -202,10 +202,10 @@ static const USBDescriptor vcom_strings[] = {
 // Use unique serial string generated from MCU id
 #define UID_RADIX                5                 // Radix conversion constant (5 bit, use 0..9 and A..V)
 #define USB_SERIAL_STRING_SIZE  (64 / UID_RADIX)   // Result string size
-USBDescriptor *getSerialStringDescriptor(void) {
+static const USBDescriptor *getSerialStringDescriptor(void) {
   uint16_t i;
-  uint16_t *buf    = ((uint16_t *)&spi_buffer[ARRAY_COUNT(spi_buffer)]) - USB_SERIAL_STRING_SIZE - 4; // 16 byte align
-  USBDescriptor *d = ((USBDescriptor *)buf) - 1;
+  static uint16_t buf[1 + USB_SERIAL_STRING_SIZE];
+  static const USBDescriptor descriptor = {sizeof buf, (const uint8_t *)buf};
   uint32_t id0 = *(uint32_t *)0x1FFFF7AC; // MCU id0 address
   uint32_t id1 = *(uint32_t *)0x1FFFF7B0; // MCU id1 address
   uint32_t id2 = *(uint32_t *)0x1FFFF7B4; // MCU id2 address
@@ -220,10 +220,7 @@ USBDescriptor *getSerialStringDescriptor(void) {
   }
   uint16_t size = i * sizeof(uint16_t);
   buf[0] = size | (USB_DESCRIPTOR_STRING << 8);
-  // Generate USBDescriptor structure
-  d->ud_size   = size;
-  d->ud_string = (uint8_t *)buf;
-  return d;
+  return &descriptor;
 }
 #endif
 
