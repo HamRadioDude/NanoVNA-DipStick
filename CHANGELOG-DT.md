@@ -57,6 +57,12 @@
 - Known: `touchcal` sent over USB straight after a DFU flash, before the unit
   has been switched off and on, hung one unit twice (issue #80). The cause is
   not found yet. Switching off and on after flashing avoids it.
+- Known: with a VNA Air bridge, one 2.8" H stopped answering the bridge over
+  USB during a session, while its screen carried on working. Switching the H
+  off and on cleared it, and it did not come back on the main menu or on About.
+  The cause is not found (issue #56, first reported on Lite 0.11). If your
+  bridge says it cannot reach the NanoVNA over USB, check that PC link reads
+  USB, then switch the H off and on.
 - Not run on a real unit yet.
 
 ## DipStick for the NanoVNA-F V2, V0.16 (experimental)
