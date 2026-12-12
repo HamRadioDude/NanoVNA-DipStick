@@ -171,7 +171,7 @@ static void lcd_reg(uint16_t r, uint16_t v) { LCD_CMD = r; LCD_DAT = v; }
 /* The screen's ID, read the way the stock firmware reads it (the bootloader shows the same six
    digits as "LCD:"). 00 40 00 is the panel this port was written on. */
 uint8_t lcd_id[3];
-uint8_t lcd_alt;                                     /* 1 = the right key was held at power-on: second set for ID 00 80 00 */
+uint8_t lcd_alt;                                     /* 1 = the right key was held at power-on (see lcd_init) */
 
 #ifndef DT_FV2_REVC
 static void lcd_send_otm(void) {
@@ -219,8 +219,18 @@ void lcd_init(void) {
     /* The panel this port was written on. The bootloader has already reset it; send the full
        register set again. */
     lcd_send_otm();
+#ifndef DT_FV3
+  } else if (!lcd_alt) {
+    /* Another panel: leave it exactly as the bootloader set it up, as the Rev.C build does. The
+       bootloader draws its own screens on the panel the unit was built with, so it knows that
+       panel. A 2026 Rev.D unit (stock v0.6.6, bootloader V2.5) reports 00 80 00 but gets a white
+       screen from the v0.6.5 register sets below, and a correct picture when nothing is sent
+       here (issue #30, confirmed on that unit with a test build). */
+#endif
   } else {
-    /* Another panel. Do what the stock firmware does: reset it (PD13), read the ID again, and
+    /* F V2: only with the right key held at power-on, which is what V0.12 to V0.15 always did
+       for these panels. V3: always.
+       Do what the stock firmware does: reset the panel (PD13), read the ID again, and
        pick the register set by ID with the stock firmware's rules. An ID that is not one of the
        known ones gets the first panel's set, which is what DipStick sent before it knew IDs. */
     PIN_HI(GPIOD, 13); pin_mode(GPIOD, 13, PM_OUT50);
