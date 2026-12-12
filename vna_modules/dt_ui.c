@@ -231,7 +231,13 @@ static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
 
 static dt_model_t M;
 static char dt_cal_name[12];
-static char dt_multi_txt[DT_MULTI_MAX][20];
+#define DT_SAVED_MAX   10                // saved results kept (more under Saved results below)
+// Text of the list on screen. Only one list shows at a time and dt_build_model writes its
+// text afresh, so they share the same bytes.
+static union {
+  struct { char value[DT_MULTI_MAX][20], label[DT_SAVED_MAX][12]; } row;   // Multi-band Scan, Saved Results
+  char loss[DT_LOSS_TBL][32];                                             // the cable loss table
+} dt_txt;
 
 bool dt_ui_active(void) { return U.active; }
 
@@ -335,7 +341,6 @@ void dt_ui_redraw(void) { U.dirty = true; }
 // Read straight from flash (no RAM copy); every change rewrites the page,
 // built in spi_buffer, which is free outside of drawing.
 //------------------------------------------------------------------------------
-#define DT_SAVED_MAX   10
 #define DT_SAVED_MAGIC 0xD75Au
 typedef struct {
   uint16_t magic, seq;
@@ -596,7 +601,7 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_LIST; M.title = "MULTI-BAND SCAN";
     for (int i = 0; i < U.multi_n; i++) {
       M.items[i].label = dt_bands[first + i].name;
-      char *t = dt_multi_txt[i];
+      char *t = dt_txt.row.value[i];
       switch (U.multi_state[i]) {
         case 1: {
           if (!(U.multi_swr[i] < 5.0f)) {                  // no usable dip in this band
@@ -933,7 +938,7 @@ static void dt_build_model(void) {
     break;
   }
   case V_CABLE_TBL: {
-    static char txt[DT_LOSS_TBL][32];
+    char (*txt)[32] = dt_txt.loss;
     float vf_now = dt_vf_on() ? dt_vf_hh() / 100.0f : dt_coax[DT_COAX_IDX].vf;
     float len = DT_C_MPS * vf_now * U.cab.delay / 2;
     bool feet = !(DT_CFG_FLAGS & DT_FLAG_METRES);
@@ -963,7 +968,7 @@ static void dt_build_model(void) {
     else             dt_set_keys("BACK", "kHz", "MHz", NULL);
     break;
   case V_SAVED: {
-    static char lbl[DT_SAVED_MAX][12];
+    char (*lbl)[12] = dt_txt.row.label;
     int n = dt_saved_count();
     M.screen = DT_SCR_LIST; M.title = "SAVED RESULTS";
     for (int i = 0; i < n; i++) {
@@ -971,8 +976,8 @@ static void dt_build_model(void) {
       char *p = lbl[i]; *p++ = '#'; p = dt_fmt_uint(p, r->seq); *p++ = ' '; *p++ = ' ';
       strcpy(p, dt_bands[r->band].name);
       M.items[i].label = lbl[i];
-      dt_saved_text(dt_multi_txt[i], r);
-      M.items[i].value = dt_multi_txt[i];
+      dt_saved_text(dt_txt.row.value[i], r);
+      M.items[i].value = dt_txt.row.value[i];
       M.items[i].stars = dt_stars(r->swr100 / 100.0f);
       M.items[i].value_good = r->swr100 <= 150;
       M.items[i].value_warn = r->swr100 > 200;
