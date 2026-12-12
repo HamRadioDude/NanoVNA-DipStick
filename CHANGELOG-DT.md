@@ -1,5 +1,18 @@
 # Dude Tested firmware changelog
 
+## DT-1.15 (4" NanoVNA-H4, experimental)
+- **The SWR Chart is back on the main menu**, after Tune Mode. The main menu
+  has 9 entries. Advanced keeps the Smith and R + jX charts and Coax Test. A
+  chart returns to the menu it was opened from.
+- **Fixed: `touch` then `release` over USB could hang the unit**, so a PC
+  program that remote-controls it could hang it (issue #93, found and traced
+  by pid1 on Lite 0.13; DT-1.14 has the same code). Only `capture` and the
+  three SD card commands wait for the screen now. Everything else runs
+  straight away again, as in DT-1.13, and a touch that is still held no
+  longer keeps a waiting command out. Confirmed on a real 2.8" H with Lite
+  0.14; not yet run on an H4.
+- Not yet run on a real H4. DT-1.13 stays the tested version.
+
 ## DipStick Lite 0.14 (2.8" NanoVNA-H, experimental)
 - **Fixed: `touch` then `release` over USB hung the unit** in Lite 0.13 (issue
   #93, found and traced by pid1). The 0.13 fix for `capture` made every console
