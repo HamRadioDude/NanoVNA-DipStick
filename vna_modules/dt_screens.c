@@ -1004,6 +1004,146 @@ static void build_chart(const dt_model_t *m) {
 
 
 //------------------------------------------------------------------------------
+// Resonance: the frequency where the reactance X crosses zero
+//------------------------------------------------------------------------------
+#define RG_Y 314                                    // X graph under the trim hint
+#define RG_H 106
+
+static int rs_graph_y(float v, float s) {
+  if (!(v < s)) v = s;                              // also catches NaN
+  if (v < -s) v = -s;
+  return RG_Y + RG_H / 2 - (int)(v * (RG_H / 2 - 1) / s);
+}
+
+// "14.162" (MHz): 3 decimals below 100 MHz, 2 above, so 23cm still fits the big font
+static char *fmt_mhz(char *p, uint32_t f) { return dt_fmt_fixed(p, f / 1e6f, f < 100000000U ? 3 : 2); }
+
+static void build_reson(const dt_model_t *m) {
+  char b1[32], b2[24];
+  int y = DT_STATUS_H, h = 100;
+  bool ok = (m->flags & DTM_VALID) && !(m->flags & DTM_OPEN);
+  bool have = ok && m->rs_n > 0;
+  int mi = m->rs_main < m->rs_n ? m->rs_main : 0;
+  // Hero: the resonant frequency
+  highlight(y, h, T->accent);
+  dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "RESONANT FREQUENCY  (X = 0)");
+  if (!(m->flags & DTM_VALID)) {
+    dt_text(18, y + 40, &dt_font_big, T->muted, DT_LEFT, "Sweeping...");
+  } else if (m->flags & DTM_OPEN) {
+    dt_text(18, y + 26, &dt_font_title, T->warn, DT_LEFT, "No load");
+    dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT, "Check coax and connector");
+  } else if (!have) {
+    dt_text(18, y + 26, &dt_font_title, T->warn, DT_LEFT, "None in sweep");
+    dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT,
+            m->rs_side < 0 ? "X is negative throughout: it is higher" :
+            m->rs_side > 0 ? "X is positive throughout: it is lower" : "X stays near zero: a load, not an antenna?");
+  } else {
+    fmt_mhz(b1, m->rs_f[mi]);
+    dt_text(14, y + 4, &dt_font_huge, T->strong, DT_LEFT, dt_strdup(b1));
+    dt_text(DT_W - 14, y + 26, &dt_font_big, T->text, DT_RIGHT, "MHz");
+    dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, (m->rs_rising >> mi) & 1 ? "series" : "parallel");
+  }
+  y += h;
+  // Detail rows
+  int rh = DT_CHECK_ROW_H;
+  if (have) { char *p = dt_fmt_fixed(b1, m->rs_r, m->rs_r < 1000.0f ? 1 : 0); cat(p, " " OHM); }
+  row(y, rh, "R AT RESONANCE", have ? dt_strdup(b1) : "-", T->text); y += rh;
+  dt_color_t sc = T->text;
+  if (have) {
+    float sw = m->rs_swr;
+    if (sw < 9.995f) dt_fmt_fixed(b1, sw, 2); else strcpy(b1, "HI");
+    sc = sw <= 1.5f ? T->good : sw <= 2.0f ? T->text : T->warn;
+  }
+  row(y, rh, "SWR AT RESONANCE", have ? dt_strdup(b1) : "-", sc); y += rh;
+  dt_fmt_freq(b2, m->target);
+  row(y, rh, "TARGET", dt_strdup(b2), T->accent_text); y += rh;
+  // The other zero crossings, low to high
+  char *p = b1; int shown = 0;
+  for (int i = 0; have && i < m->rs_n; i++) {
+    if (i == mi) continue;
+    if (shown == 2) { p = cat(p, " +"); p = dt_fmt_uint(p, m->rs_n - 1 - shown); break; }
+    if (shown) p = cat(p, "  " MDOT "  ");
+    p = fmt_mhz(p, m->rs_f[i]);
+    shown++;
+  }
+  row(y, rh, "ALSO X = 0 AT", shown ? dt_strdup(b1) : "none", T->text); y += rh;
+  p = fmt_mhz(b1, m->f0); p = cat(p, NDASH); p = fmt_mhz(p, m->f1); cat(p, " MHz");
+  row(y, rh, m->rs_wide ? "SWEEP (WIDE)" : "SWEEP", dt_strdup(b1), T->text); y += rh;
+  // Trim hint: move the resonance onto the target
+  int ah = 41;
+  const char *what = NULL, *r1 = NULL, *r2 = NULL; int dir = 0;
+  b2[0] = 0;
+  if (m->uncal) {
+    dt_text(18, y + 5, &dt_font_bodyb, T->warn, DT_LEFT, "NOT CALIBRATED");
+    dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, "Readings are rough. Calibrate this range first.");
+  } else if (have) {
+    float ratio = (float)m->rs_f[mi] / (float)m->target;
+    float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
+    if (pct < 0.3f) what = "ON TARGET";
+    else {
+      dir = ratio < 1.0f ? -1 : 1;
+      char *q = cat(b1, dir < 0 ? "SHORTEN " : "LENGTHEN "); q = dt_fmt_fixed(q, pct, 1); cat(q, "%");
+      what = b1;
+      uint32_t diff = m->rs_f[mi] > m->target ? m->rs_f[mi] - m->target : m->target - m->rs_f[mi];
+      q = cat(b2, "resonance is "); dt_fmt_freq(q, diff);
+      r1 = b2; r2 = dir < 0 ? "below target" : "above target";
+    }
+  } else if (ok && m->rs_side) {
+    dir = m->rs_side < 0 ? 1 : -1;                  // X < 0: too short, resonance above the sweep
+    what = dir > 0 ? "LENGTHEN" : "SHORTEN";
+    r1 = dir > 0 ? "resonance is above" : "resonance is below";
+    r2 = m->rs_wide ? "the sweep" : "the sweep: try WIDE";
+  } else if (ok) {
+    dt_text(18, y + 5, &dt_font_bodyb, T->para, DT_LEFT, "NO RESONANCE");
+    dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, "Dummy load, lossy coax or a broadband antenna.");
+  }
+  if (what) {
+    int tx = 40;
+    if (dir < 0) tri_down(26, y + ah / 2, 8, T->accent_text);
+    else if (dir > 0) tri_up(26, y + ah / 2, 8, T->accent_text);
+    else check_mark(16, y + ah / 2 - 7, 14, 3, T->good);
+    dt_text(tx, y + (ah - dt_font_big.height) / 2, &dt_font_big, dir ? T->accent_text : T->good, DT_LEFT, dt_strdup(what));
+    if (r1) dt_text(DT_W - 14, y + 7, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(r1));
+    if (r2) dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, r2);
+  }
+  dt_hline(0, y + ah - 1, DT_W, 2, T->border);
+  // Graph: X across the sweep, zero line, a line at each resonance
+  float sc_x = 25;
+  for (int i = 0; i < m->chart_n; i++) { float a = m->cb[i] < 0 ? -m->cb[i] : m->cb[i]; if (a > sc_x && a == a) sc_x = a; }
+  static const uint16_t scales[] = {25, 50, 100, 200, 500, 1000, 2000};
+  float s = 2000;
+  for (unsigned i = 0; i < sizeof scales / sizeof scales[0]; i++) if (sc_x <= scales[i]) { s = scales[i]; break; }
+  if (m->band_hi > m->band_lo) {
+    int bx0 = graph_x(m, m->band_lo), bx1 = graph_x(m, m->band_hi);
+    dt_rect(bx0, RG_Y, bx1 - bx0, RG_H, T->band_fill);
+    dt_vline(bx0, RG_Y, RG_H, 1, T->accent);
+    dt_vline(bx1, RG_Y, RG_H, 1, T->accent);
+    if (m->band) dt_text(bx0 + 4, RG_Y + 3, &dt_font_small, T->accent_text, DT_LEFT, m->band);
+  }
+  dt_frame(G_X, RG_Y, G_W, RG_H, 1, T->border);
+  dt_hline(G_X, rs_graph_y(0, s), G_W, 1, T->muted);
+  dt_vdash(graph_x(m, m->target), RG_Y, RG_H, 1, 2, 3, T->accent);
+  p = cat(b1, "X  +"); p = dt_fmt_uint(p, (uint32_t)s); cat(p, " " OHM);
+  dt_text(G_X + G_W - 4, RG_Y + 3, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b1));
+  p = cat(b1, MINUS); p = dt_fmt_uint(p, (uint32_t)s); cat(p, " " OHM);
+  dt_text(G_X + G_W - 4, RG_Y + RG_H - 16, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b1));
+  if (m->chart_n >= 2) {
+    for (int i = 0; i < m->chart_n; i++) {
+      dt_pts[2 * i] = G_X + i * (G_W - 1) / (m->chart_n - 1);
+      dt_pts[2 * i + 1] = rs_graph_y(m->cb[i], s);
+    }
+    dt_polyline(dt_pts, m->chart_n, 2, T->trace_color);
+  }
+  for (int i = 0; have && i < m->rs_n; i++)
+    dt_vline(graph_x(m, m->rs_f[i]) - (i == mi), RG_Y, RG_H, i == mi ? 2 : 1, i == mi ? T->strong : T->muted);
+  fmt_mhz(b1, m->f0);
+  fmt_mhz(b2, m->f1);
+  dt_text(G_X, RG_Y + RG_H + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b1));
+  dt_text(DT_W / 2, RG_Y + RG_H + 4, &dt_font_small, T->muted, DT_CENTER, "MHz");
+  dt_text(G_X + G_W, RG_Y + RG_H + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b2));
+}
+
+//------------------------------------------------------------------------------
 // Cable Check
 //------------------------------------------------------------------------------
 static char *fmt_len(char *p, float m, bool feet) {
@@ -1319,5 +1459,6 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_CABLE:    status_bar(m); build_cable(m); break;
     case DT_SCR_HELP:     status_bar(m); build_help(m); break;
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
+    case DT_SCR_RESON:    status_bar(m); build_reson(m); soft_keys(m); break;
   }
 }

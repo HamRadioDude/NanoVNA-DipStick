@@ -28,6 +28,7 @@ enum {
   DT_SCR_CABLE,        // cable length, loss and far end
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
+  DT_SCR_RESON,        // Resonance: where the reactance crosses zero
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
@@ -53,6 +54,7 @@ extern uint8_t dt_help_clipped;      // set by the last help page drawn if any o
 
 #define DT_CURVE_MAX  64
 #define DT_CHART_MAX  101
+#define DT_RS_MAX     4         // resonances listed on the Resonance screen
 
 typedef struct {
   const char *label;
@@ -99,31 +101,63 @@ typedef struct {
   uint32_t mk_f;               // marker frequency
   float ca[DT_CHART_MAX];      // SWR / gamma real / R
   float cb[DT_CHART_MAX];      // -    / gamma imag / X
-  // cable check
-  uint8_t cab_flags;           // DT_CABLE_* (0 = not measured yet), plus busy below
-  uint8_t cab_busy, cab_feet, cab_nocal;
-  float cab_len;               // metres
-  float cab_vf;
-  const char *cab_coax;
-  float cab_loss_hf, cab_loss_vhf;   // dB one way at 28 and 146 MHz, < 0 = not measured
-  const char *cab_band;        // band in use, for the "LOSS ON" row (NULL: none or not measured)
-  float cab_loss_band;
-  uint8_t cab_band_hf;         // the band in use is below 45 MHz
-  // coax selector pushed up over the rows (coax_open)
-  uint8_t coax_open, coax_n, coax_sel;
-  const char *coax_name[DT_COAX_LIST_MAX];
-  float coax_vf[DT_COAX_LIST_MAX];
-  // custom velocity factor keypad (0.XX, the leading 0. is fixed)
-  uint8_t vf_edit, vf_n, vf_d0, vf_d1, vf_key, vf_err;
-  // coax test
-  uint8_t cx_step, cx_busy;    // 0 length, 1 open, 2 short, 3 results
-  const char *cx_len;          // real length typed so far, e.g. "50.0", or NULL = not given
-  const char *cx_unit, *cx_stepv;   // "ft" / "m", the jog step e.g. "1 ft"
-  const char *cx_msg;          // a warning for this step, or NULL
-  float cx_z0, cx_vf, cx_delay; // results: Z0 (0 = couldn't tell), VF (0 = no length), one-way delay s
-  // keypad
-  const char *kp_text;         // digits typed so far
-  const char *kp_err;          // why the last entry was refused, or NULL
+  // Fields that only one screen reads. dt_build_model clears the model and fills one
+  // screen's fields each time, so these groups share the same bytes.
+  union {
+    struct {
+      // resonance (also uses f0, f1, band_lo, band_hi, target, flags, uncal; X across the sweep in cb, chart_n)
+      uint8_t rs_n, rs_main, rs_wide;   // resonances found, the one in the big number, wide sweep on
+      int8_t rs_side;              // none found: -1 X negative throughout, +1 positive, 0 near zero
+      uint8_t rs_rising;           // bit per resonance: series (X rising through zero)
+      uint32_t rs_f[DT_RS_MAX];    // low to high
+      float rs_r, rs_swr;          // at the one in the big number
+    };
+    struct {
+      // cable check
+      uint8_t cab_flags;           // DT_CABLE_* (0 = not measured yet), plus busy below
+      uint8_t cab_busy, cab_feet, cab_nocal;
+      float cab_len;               // metres
+      float cab_vf;
+      const char *cab_coax;
+      float cab_loss_hf, cab_loss_vhf;   // dB one way at 28 and 146 MHz, < 0 = not measured
+      const char *cab_band;        // band in use, for the "LOSS ON" row (NULL: none or not measured)
+      float cab_loss_band;
+      uint8_t cab_band_hf;         // the band in use is below 45 MHz
+      // coax selector pushed up over the rows (coax_open)
+      uint8_t coax_open, coax_n, coax_sel;
+      const char *coax_name[DT_COAX_LIST_MAX];
+      float coax_vf[DT_COAX_LIST_MAX];
+      // custom velocity factor keypad (0.XX, the leading 0. is fixed)
+      uint8_t vf_edit, vf_n, vf_d0, vf_d1, vf_key, vf_err;
+    };
+    struct {
+      // coax test
+      uint8_t cx_step, cx_busy;    // 0 length, 1 open, 2 short, 3 results
+      const char *cx_len;          // real length typed so far, e.g. "50.0", or NULL = not given
+      const char *cx_unit, *cx_stepv;   // "ft" / "m", the jog step e.g. "1 ft"
+      const char *cx_msg;          // a warning for this step, or NULL
+      float cx_z0, cx_vf, cx_delay; // results: Z0 (0 = couldn't tell), VF (0 = no length), one-way delay s
+    };
+    struct {
+      // keypad
+      const char *kp_text;         // digits typed so far
+      const char *kp_err;          // why the last entry was refused, or NULL
+    };
+    struct {
+      // calibration
+      uint8_t cal_step;            // 0 open, 1 short, 2 load
+      uint8_t cal_done_mask;       // bit per finished step
+      uint8_t cal_save_bad;        // the calibration did not read back from flash
+      uint8_t cal_warn;            // 0 none, else what the part reads like: 1 open, 2 short, 3 load; 4 the OPEN step was a load
+      uint8_t cal_busy;            // measuring now
+      const char *cal_name;        // e.g. "HF ALL"
+      uint32_t cal_lo, cal_hi;
+      uint16_t cal_points;
+      const char *cal_bands;       // e.g. "160m - 10m"
+      const char *cal_band_list[12];
+      uint8_t cal_band_n;
+    };
+  };
   // list screens (menu, bands, setup, settings)
   dt_item_t items[DT_LIST_MAX];
   uint8_t n_items, sel, numbered;
@@ -131,18 +165,6 @@ typedef struct {
 #ifdef DT_FV2
   const char *owner;           // main menu: call sign line above the keys, or NULL (not on the H4: its RAM is nearly full)
 #endif
-  // calibration
-  uint8_t cal_step;            // 0 open, 1 short, 2 load
-  uint8_t cal_done_mask;       // bit per finished step
-  uint8_t cal_save_bad;        // the calibration did not read back from flash
-  uint8_t cal_warn;            // 0 none, else what the part reads like: 1 open, 2 short, 3 load; 4 the OPEN step was a load
-  uint8_t cal_busy;            // measuring now
-  const char *cal_name;        // e.g. "HF ALL"
-  uint32_t cal_lo, cal_hi;
-  uint16_t cal_points;
-  const char *cal_bands;       // e.g. "160m - 10m"
-  const char *cal_band_list[12];
-  uint8_t cal_band_n;
   // about
   const char *version;
 } dt_model_t;
@@ -159,6 +181,7 @@ void dt_screen_build(const dt_model_t *m);
 #define DT_CHECK_TARGET_Y (DT_STATUS_H + 100 + 4 * DT_CHECK_ROW_H)   // the TARGET row
 #define DT_CHECK_MODE_H   24                              // indented MODE sub-row under TARGET
 #define DT_CHECK_MODE_Y   (DT_CHECK_TARGET_Y + DT_CHECK_ROW_H)
+#define DT_RESON_TARGET_Y (DT_STATUS_H + 100 + 2 * DT_CHECK_ROW_H)   // Resonance: the TARGET row
 #define DT_CABLE_LEN_H    100                             // Cable Check length card
 #define DT_CABLE_COAX_Y   (DT_STATUS_H + DT_CABLE_LEN_H)  // the COAX row under it
 // Coax row under a touch while the selector is open: 0..n-1,

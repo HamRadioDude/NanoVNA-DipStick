@@ -44,7 +44,7 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV, V_RESON };
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -76,7 +76,7 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 // The main menu holds what a first-time user needs. Charts and tests that go deeper sit one
 // level down, under Advanced, so new ones never crowd the first screen.
 enum { M_CHECK, M_MULTI, M_TUNE, M_SWR, M_CABLE, M_SAVED, M_CAL, M_SETTINGS, M_ADV, M_COUNT };
-enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
+enum { A_SMITH, A_RX, A_RESON, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
 #define DT_VERSION "DT-1.15"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.15"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
@@ -178,6 +178,7 @@ static struct {
   uint8_t band_save;                   // band changed with the arrows, not saved yet
   uint8_t chart, mk, mk_set;           // chart type, marker sample, marker placed by the user
   uint8_t chart_adv;                   // the chart was opened from Advanced: back returns there, not to the main menu
+  uint8_t rs_wide;                     // Resonance: sweep well past the band
   uint8_t help_from, help_sel;         // the screen a help page was opened from
   uint8_t dfu_armed;
   uint8_t about_taps;                  // taps on the About screen (easter egg at 5)                   // Settings > Firmware update pressed once
@@ -408,6 +409,7 @@ _Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one n
 static const char *const dt_adv_notes[] = {
   "Impedance on the Smith chart, with the 2:1 circle and a marker.",
   "Resistance and reactance across the band, with a marker.",
+  "Where the reactance crosses zero: the antenna's resonant frequency, and how far it is from your target.",
   "A cable's impedance (Z0) from open and shorted readings, and its VF if you know the length.",
 };
 _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one note per Advanced entry");
@@ -447,6 +449,10 @@ static const char *dt_help_text(uint8_t view) {
                           "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
   case V_CHART:    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
                           "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
+  case V_RESON:    return "#RESONANCE\nThe big number is where the antenna's reactance (X) crosses zero: its resonant frequency. There the impedance is pure resistance, shown under it with the SWR.\n"
+                          "Series: X rises through zero, as at a dipole's or vertical's resonance. Parallel: X falls through zero, with a high R, as at the end of a half wave.\n"
+                          "The trim hint moves the resonance onto your TARGET. Jog moves the target; tap TARGET to reset it. The arrows step bands.\n"
+                          "WIDE (or push the jog) sweeps well past the band, to find a resonance that is outside it. Best SWR and resonance are often a little apart: Antenna Check shows the SWR.";
   case V_SAVED:    return "#SAVED RESULTS\nResults you saved in Antenna Check. Select one to lay its curve under a live sweep and see what your last change did.";
   case V_SETTINGS: return "#SETTINGS\nReference 75 " OHM " is for TV coax and 75 " OHM " antennas: SWR and the Smith chart are worked out against 75 " OHM ". Calibrate with your normal 50 " OHM " LOAD as usual.\n"
                           "#ITU REGION\nPicks the IARU band plan for Antenna Check MODE targets and for band edges that differ by region (40m, 80m, 160m, 2m, 70cm). Region 2 is the Americas default.\n"
@@ -504,11 +510,11 @@ static void dt_build_model(void) {
     break;
   }
   case V_ADV: {
-    static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test"};
+    static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Resonance", "Coax Test"};
     M.screen = DT_SCR_MENU; M.title = "ADVANCED"; M.numbered = 1;
     M.cal = dt_cal_state();
     for (int i = 0; i < A_COUNT; i++) M.items[i].label = labels[i];
-    M.items[A_SMITH].value = M.items[A_RX].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
+    M.items[A_SMITH].value = M.items[A_RX].value = M.items[A_RESON].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[A_COAXT].value = "Z0, VF";
     M.n_items = A_COUNT;
     M.note = dt_adv_notes[U.sel < A_COUNT ? U.sel : 0];
@@ -753,6 +759,40 @@ static void dt_build_model(void) {
     dt_set_keys(DT_KEY_DOWN, "CHART", DT_KEY_UP, "MENU");
     break;
   }
+  case V_RESON: {
+    M.screen = DT_SCR_RESON; M.title = "RESONANCE";
+    M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
+    M.cal = dt_cal_state();
+    M.uncal = !dt_cal_ok();
+    M.rs_wide = U.rs_wide;
+    M.f0 = frequency0; M.f1 = frequency1;
+    M.target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
+    if (dt_band >= 0) { M.band_lo = dt_band_lo(dt_band); M.band_hi = dt_band_hi(dt_band); }
+    if (U.have && sweep_points >= 2) {
+      M.flags = U.res.flags;
+      dt_reson_t rs[DT_RS_MAX];
+      int n = dt_resonances(rs, DT_RS_MAX, &M.rs_side);
+      // The big number: the series resonance nearest the target, else the nearest of any
+      uint32_t best = 0xFFFFFFFFu; int pick = -1;
+      for (int pass = 0; pass < 2 && pick < 0; pass++)
+        for (int i = 0; i < n; i++) {
+          if (!pass && !rs[i].rising) continue;
+          uint32_t d = rs[i].f > M.target ? rs[i].f - M.target : M.target - rs[i].f;
+          if (d < best) { best = d; pick = i; }
+        }
+      for (int i = 0; i < n; i++) { M.rs_f[i] = rs[i].f; if (rs[i].rising) M.rs_rising |= 1 << i; }
+      M.rs_n = (uint8_t)n; M.rs_main = pick < 0 ? 0 : (uint8_t)pick;
+      if (n) { M.rs_r = rs[M.rs_main].r; M.rs_swr = rs[M.rs_main].swr; }
+      int cn = DT_CHART_MAX;
+      for (int i = 0; i < cn; i++) {
+        float gr, gi;
+        dt_point(i * (sweep_points - 1) / (cn - 1), &gr, &gi, &M.ca[i], &M.cb[i]);
+      }
+      M.chart_n = cn;
+    }
+    dt_set_keys(DT_KEY_DOWN, U.rs_wide ? "BAND" : "WIDE", DT_KEY_UP, "MENU");
+    break;
+  }
   case V_CABLE: {
     // The list previews length from the highlighted cable. Otherwise a saved
     // custom velocity factor wins over the named coax.
@@ -916,7 +956,7 @@ bool dt_ui_draw(uint16_t redraw) {
   if (redraw & REDRAW_PLOT) {            // a sweep finished
     dt_analyze(&U.res);
     U.have = true;
-    if (U.view == V_CHECK || U.view == V_CHART) U.dirty = true;
+    if (U.view == V_CHECK || U.view == V_CHART || U.view == V_RESON) U.dirty = true;
     // Save the band picked with the arrows once it has stayed for 5 s, so
     // stepping through several bands is one flash write, not one per press
     if (U.band_save && dt_band >= 0 && chVTGetSystemTimeX() - U.band_time >= MS2ST(5000)) {
@@ -1411,6 +1451,7 @@ static void dt_back(void) {
       else             dt_go(V_MENU, M_SWR);
       break;
     case V_ADV:       dt_go(V_MENU, M_ADV); break;
+    case V_RESON:     dt_go(V_ADV, A_RESON); break;
     case V_CABLE:
       if (U.vf_edit) { U.vf_edit = 0; U.vf_err = 0; U.dirty = true; break; }
       if (U.cab_pick) { dt_coax_close(); break; }
@@ -1430,6 +1471,37 @@ static void dt_chart_open(int chart) {
   dt_select_band(dt_band);
   U.have = false;
   dt_go(V_CHART, 0);
+}
+
+// Resonance: the band view, or with WIDE about a sixth of the band's centre
+// frequency each side, so a resonance well outside the band still shows. The
+// calibration that covers the whole wide sweep is loaded if there is one;
+// otherwise the sweep stays inside the band's own calibration.
+static void dt_reson_span(void) {
+  if (dt_band < 0) return;
+  freq_t t = dt_target_freq;
+  dt_select_band(dt_band);                         // band view and its calibration
+  dt_target_freq = t;                              // ...but keep a target set with the jog
+  U.have = false;
+  if (!U.rs_wide) return;
+  freq_t c = dt_band_center(dt_band), m = c / 6;
+  freq_t lo = c - m, hi = c + m;
+  int slot = dt_cal_slot_for(lo, hi);
+  if (slot >= 0) load_properties(slot);            // this also restores the slot's own sweep: ours is set below
+  else if (dt_cal_ok()) {
+    if (lo < cal_frequency0) lo = cal_frequency0;
+    if (hi > cal_frequency1) hi = cal_frequency1;
+  }
+  freq_t vlo, vhi;
+  dt_view_range(dt_band, &vlo, &vhi);              // never narrower than the band view
+  set_sweep_frequency(ST_START, lo < vlo ? lo : vlo);
+  set_sweep_frequency(ST_STOP,  hi > vhi ? hi : vhi);
+}
+
+static void dt_reson_open(void) {
+  if (dt_band < 0) { dt_go(V_GROUPS, 0); return; }
+  dt_reson_span();
+  dt_go(V_RESON, 0);
 }
 
 static void dt_open_check(void) {
@@ -1692,7 +1764,8 @@ static void dt_select(void) {
     break;
   case V_ADV:
     if (U.sel == A_COAXT) { U.cx_step = 0; U.cx_err = 0; if (!U.cx_lstep) U.cx_lstep = 1; dt_go(V_COAXT, 0); }
-    else if (U.sel < A_COAXT) { U.chart_adv = 1; dt_chart_open(DT_CHART_SMITH + U.sel - A_SMITH); }
+    else if (U.sel == A_RESON) dt_reson_open();
+    else if (U.sel < A_RESON) { U.chart_adv = 1; dt_chart_open(DT_CHART_SMITH + U.sel - A_SMITH); }
     break;
   case V_MULTI:
     if (U.sel < U.multi_n) dt_open_band(dt_groups[U.multi_group].first + U.sel);
@@ -1749,6 +1822,7 @@ static void dt_select(void) {
   case V_SAVED: dt_saved_compare(U.sel); break;
   case V_TUNE:  U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; break;   // jog push: next step
   case V_CHART: U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; break;          // jog push: next chart
+  case V_RESON: U.rs_wide = !U.rs_wide; dt_reson_span(); U.dirty = true; break;          // jog push: WIDE / BAND
   case V_CABLE:
     if (U.vf_edit) dt_vf_fire(U.vf_key);
     else if (U.cab_pick) dt_coax_choose(U.cab_pick_sel);
@@ -1798,7 +1872,7 @@ static void dt_move(int dir) {
     U.mk_set = 1; U.dirty = true;
     return;
   }
-  if (U.view == V_CHECK) {                         // jog nudges the target frequency
+  if (U.view == V_CHECK || U.view == V_RESON) {   // jog nudges the target frequency
     freq_t span = dt_band >= 0 ? dt_band_hi(dt_band) - dt_band_lo(dt_band) : frequency1 - frequency0;
     freq_t step = span / 50 ? span / 50 : 1;
     freq_t t = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
@@ -1886,6 +1960,11 @@ static void dt_key(int k) {
     if (k == 0) { dt_band_step(-1); U.mk_set = 0; }
     if (k == 1) { U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; }
     if (k == 2) { dt_band_step(1); U.mk_set = 0; }
+    if (k == 3) dt_back();
+    break;
+  case V_RESON:
+    if (k == 0 || k == 2) { dt_band_step(k ? 1 : -1); dt_reson_span(); }
+    if (k == 1) { U.rs_wide = !U.rs_wide; dt_reson_span(); U.dirty = true; }
     if (k == 3) dt_back();
     break;
   case V_CABLE:
@@ -1997,6 +2076,10 @@ static void dt_touch(int lx, int ly) {
   }
   if (U.view == V_CHECK && y >= DT_CHECK_MODE_Y && y < DT_CHECK_MODE_Y + DT_CHECK_MODE_H) {   // tap MODE: next band-plan segment
     dt_mode_cycle(1);
+    U.dirty = true;
+  }
+  if (U.view == V_RESON && y >= DT_RESON_TARGET_Y && y < DT_RESON_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: snap to the mode center
+    dt_mode_apply();
     U.dirty = true;
   }
   if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);

@@ -134,6 +134,7 @@ static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
 static inline void vna_sincosf(float a, float *sn, float *cs) { a *= 2 * VNA_PI; *sn = sinf(a); *cs = cosf(a); }
 #define vna_log10f_x_10(x) (10.0f * log10f(x))
 typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;   // as in nanovna.h
+typedef struct { freq_t f; float r, swr; uint8_t rising; } dt_reson_t;   // as in nanovna.h
 #define DT_CABLE_VALID   0x01
 #define DT_CABLE_SHORT   0x02
 #define DT_CABLE_LOADED  0x04
@@ -204,6 +205,18 @@ static double complex antenna_gamma(double f) {
   for (int k = 0; k < n_res; k++) y += 1.0 / (res[k].rr + I * res[k].rr * res[k].q * (f / res[k].fr - res[k].fr / f));
   double complex z = 1.0 / y;
   return (z - 50) / (z + 50);
+}
+// Where the simulated antenna's reactance is zero between lo and hi (one sign change), by bisection
+static double sim_x_zero(double lo, double hi) {
+  double complex gl = antenna_gamma(lo);
+  double xl = cimag(50 * (1 + gl) / (1 - gl));
+  for (int k = 0; k < 60; k++) {
+    double m = (lo + hi) / 2;
+    double complex g = antenna_gamma(m);
+    double x = cimag(50 * (1 + g) / (1 - g));
+    if ((x < 0) == (xl < 0)) { lo = m; xl = x; } else hi = m;
+  }
+  return (lo + hi) / 2;
 }
 static double complex part_gamma(int part, double f) {
   switch (part) {
@@ -325,7 +338,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "RESON"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -361,7 +374,7 @@ static int list_row_h(void) {    // as build_list() lays a settings-style list o
 
 // Every help page: all of its text on the page, no paragraph cut for length
 static void help_pages(void) {
-  static const int hv[] = {V_MENU, V_CHECK, V_MULTI, V_COAXT, V_TUNE, V_CABLE, V_CHART, V_SAVED, V_SETTINGS, V_ADV};
+  static const int hv[] = {V_MENU, V_CHECK, V_MULTI, V_COAXT, V_TUNE, V_CABLE, V_CHART, V_SAVED, V_SETTINGS, V_ADV, V_RESON};
   for (unsigned i = 0; i < sizeof hv / sizeof hv[0]; i++) {
     U.help_from = hv[i]; U.view = V_HELP; dt_render();
     char n[48]; snprintf(n, sizeof n, "help_%d", hv[i]); shot(n);
@@ -1073,7 +1086,7 @@ int main(int argc, char **argv) {
   key(3); expect("MENU from a chart opened on the main menu goes back there, even after CHART moved to R + jX", U.view == V_MENU && U.sel == M_SWR);
   push(); long_push(); expect_view(V_MENU, M_SWR);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 12);
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 4 && S_COUNT == 12);
 
   printf("11a. Advanced: the Smith and R + jX charts and Coax Test, one level down\n");
   dt_go(V_MENU, M_ADV); dt_build_model();
@@ -1082,8 +1095,9 @@ int main(int argc, char **argv) {
   expect("...and no other chart, and no Coax Test", ({ int bad = 0; for (int i = 0; i < M.n_items; i++) if (i != M_SWR && (strstr(M.items[i].label, "Chart") || strstr(M.items[i].label, "Coax"))) bad = 1; !bad; }));
   dt_render(); expect("menu with Advanced fits its display list", !dt_gfx_overflow()); shot("menu_advanced_row");
   push(); expect_view(V_ADV, 0); dt_build_model();
-  expect("Advanced: titled, 3 entries in order", !strcmp(M.title, "ADVANCED") && M.n_items == 3 &&
-         !strcmp(M.items[A_SMITH].label, "Smith Chart") && !strcmp(M.items[A_RX].label, "R + jX Chart") && !strcmp(M.items[A_COAXT].label, "Coax Test"));
+  expect("Advanced: titled, 4 entries in order", !strcmp(M.title, "ADVANCED") && M.n_items == 4 &&
+         !strcmp(M.items[A_SMITH].label, "Smith Chart") && !strcmp(M.items[A_RX].label, "R + jX Chart") &&
+         !strcmp(M.items[A_RESON].label, "Resonance") && !strcmp(M.items[A_COAXT].label, "Coax Test"));
   expect("...charts show the band in use", M.items[A_SMITH].value && !strcmp(M.items[A_SMITH].value, dt_bands[dt_band].name));
   expect("...keys: UP, DOWN, BACK, OPEN", !strcmp(M.keys[0], "UP") && !strcmp(M.keys[1], "DOWN") && !strcmp(M.keys[2], "BACK") && !strcmp(M.keys[3], "OPEN"));
   dt_render(); expect("Advanced fits its display list", !dt_gfx_overflow()); shot("advanced");
@@ -1101,6 +1115,65 @@ int main(int argc, char **argv) {
   key(2); expect_view(V_MENU, M_ADV);
   push(); long_push(); expect_view(V_MENU, M_ADV);
   tap(40, 8); expect("tap the title: Advanced has a help page", U.view == V_ADV || U.view == V_HELP);
+
+  printf("11r. Resonance: where X crosses zero\n");
+  attached = PART_ANTENNA; dt_select_band(5); dt_band = 5; dt_mode = DT_MODE_BAND; dt_mode_apply(); U.rs_wide = 0;
+  dt_go(V_ADV, A_RESON); dt_build_model(); expect("Advanced row names the band", !strcmp(M.items[A_RESON].value, "20m"));
+  push(); expect_view(V_RESON, -1);
+  expect("band view sweep", frequency0 == 13825000 && frequency1 == 14525000);
+  loop_once(); dt_build_model();
+  expect("one resonance, series, at 14.050 MHz within 1 kHz", M.rs_n == 1 && (M.rs_rising & 1) && labs((long)M.rs_f[0] - 14050000) < 1000);
+  expect("R 60 and SWR 1.20 there", fabsf(M.rs_r - 60) < 1 && fabsf(M.rs_swr - 1.2f) < 0.02f);
+  expect("keys: down, WIDE, up, MENU", !strcmp(M.keys[0], DT_KEY_DOWN) && !strcmp(M.keys[1], "WIDE") && !strcmp(M.keys[2], DT_KEY_UP) && !strcmp(M.keys[3], "MENU"));
+  expect("X graph data: negative below, positive above", M.chart_n == DT_CHART_MAX && M.cb[0] < 0 && M.cb[DT_CHART_MAX - 1] > 0);
+  dt_render(); expect("reson_20m fits its display list", !dt_gfx_overflow()); shot("reson_20m");
+  freq_t t1 = dt_target_freq; jog(1); expect("jog moves the target", dt_target_freq > t1);
+  tap(160, DT_RESON_TARGET_Y + 10); expect("tap TARGET: back to the mode center", dt_target_freq == 14175000);
+  res[0] = (typeof(res[0])){14.05e6, 25, 12}; loop_once(); dt_build_model();
+  expect("low-R resonance: R 25, SWR 2.0", M.rs_n == 1 && fabsf(M.rs_r - 25) < 1 && fabsf(M.rs_swr - 2.0f) < 0.03f);
+  dt_render(); shot("reson_low_r");
+  res[0] = (typeof(res[0])){13.30e6, 60, 12}; loop_once(); dt_build_model();
+  expect("resonance below the sweep: none, X positive, SHORTEN side", M.rs_n == 0 && M.rs_side > 0);
+  dt_render(); expect("reson_below fits its display list", !dt_gfx_overflow()); shot("reson_below");
+  t1 = dt_target_freq; jog(1); jog(1); t1 = dt_target_freq;
+  key(1); expect("WIDE: a sixth of 14.175 MHz each side (11.81-16.54)", U.rs_wide && frequency0 == 14175000 - 2362500 && frequency1 == 14175000 + 2362500);
+  expect("WIDE keeps the target set with the jog", dt_target_freq == t1);
+  expect("WIDE stays on the HF calibration", (cal_status & CALSTAT_APPLY) && cal_frequency0 == 1500000);
+  loop_once(); dt_build_model();
+  expect("WIDE finds it at 13.300 MHz within 3 kHz", M.rs_n == 1 && labs((long)M.rs_f[0] - 13300000) < 3000 && M.rs_wide);
+  expect("key now reads BAND", !strcmp(M.keys[1], "BAND"));
+  dt_render(); expect("reson_wide fits its display list", !dt_gfx_overflow()); shot("reson_wide");
+  push(); expect("jog push: back to the band view", !U.rs_wide && frequency0 == 13825000 && frequency1 == 14525000);
+  res[0] = (typeof(res[0])){15.00e6, 60, 12}; loop_once(); dt_build_model();
+  expect("resonance above the sweep: none, X negative", M.rs_n == 0 && M.rs_side < 0);
+  // Fan dipole for 40m and 20m: two series resonances with a parallel one between
+  res[0] = (typeof(res[0])){7.1e6, 55, 10}; res[1] = (typeof(res[1])){14.05e6, 65, 12}; n_res = 2;
+  dt_go(V_MENU, M_CHECK); dt_select_band(3); dt_band = 3; dt_mode_apply();
+  dt_go(V_ADV, A_RESON); push(); key(1); loop_once(); dt_build_model();
+  double x40 = sim_x_zero(6.5e6, 7.5e6), xp = sim_x_zero(8e6, 13e6), x20 = sim_x_zero(13.5e6, 14.5e6);
+  printf("     model: X = 0 at %.0f, %.0f and %.0f Hz\n", x40, xp, x20);
+  expect("40m WIDE: the 40m series resonance is the big number, within 1 kHz", M.rs_n == 1 && (M.rs_rising & 1) && fabs(M.rs_f[0] - x40) < 1000);
+  { dt_reson_t rs[DT_RS_MAX]; int8_t side;
+    dt_sweep_now(1500000, 31000000, 201);           // 147 kHz between points
+    int n = dt_resonances(rs, DT_RS_MAX, &side);
+    expect("1.5-31 MHz: series, parallel, series", n == 3 && rs[0].rising && !rs[1].rising && rs[2].rising);
+    expect("...each within 0.2% of the model's, the parallel one with a high R",
+           fabs(rs[0].f - x40) < 0.002 * x40 && fabs(rs[1].f - xp) < 0.002 * xp && fabs(rs[2].f - x20) < 0.002 * x20 && rs[1].r > 500); }
+  n_res = 1; res[0] = (typeof(res[0])){14.05e6, 60, 12};
+  key(1); dt_select_band(5); dt_band = 5; dt_mode_apply(); U.rs_wide = 0; dt_go(V_RESON, 0); dt_reson_span();
+  key(2); loop_once(); dt_build_model();
+  expect("band up: 17m, still Resonance", dt_band == 6 && U.view == V_RESON && frequency0 == 18018000);
+  key(0); loop_once();
+  attached = PART_LOAD; loop_once(); dt_build_model();
+  expect("dummy load: no resonance, X near zero", M.rs_n == 0 && M.rs_side == 0);
+  dt_render(); shot("reson_load");
+  attached = PART_ANTENNA;
+  DT_CFG_FLAGS |= DT_FLAG_Z75; loop_once(); dt_build_model();
+  expect("75 ohm reference: resonance and R the same", M.rs_n == 1 && labs((long)M.rs_f[0] - 14050000) < 1000 && fabsf(M.rs_r - 60) < 1);
+  DT_CFG_FLAGS &= ~DT_FLAG_Z75;
+  key(3); expect_view(V_ADV, A_RESON);
+  dt_go(V_RESON, 0); long_push(); expect_view(V_ADV, A_RESON);
+  { int b = dt_band; dt_band = -1; dt_go(V_ADV, A_RESON); push(); expect_view(V_GROUPS, 0); dt_band = b; }
   DT_CFG_FLAGS |= DT_FLAG_CLASSIC; dt_ui_start(); expect("power-on starts DipStick even with the old Classic flag set", U.active);
   expect("old Classic flag alone keeps Region 2", dt_itu == DT_ITU_R2);
   DT_CFG_FLAGS &= ~DT_FLAG_CLASSIC;
