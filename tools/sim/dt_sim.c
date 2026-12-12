@@ -397,6 +397,11 @@ static int dt_sim_v2(void) {
   attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
   expect("band calibration saved to the last slot", slot_used[SAVEAREA_MAX - 1]);
 
+  // ADS-B: no range of its own here, the 1-3 GHz one covers 1090 (978 needs LoRa / 33cm)
+  attached = PART_ANTENNA; dt_select_band(25);
+  expect("ADS-B 1090 uses the 1-3 GHz calibration, target 1090", dt_band == 25 && dt_band_cal_slot(25) == 3 && dt_target_freq == 1090000000U);
+  expect("ADS-B 978 is not covered by it", dt_band_cal_slot(24) != 3);
+
   dt_go(V_SETTINGS, 0); dt_build_model(); shot("v2_settings");
   int h4_only = 0;
   for (int i = 0; i < M.n_items; i++)
