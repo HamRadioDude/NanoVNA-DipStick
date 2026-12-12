@@ -37,6 +37,7 @@ void lcd_set_rotation(uint8_t r);
 #define L_ROW_H    30                      // list rows
 #define L_ROWS     ((L_KEYS_Y - L_BAR_H) / L_ROW_H)
 
+// LB1YK was here.
 static const pixel_t l_palettes[][10] = {
   { RGB565(0,0,0), RGB565(232,232,232), RGB565(140,140,140), RGB565(38,38,38), RGB565(255,208,0), RGB565(46,224,127), RGB565(255,158,27), RGB565(255,70,75), RGB565(26,26,26), RGB565(255,208,0) }, // DT
   { RGB565(0,0,0), RGB565(200,70,58), RGB565(122,42,34), RGB565(34,8,6), RGB565(200,40,28), RGB565(255,138,112), RGB565(255,106,85), RGB565(255,90,74), RGB565(22,4,4), RGB565(255,106,85) }, // NIGHT
