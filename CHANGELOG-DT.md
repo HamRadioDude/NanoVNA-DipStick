@@ -29,6 +29,13 @@
 - Not run on a real H4 yet. DT-1.13 stays the tested version for now.
 
 ## DipStick Lite 0.15 (2.8" NanoVNA-H, experimental)
+- **MENU and BACK are always the first key, at the bottom left** (issue #100,
+  asked for by mikepesh), as in DT-1.16 on the H4. It reads MENU when it goes
+  to the main menu and BACK when it goes one step back, and the main action
+  stays at the bottom right. Lists are MENU, UP, DOWN, then the action.
+  Antenna Check and the SWR Chart are MENU, BAND-, BAND+, BANDS. Tune Mode is
+  MENU, STEP, -, +. Cable Check is MENU, COAX, FT or M, MEASURE. The
+  Calibrated screen gains a MENU key. A long push still goes back.
 - **About 4.8 KB of flash freed**, with the same pixels on every screen. Lite
   is now built for size, and the code that runs for every sweep point or
   every pixel keeps its speed setting (raveofthewaves, pull request #59). The
