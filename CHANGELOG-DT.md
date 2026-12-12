@@ -124,9 +124,14 @@
   to the main menu and BACK when it goes one step back, and the main action
   is the key just left of it. Holding the middle key still goes back.
 - Main menu: Advanced is number 8 and Settings is number 9.
+- **The picture fills the screen.** The layout is 798 of the panel's 800
+  lines, where it was 720 with a dark band above and below. The keys along
+  the bottom are 64 lines tall against 36, so they are easier to hit, and
+  lists, notes and help pages have 24 more lines.
 - **New: type an exact TARGET in Antenna Check** (issue #68, asked for by
-  doodlecomms). Tap the TARGET row for the number pad, type the frequency and
-  press kHz or MHz. RESET puts the target back to the MODE's frequency.
+  doodlecomms). Tap the boxed TARGET value for the number pad, type the
+  frequency and press kHz or MHz. RESET puts the target back to the MODE's
+  frequency.
 - The rating is drawn as five squares, as on DipStick Lite, in place of the
   stars. What earns each step is unchanged. A star rating is a common way to
   show a score, but RigExpert's analyzers use one too, and out of respect for
@@ -152,7 +157,11 @@
 - **Fixed: a touch that never lifts could freeze DipStick.** The wait for the
   finger to lift now gives up after 2 seconds, and a touch that is still down
   does not repeat the tap. From Specter242's pull request #37.
-- Not run on hardware yet.
+- Run on a real Rev.D unit with the `004000` screen before release, as a test
+  build from the same source: the full-height picture, touch on the keys,
+  lists and the number pad, calibration, Antenna Check and the typed target.
+  The Rev.C file and other screens have not been run on a unit in this
+  version.
 
 ## DT-1.15 (4" NanoVNA-H4, experimental)
 - **The SWR Chart is back on the main menu**, after Tune Mode. The main menu

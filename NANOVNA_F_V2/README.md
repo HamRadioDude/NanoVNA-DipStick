@@ -186,8 +186,7 @@ Before you try it:
 - The start screen says which synthesizers it found (`LMX type` or `MAX type`).
   On MAX-type boards frequencies are rounded to 10 kHz, as those chips step.
 - The backlight runs at full brightness, and the buzzer is not used.
-- The picture is 480 x 720 on a 480 x 800 panel, so about 5 mm at the top and
-  at the bottom stays dark. That is by design, as on the F V2.
+- The picture fills the panel: 480 x 798 of its 480 x 800 pixels.
 - Calibrate before you judge a reading: nothing is calibrated out of the box.
 
 If you test it, open an issue with: what the start screen says, the screen ID

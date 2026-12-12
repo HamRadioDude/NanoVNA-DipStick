@@ -420,13 +420,13 @@ static int adc_vbat_read(void) {
   return mv;
 }
 
-// The layout is 480 x 720 real pixels on a 480 x 800 panel: centred, the edge colours carried into the margins
-#define UI_Y0 ((LCD_H - 720) / 2)
+// The layout is 480 x 798 real pixels on a 480 x 800 panel: centred, the edge colours carried into the one-line margins
+#define UI_Y0 ((LCD_H - DT_DH) / 2)
 static uint16_t unswap(uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); }
 static void lcd_bulk(int x, int y, int w, int h) {
   if (y == 0) fill(0, 0, LCD_W, UI_Y0, unswap(spi_buffer[w - 1]));      // top right: the status bar's own colour
   lcd_blit_swapped(x, UI_Y0 + y, w, h, spi_buffer);
-  if (y + h >= 720) fill(0, UI_Y0 + 720, LCD_W, LCD_H - UI_Y0 - 720, unswap(spi_buffer[w * h - 1]));
+  if (y + h >= DT_DH) fill(0, UI_Y0 + DT_DH, LCD_W, LCD_H - UI_Y0 - DT_DH, unswap(spi_buffer[w * h - 1]));
 }
 
 //------------------------------------------------------------------------------
@@ -497,7 +497,7 @@ static void touch_position(int *x, int *y) {
   if (px < 0) px = 0;
   if (px > 319) px = 319;
   if (py < 0) py = 0;
-  if (py > 479) py = 479;
+  if (py > DT_H - 1) py = DT_H - 1;
   *x = py;
   *y = LCD_HEIGHT - 1 - px;
 }

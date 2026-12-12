@@ -15,11 +15,15 @@
 #include "dt_fonts.h"
 
 #define DT_W 320
+#ifdef DT_FV2
+#define DT_H 532                              // the F V2's 800 lines at one and a half: all but two of them used
+#else
 #define DT_H 480
+#endif
 
 // The screens are laid out on a 320 x 480 grid. A denser panel draws the same layout with
 // more real pixels: DT_SCALE2 is real pixels per layout pixel, times two.
-//   2 = one to one (the H4)      3 = one and a half (the 480 x 800 NanoVNA-F V2, 480 x 720 used)
+//   2 = one to one (the H4)      3 = one and a half (the 480 x 800 NanoVNA-F V2, 480 x 798 used)
 // Bigger scales need fonts drawn at that scale (tools/dtfont.py <dir> 1.5).
 #ifndef DT_SCALE2
 #define DT_SCALE2 2

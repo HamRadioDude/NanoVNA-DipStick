@@ -120,7 +120,11 @@ static uint32_t scratch[8020 / 4];
 #define DT_SCALE2 2             // 3: the NanoVNA-F V2's 480 x 720 (build with dt_fonts_x15.c)
 #endif
 #define SIM_DW (320 * DT_SCALE2 / 2)
+#ifdef DT_FV2
+#define SIM_DH (532 * DT_SCALE2 / 2)   // the F V2's taller layout (DT_H in dt_gfx.h)
+#else
 #define SIM_DH (480 * DT_SCALE2 / 2)
+#endif
 static uint8_t fb[SIM_DH][SIM_DW][3];
 
 static systime_t chVTGetSystemTimeX(void) { return sim_now; }
@@ -367,7 +371,7 @@ static void keyl(const char *label) {
   for (int i = 0; i < 5 && M.keys[i]; i++) if (!strcmp(M.keys[i], label)) k = i;
   for (int px = 0; k >= 0 && px < 320; px++) if (dt_key_at(&M, px) == k) { x = px + 10; break; }
   if (x < 0) { printf("  FAIL no key \"%s\" on view %s\n", label, view_name[U.view]); fails++; return; }
-  tap(x, 460);
+  tap(x, DT_KEYS_Y + 16);
 }
 static void row(int i, int row_h) { tap(160, DT_STATUS_H + i * row_h + row_h / 2); }
 static int list_row_h(void) {    // as build_list() lays a settings-style list out

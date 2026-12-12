@@ -152,7 +152,11 @@ void dt_screen_build(const dt_model_t *m);
 
 // Layout constants shared with touch handling
 #define DT_STATUS_H   22
+#ifdef DT_FV2
+#define DT_KEYS_Y     468                            // taller keys (64 against 36) and 24 more lines for lists, notes and help
+#else
 #define DT_KEYS_Y     444
+#endif
 #define DT_KEYS_H     (DT_H - DT_KEYS_Y)
 #define DT_MENU_ROW_H 36
 #define DT_CHECK_ROW_H    29                              // Antenna Check detail rows
