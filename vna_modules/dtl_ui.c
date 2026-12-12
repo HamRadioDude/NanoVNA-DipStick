@@ -409,7 +409,7 @@ static void l_tune_leave(void) {
 //------------------------------------------------------------------------------
 // HF Overview: one sweep over the HF ALL calibration range, with the best SWR in
 // each HF band. For multiband antennas (EFHW, fan dipole, random wire): see every
-// band at once, then ZOOM into one to trim it. The HF bands are dt_bands[0..9].
+// band at once, then CHECK opens one in Antenna Check to trim it. The HF bands are dt_bands[0..9].
 //------------------------------------------------------------------------------
 #define L_HF_LO    1500000
 #define L_HF_HI   31000000
@@ -980,7 +980,7 @@ static void l_hf_screen(void) {
   }
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
-  if (!L.have || n < 2) { for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]); l_keys("MENU", NULL, NULL, "ZOOM"); return; }
+  if (!L.have || n < 2) { for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]); l_keys("MENU", NULL, NULL, "CHECK"); return; }
   l_curve(gx, gy, gw, gh, 4.0f, grid, gcol, 4, gx + L.marker * (gw - 2) / (n - 1));
   float v = dt_swr_point(L.marker);
   plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);
@@ -995,7 +995,7 @@ static void l_hf_screen(void) {
     if (s < 10.0f) plot_printf(b, sizeof b, "%.1f", s); else strcpy(b, "HIGH");
     l_textf(x + 104, y, 2, 1, s < 10.0f ? l_swr_color(s) : C_BAD, C_BG, 50, b);
   }
-  l_keys("MENU", NULL, NULL, "ZOOM");
+  l_keys("MENU", NULL, NULL, "CHECK");
 }
 
 static void l_cable_screen(void) {
@@ -1368,7 +1368,7 @@ static void l_key(int k) {
       if (k == 3) l_open_check();
       break;
     case LV_ABOUT: if (k == 0) l_back(); break;
-    case LV_HF:                                     // MENU, -, -, ZOOM (CAL when there is no HF calibration)
+    case LV_HF:                                     // MENU, -, -, CHECK (CAL when there is no HF calibration)
       if (k == 0) l_back();
       if (k == 3) l_hf_zoom();
       break;

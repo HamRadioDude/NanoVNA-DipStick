@@ -38,6 +38,8 @@
   Antenna Check and the SWR Chart are MENU, BAND-, BAND+, BANDS. Tune Mode is
   MENU, STEP, -, +. Cable Check is MENU, COAX, FT or M, MEASURE. The
   Calibrated screen gains a MENU key. A long push still goes back.
+- HF Overview: the ZOOM key is now CHECK, since it opens the band at the
+  marker in Antenna Check. It does what it did.
 - **About 4.8 KB of flash freed**, with the same pixels on every screen. Lite
   is now built for size, and the code that runs for every sweep point or
   every pixel keeps its speed setting (raveofthewaves, pull request #59). The
