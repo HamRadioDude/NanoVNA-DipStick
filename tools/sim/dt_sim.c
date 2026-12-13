@@ -1565,6 +1565,42 @@ int main(int argc, char **argv) {
     }
     attached = PART_ANTENNA;
   }
+
+  printf("19. Buffer overflow and clamping regression checks\n");
+  { /* Saving GMRS/FRS (8-char band name) must not overflow Saved Results label */
+    int b_keep = dt_band;
+    dt_band = 22;
+    U.have = true; U.res = (dt_result_t){DTM_VALID, 0, 1.5f, 50.0f, 0.0f, 465137500U, 0, 0};
+    frequency0 = 462550000U; frequency1 = 467725000U;
+    for (int i = 0; i < sweep_points; i++) { measured[0][i][0] = 0.2f; measured[0][i][1] = 0.0f; }
+    int si = dt_saved_add();
+    dt_go(V_SAVED, si >= 0 ? si : 0); dt_render();
+    expect("GMRS/FRS saved label renders cleanly", si >= 0 && !dt_gfx_overflow() && strstr(M.items[si].label, "GMRS/FRS") != NULL);
+    dt_band = b_keep;
+  }
+  { /* INFINITY edge SWR & huge R/X must format safely without stack overflow */
+    dt_model_t tm = {0};
+    tm.screen = DT_SCR_CHECK; tm.title = "ANTENNA CHECK"; tm.flags = DTM_VALID;
+    tm.swr = 1.2f; tm.t_swr = 1.2f; tm.t_r = 1e9f; tm.t_x = -1e9f;
+    tm.swr_edge_lo = INFINITY; tm.swr_edge_hi = NAN;
+    tm.f0 = 13825000; tm.f1 = 14525000; tm.band_lo = 14000000; tm.band_hi = 14350000;
+    dt_screen_build(&tm);
+    expect("check with INFINITY edge SWR & huge Z does not overflow", !dt_gfx_overflow());
+  }
+  { /* Smith chart clamps out-of-unit-circle & NaN gamma */
+    dt_model_t sm = {0};
+    sm.screen = DT_SCR_CHART; sm.title = "SMITH CHART"; sm.chart = DT_CHART_SMITH; sm.chart_n = 3;
+    sm.ca[0] = 50.0f; sm.cb[0] = -50.0f; sm.ca[1] = NAN; sm.cb[1] = 2.0f; sm.ca[2] = -3.0f; sm.cb[2] = 0.0f;
+    dt_screen_build(&sm);
+    expect("out-of-range Smith chart clamps without overflow", !dt_gfx_overflow());
+  }
+  { /* Coax Test unit toggle clamps length to 999.9 instead of wrapping int16_t */
+    DT_CFG_FLAGS |= DT_FLAG_METRES;
+    U.view = V_COAXT; U.cx_step = 3; U.cx_len10 = 9999; U.cx.delay = 1e-6f;
+    keyl("FT");
+    expect("Coax Test m->ft clamps at 9999", U.cx_len10 == 9999);
+    DT_CFG_FLAGS &= ~DT_FLAG_METRES;
+  }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

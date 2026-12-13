@@ -52,10 +52,13 @@ char *dt_fmt_uint(char *p, uint32_t v) {
 }
 
 char *dt_fmt_fixed(char *p, float v, int decimals) {
+  if (!(v == v)) { *p++ = '-'; *p = 0; return p; }
   if (v < 0) { *p++ = '-'; v = -v; }
   uint32_t scale = 1;
   for (int i = 0; i < decimals; i++) scale *= 10;
-  uint32_t n = (uint32_t)(v * scale + 0.5f);
+  float scaled = v * (float)scale + 0.5f;
+  if (!(scaled < 4294967295.0f)) { *p++ = 'H'; *p++ = 'I'; *p = 0; return p; }
+  uint32_t n = (uint32_t)scaled;
   p = dt_fmt_uint(p, n / scale);
   if (decimals) {
     *p++ = '.';
@@ -367,8 +370,20 @@ static int graph_y(float swr) {
   return G_Y + G_H - (int)((swr - 1.0f) * G_H / 3.0f);
 }
 
+static char *fmt_edge_swr(char *p, float s) {
+  if (!(s < 99.95f)) return cat(p, "HI");
+  return dt_fmt_fixed(p, s, 2);
+}
+
+static char *fmt_z_part(char *p, float v) {
+  if (!(v == v)) return cat(p, "-");
+  if (v > 99999.9f) return cat(p, "HI");
+  if (v < -99999.9f) return cat(p, "-HI");
+  return dt_fmt_fixed(p, v, 1);
+}
+
 static void build_check(const dt_model_t *m) {
-  char b1[24], b2[24];
+  char b1[36], b2[24];
   // Hero row: big SWR
   int y = DT_STATUS_H, h = 100;
   highlight(y, h, T->accent);
@@ -406,9 +421,9 @@ static void build_check(const dt_model_t *m) {
   }
   row(y, rh, "BEST SWR", ok ? dt_strdup(b1) : "-", bc); y += rh;
   if (ok) {
-    char *p = dt_fmt_fixed(b1, m->t_r, 1);
+    char *p = fmt_z_part(b1, m->t_r);
     p = cat(p, m->t_x < 0 ? " " MINUS " j" : " + j");
-    p = dt_fmt_fixed(p, m->t_x < 0 ? -m->t_x : m->t_x, 1);
+    p = fmt_z_part(p, m->t_x < 0 ? -m->t_x : m->t_x);
     cat(p, " " OHM);
   }
   row(y, rh, "Z AT TARGET", ok ? dt_strdup(b1) : "-", T->text); y += rh;
@@ -419,9 +434,9 @@ static void build_check(const dt_model_t *m) {
   } else strcpy(b1, "none");
   row(y, rh, "2:1 WIDTH", ok ? dt_strdup(b1) : "-", T->text); y += rh;
   if (ok && m->band_hi > m->band_lo) {
-    char *p = dt_fmt_fixed(b1, m->swr_edge_lo, 2);
+    char *p = fmt_edge_swr(b1, m->swr_edge_lo);
     p = cat(p, "  " MDOT "  ");
-    dt_fmt_fixed(p, m->swr_edge_hi, 2);
+    fmt_edge_swr(p, m->swr_edge_hi);
     row(y, rh, "BAND EDGES", dt_strdup(b1), T->text);
   } else row(y, rh, "BAND EDGES", "-", T->text);
   y += rh;
@@ -516,7 +531,7 @@ static int meter_x(float swr, int x0, int w) {
 }
 
 static void build_tune(const dt_model_t *m) {
-  char b1[24];
+  char b1[36];
   int y = DT_STATUS_H, h = 100;
   bool ok = (m->flags & DTM_VALID) && !(m->flags & DTM_OPEN);
   // Hero: SWR, verdict, best seen
@@ -545,9 +560,9 @@ static void build_tune(const dt_model_t *m) {
   dt_fmt_freq(b1, m->tune_step);
   row(y, rh, "STEP", dt_strdup(b1), T->text); y += rh;
   if (ok) {
-    char *p = dt_fmt_fixed(b1, m->r, 1);
+    char *p = fmt_z_part(b1, m->r);
     p = cat(p, m->x < 0 ? " " MINUS " j" : " + j");
-    p = dt_fmt_fixed(p, m->x < 0 ? -m->x : m->x, 1);
+    p = fmt_z_part(p, m->x < 0 ? -m->x : m->x);
     cat(p, " " OHM);
   }
   row(y, rh, "IMPEDANCE", ok ? dt_strdup(b1) : "-", T->text); y += rh;
@@ -571,7 +586,8 @@ static void build_tune(const dt_model_t *m) {
   row(y, rh, "RETURN LOSS", ok ? dt_strdup(b1) : "-", T->text); y += rh;
   if (ok) {                                           // |Z|, phase and Q of the impedance
     float z = sqrtf(m->r * m->r + m->x * m->x), ph = atan2f(m->x, m->r) * 57.29578f;
-    char *p = dt_fmt_fixed(b1, z, z < 100 ? 1 : 0); p = cat(p, " " OHM "  ");
+    char *p = z < 99999.5f ? dt_fmt_fixed(b1, z, z < 100 ? 1 : 0) : cat(b1, ">99k");
+    p = cat(p, " " OHM "  ");
     if (ph < 0) { p = cat(p, MINUS); ph = -ph; }
     p = dt_fmt_fixed(p, ph, 1); p = cat(p, "\x82  Q ");
     float q = m->r > 0.01f ? (m->x < 0 ? -m->x : m->x) / m->r : 999;
@@ -836,6 +852,13 @@ static void smith_circle(float cx, float cy, float rad, int n, dt_color_t c) {
   dt_polyline(p, k, 1, c);
 }
 
+static void smith_clamp(float gr, float gi, int16_t *px, int16_t *py) {
+  if (!(gr == gr) || !(gi == gi)) { *px = SM_CX; *py = SM_CY; return; }
+  float r2 = gr * gr + gi * gi;
+  if (r2 > 1.0f) { float inv = 1.0f / sqrtf(r2); gr *= inv; gi *= inv; }
+  *px = smith_px(gr); *py = smith_py(gi);
+}
+
 static void build_smith(const dt_model_t *m) {
   // Grid: outer circle, R = 0.5, 1, 2 circles, X = +-0.5, 1, 2 arcs, real axis
   smith_circle(0, 0, 1, 48, T->border);
@@ -856,9 +879,10 @@ static void build_smith(const dt_model_t *m) {
   dt_text(SM_CX + SM_R - 2, SM_CY + 3, &dt_font_small, T->muted, DT_RIGHT, "open");
   // Trace and marker
   if (m->chart_n >= 2) {
-    for (int i = 0; i < m->chart_n; i++) { dt_pts[2 * i] = smith_px(m->ca[i]); dt_pts[2 * i + 1] = smith_py(m->cb[i]); }
+    for (int i = 0; i < m->chart_n; i++) smith_clamp(m->ca[i], m->cb[i], &dt_pts[2 * i], &dt_pts[2 * i + 1]);
     dt_polyline(dt_pts, m->chart_n, 2, T->trace_color);
-    int mx = smith_px(m->ca[m->mk]), my = smith_py(m->cb[m->mk]);
+    int16_t mx, my;
+    smith_clamp(m->ca[m->mk], m->cb[m->mk], &mx, &my);
     dt_rect(mx - 4, my - 4, 9, 9, T->strong);
     dt_rect(mx - 2, my - 2, 5, 5, T->bg);
   }
@@ -978,7 +1002,7 @@ int dt_chart_hit(const dt_model_t *m, int x, int y) {
 }
 
 static void build_chart(const dt_model_t *m) {
-  char b1[24], b2[24];
+  char b1[36], b2[24];
   // Marker readout
   int y = DT_STATUS_H, h = 90;
   highlight(y, h, T->accent);
@@ -992,9 +1016,9 @@ static void build_chart(const dt_model_t *m) {
     dt_text(DT_W - 14, y + 22, &dt_font_title, m->swr <= 1.5f ? T->good : m->swr <= 2 ? T->text : T->warn, DT_RIGHT, dt_strdup(b2));
     dt_text(DT_W - 14, y + 6, &dt_font_small, T->muted, DT_RIGHT, "SWR");
     p = cat(b1, "Z ");
-    p = dt_fmt_fixed(p, m->r, 1);
+    p = fmt_z_part(p, m->r);
     p = cat(p, m->x < 0 ? " " MINUS " j" : " + j");
-    p = dt_fmt_fixed(p, m->x < 0 ? -m->x : m->x, 1);
+    p = fmt_z_part(p, m->x < 0 ? -m->x : m->x);
     cat(p, " " OHM);
     dt_text(18, y + 62, &dt_font_body, T->text, DT_LEFT, dt_strdup(b1));
     if (m->swr > 1.0005f && m->swr < 99) {             // return loss from SWR

@@ -547,8 +547,8 @@ static void dt_build_model(void) {
     dt_set_keys("MENU", DT_KEY_DOWN, ref ? "CLEAR" : "BAND", DT_KEY_UP);
     M.keys[4] = M.uncal ? "CAL" : "SAVE";
     if (ref) {
-      static char title[12], lbl[24];
-      strcpy(title, "COMPARE #"); dt_fmt_uint(title + 9, ref->seq);
+      static char title[16], lbl[24];
+      strcpy(title, "COMPARE #"); dt_fmt_uint(title + 9, ref->seq % 100000u);
       M.title = title;
       strcpy(lbl, "was "); dt_saved_text(lbl + 4, ref);
       M.ref_curve = ref->curve; M.ref_n = ref->curve_n; M.ref_f0 = ref->f0; M.ref_f1 = ref->f1; M.ref_label = lbl;
@@ -868,12 +868,12 @@ static void dt_build_model(void) {
     else             dt_set_keys("BACK", "kHz", "MHz", NULL);
     break;
   case V_SAVED: {
-    static char lbl[DT_SAVED_MAX][12];
+    static char lbl[DT_SAVED_MAX][16];
     int n = dt_saved_count();
     M.screen = DT_SCR_LIST; M.title = "SAVED RESULTS";
     for (int i = 0; i < n; i++) {
       const dt_saved_t *r = &DT_SAVED_AREA[i];
-      char *p = lbl[i]; *p++ = '#'; p = dt_fmt_uint(p, r->seq); *p++ = ' '; *p++ = ' ';
+      char *p = lbl[i]; *p++ = '#'; p = dt_fmt_uint(p, r->seq % 10000u); *p++ = ' '; *p++ = ' ';
       strcpy(p, dt_bands[r->band].name);
       M.items[i].label = lbl[i];
       dt_saved_text(dt_multi_txt[i], r);
@@ -1979,7 +1979,10 @@ static void dt_key(int k) {
         float lm = dt_cx_len_m();
         DT_CFG_FLAGS ^= DT_FLAG_METRES; dt_save_config();
         float v = (DT_CFG_FLAGS & DT_FLAG_METRES) ? lm : lm * 3.28084f;
-        U.cx_len10 = (int16_t)(v * 10.0f + 0.5f);
+        int n10 = (int)(v * 10.0f + 0.5f);
+        if (n10 > 9999) n10 = 9999;
+        if (n10 < 0) n10 = 0;
+        U.cx_len10 = (int16_t)n10;
         U.dirty = true;
       }
       if (k == 3 && use) dt_cx_use_vf();
