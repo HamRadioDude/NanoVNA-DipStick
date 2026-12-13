@@ -19,8 +19,10 @@
 typedef uint32_t freq_t;
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 201
-#ifdef DT_V2
-#define SAVEAREA_MAX 5        // the NanoVNA V2_2 port's slots
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3)
+#define SAVEAREA_MAX 8        // F V2 Rev.D uses Bank 2 flash for 4 range presets + 4 single-band slots
+#elif defined(DT_V2)
+#define SAVEAREA_MAX 5        // the NanoVNA V2_2 / F V2 Rev.C port's slots
 #else
 #define SAVEAREA_MAX 7
 #endif

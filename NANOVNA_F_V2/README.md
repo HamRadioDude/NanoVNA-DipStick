@@ -133,7 +133,7 @@ The result is `NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-<version>.bin`, for Rev.D
 
 **Rev.C** has a different processor (64 KB RAM) and screen, so it needs its own
 build: `make -C NANOVNA_F_V2 REVC=1`, giving `NanoVNA-FV2-RevC_DipStick-<version>.bin`.
-It has been tested on one unit (screen ID `008000`). Do not mix the two files up.
+It has been tested on units with screen IDs `008000` and `004000`. Do not mix the two files up.
 It leaves the screen as the bootloader set it up, so *Other screens* above does
 not apply to it. It keeps its settings at `0x0803C000` to `0x08046FFF`, inside the program area:
 the stock firmware overwrites them. So after going from stock to DipStick, redo

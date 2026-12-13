@@ -1115,7 +1115,9 @@ static void dt_cal_advance(void) {
   // All three done: compute and save
   cal_done();
   dt_cal_repair();                           // spikes where the generator changes mode
-#ifdef DT_V2
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3)
+  int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : DT_CAL_PRESETS + (dt_band & 3);
+#elif defined(DT_V2)
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : DT_CAL_BAND_SLOT;
 #else
   int slot = U.cal_range < DT_CAL_PRESETS ? dt_cal_ranges[U.cal_range].slot : 3 + (dt_band & 3);
