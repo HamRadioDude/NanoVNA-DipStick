@@ -144,6 +144,10 @@ typedef struct {
   uint32_t checksum;
 } properties_t;
 _Static_assert(sizeof(properties_t) <= 0x2000, "a calibration fits its four sectors");
+#ifdef DT_FV2_REVD
+/* The released V0.17 reads the same flash: these two layouts must not change size. */
+_Static_assert(sizeof(properties_t) == 8072, "properties_t as in V0.17");
+#endif
 
 typedef struct {
   uint32_t magic;
@@ -153,9 +157,12 @@ typedef struct {
   int32_t touch[5];                                 // axes swapped, then x and y: reading at the first target, change to the next
   uint32_t checksum;
 } config_t;
+#ifdef DT_FV2_REVD
+_Static_assert(sizeof(config_t) == 36, "config_t as in V0.17");
+#endif
 
 static properties_t current_props;
-static config_t config = {FV2_MAGIC, {0}, 70, 0, 0, 0, {0}, 0};
+static config_t config = {FV2_MAGIC, {0}, 100, 0, 0, 0, {0}, 0};
 #define frequency0       current_props._frequency0
 #define frequency1       current_props._frequency1
 #define sweep_points     current_props._sweep_points
@@ -223,7 +230,7 @@ static systime_t chVTGetSystemTimeX(void) { return now_ms(); }
 static void chThdSleepMilliseconds(int ms) {
   uint32_t t = now_ms();
   // the turn count is a backstop (about twice as long), so a stopped timer could never hang the unit
-  for (uint32_t turns = (uint32_t)ms * 500u + 500u; turns && now_ms() - t < (uint32_t)ms; turns--) spin(200);
+  for (uint32_t turns = (uint32_t)ms * 500u + 500u; turns && now_ms() - t < (uint32_t)ms; turns--) { spin(200); wdt_feed(); }
 }
 
 //------------------------------------------------------------------------------
@@ -415,7 +422,12 @@ static void request_to_redraw(int f) { redraw_request |= (uint16_t)f; }
 static void si5351_set_band_mode(uint16_t t) { (void)t; }
 static void lcd_set_rotation(uint8_t r) { (void)r; }
 static void lcd_set_flip(bool f) { (void)f; }
-static void lcd_setBrightness(int b) { (void)b; }        // backlight is simply on for now
+#ifdef DT_FV2_REVD
+#define __LCD_BRIGHTNESS__
+static void lcd_setBrightness(int b) { backlight_set(b); }
+#else
+static void lcd_setBrightness(int b) { (void)b; }        // backlight is simply on
+#endif
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 
 //------------------------------------------------------------------------------
@@ -591,6 +603,9 @@ static void drive_sector(uint32_t sector, uint8_t *buf) { spi_flash_read(sector 
 #define NVIC_ICPR(n) REG(0xE000E280 + 4 * (n))
 
 static void stop(const char *a, const char *b) {
+#ifdef DT_FV2_REVD
+  backlight_set(100);   /* the message must be readable whatever the dimming was doing */
+#endif
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 320, &dt_font_big, C_BAD, C_BG, 1, a);
   text(LCD_W / 2, 370, &dt_font_body, C_TEXT, C_BG, 1, b);
@@ -626,7 +641,7 @@ int main(void) {
   __asm volatile ("dsb\n isb");
   int xtal = hw_clock_init();
   hw_gpio_init();
-#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1)
+#ifdef DT_FV2_REVD
   delay_ms(2);                              // the key's pull-down has settled
   safe_start = (buttons() & BTN_LEFT) != 0;
 #endif
@@ -669,6 +684,11 @@ int main(void) {
 #endif
 
   config_load();
+#ifdef DT_FV2_REVD
+  // Settings steps the brightness 25, 50, 75, 100. Anything else (70 was the stored default before
+  // the F V2 could dim) is full brightness, in the setting as well as on the screen.
+  if (config._brightness != 25 && config._brightness != 50 && config._brightness != 75) config._brightness = 100;
+#endif
   if (safe_start) {
     // Left key held at power-on: start in the plainest state, whatever is saved. Nothing is written
     // to flash here; a setting changed afterwards is saved as usual.
@@ -680,6 +700,7 @@ int main(void) {
     for (int n = 0; n < 1000 && (buttons() & BTN_LEFT); n++) delay_ms(10);
     delay_ms(1500);
   }
+  lcd_setBrightness(config._brightness);
   if (load_properties(0)) {                 // like NanoVNA-D: start on the first saved calibration, if there is one
     set_sweep_points(101);
     frequency0 = 13825000; frequency1 = 14525000;

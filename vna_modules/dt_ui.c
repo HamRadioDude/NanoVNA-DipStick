@@ -110,7 +110,13 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 }
 #endif
 // Settings entries
-#if defined(DT_FV2)
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_FV2_REVD)
+#define DT_FV2_REVD              /* the NanoVNA-F V2 Rev.D build itself, not the boards built from the same files */
+#endif
+#if defined(DT_FV2_REVD)
+// NanoVNA-F V2 Rev.D: as the other F boards below, but its backlight can be dimmed.
+enum { S_THEME, S_BRIGHT, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_SCREEN = S_COUNT, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
+#elif defined(DT_FV2)
 // NanoVNA-F V2: no SD card, no H4 generator chip, firmware goes in through its own
 // U-disk bootloader, and the screen has one way up. Entries past S_COUNT are never
 // listed (their code stays as is); they reuse S_COUNT's number on, so every index

@@ -36,6 +36,7 @@
 #define RCC_CFGR    REG(0x40021004)
 #define RCC_CIR     REG(0x40021008)
 #define RCC_AHBENR  REG(0x40021014)
+#define RCC_APB2RSTR REG(0x4002100C)
 #define RCC_APB2ENR REG(0x40021018)
 #define RCC_MISC2   REG(0x40021054)   /* Artery: bits 5:4 = smooth clock switching */
 #define FLASH_ACR   REG(0x40022000)
@@ -180,6 +181,60 @@ void hw_gpio_init(void) {
   PIN_HI(GPIOD, 6); pin_mode(GPIOD, 6, PM_OUT2);
   PIN_HI(GPIOE, 1); pin_mode(GPIOE, 1, PM_OUT2);
 }
+
+#ifdef DT_FV2_REVD
+/* ---- backlight. Build L1 dimmed PA10 (timer 1 channel 3), as this port's notes say for Rev.D, and
+   on the owner's unit (LCD 004000) the level did not change. So this build tries the pin the rest of
+   the family uses: PA2, timer 2 channel 3. PA10 stays the plain high output hw_gpio_init makes it.
+   Until the first dimming PA2 is not touched at all, exactly as in V0.17, which lights the screen on
+   this unit; going back to 100 % after dimming drives it high.
+   Below that the timer switches it at 20 kHz: none of that frequency's harmonics is the receiver's
+   150 kHz. The nearest, 140 and 160 kHz, are 10 kHz away, and a reading lasts 0.6 ms or 2 ms: a
+   whole number of 10 kHz cycles, so they average to nothing. ---- */
+#define BL_APB1ENR  REG(0x4002101C)
+#define BL_APB1RSTR REG(0x40021010)
+#define TMR2_CR1   REG(0x40000000)
+#define TMR2_EGR   REG(0x40000014)
+#define TMR2_CCMR2 REG(0x4000001C)
+#define TMR2_CCER  REG(0x40000020)
+#define TMR2_PSC   REG(0x40000028)
+#define TMR2_ARR   REG(0x4000002C)
+#define TMR2_CCR3  REG(0x4000003C)
+#define BL_PERIOD  (168000000u / 20000u)   /* timer 2 counts at twice the 84 MHz bus clock on the crystal */
+static uint8_t bl_pwm;   /* 1 only while this firmware itself has set the timer up: timer state left
+                            by the bootloader must never be taken for ours */
+void backlight_set(int percent) {
+  if (percent >= 100 || cpu_hz != 168000000u) {       /* full on: no timer involved */
+    if (!bl_pwm) return;                              /* never dimmed since power-on: PA2 and timer 2 stay
+                                                         exactly as the bootloader left them, as in V0.17 */
+    PIN_HI(GPIOA, 2); pin_mode(GPIOA, 2, PM_OUT2);    /* full on after dimming: driven high */
+    TMR2_CCER = 0; TMR2_CR1 = 0;
+    bl_pwm = 0;
+    return;
+  }
+  if (percent < 5) percent = 5;                       /* never dark */
+  if (bl_pwm) {
+    TMR2_CCR3 = BL_PERIOD * (uint32_t)percent / 100u; /* already dimming: only the level changes */
+    return;
+  }
+  BL_APB1ENR |= 1u;                                   /* timer 2 clock */
+  (void)BL_APB1ENR;                                   /* the clock is on before the next write */
+  BL_APB1RSTR |= 1u;                                  /* whatever the bootloader did with this timer is gone */
+  BL_APB1RSTR &= ~1u;
+  (void)BL_APB1RSTR;
+  AFIO_MAPR = (AFIO_MAPR & ~((7u << 24) | (3u << 8))) | (2u << 24);   /* timer 2 on its own pins: channel 3 is PA2 */
+  TMR2_CR1 = 0;
+  TMR2_PSC = 0;
+  TMR2_ARR = BL_PERIOD - 1;
+  TMR2_CCR3 = BL_PERIOD * (uint32_t)percent / 100u;
+  TMR2_CCMR2 = (6u << 4) | (1u << 3);                 /* channel 3: high while the count is below CCR3; buffered */
+  TMR2_CCER = 1u << 8;                                /* channel 3 output on, active high */
+  TMR2_EGR = 1;                                       /* load the buffered values */
+  TMR2_CR1 = (1u << 7) | 1u;
+  pin_mode(GPIOA, 2, PM_AF2);                         /* slow edges: 20 kHz needs no more, and less to radiate */
+  bl_pwm = 1;
+}
+#endif
 
 int buttons(void) {
   uint32_t idr = G_IDR(GPIOC);
