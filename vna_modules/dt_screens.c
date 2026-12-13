@@ -718,8 +718,13 @@ static void build_cal_done(const dt_model_t *m) {
     dt_text(80, 40, &dt_font_title, T->warn, DT_LEFT, "Not saved");
     dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, "Measured, but flash didn't keep it");
     wrap(18, 112, DT_W - 36, &dt_font_body, T->para,
+#ifdef DT_V2
+         "The calibration works until you switch off, but it did not save. Try once more; if it fails again, please open an issue on GitHub.",
+#else
          "The calibration works until you switch off, but it did not save. On H4s whose chip reports 128 KB of flash, "
-         "the upper flash is not guaranteed. Try once more; if it fails again, please open an issue on GitHub.", 18);
+         "the upper flash is not guaranteed. Try once more; if it fails again, please open an issue on GitHub.",
+#endif
+         18);
     soft_keys(m);
     return;
   }

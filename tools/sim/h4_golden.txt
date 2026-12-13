@@ -17,7 +17,7 @@
 17_check_compare f593f715b07c03ba
 18_tune 592f5a130c833444
 19_tune_capacitive a00857cf39753172
-20_tune_uncal 8907b483c70569aa
+20_tune_uncal 368b093edc38dcc4
 21_keypad 6208e62c6802e18b
 22_keypad_error 8ce1134bcbf142d6
 23_about_stamp 66dea9651fcc41fd
