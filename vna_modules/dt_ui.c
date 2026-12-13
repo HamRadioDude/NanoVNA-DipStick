@@ -44,7 +44,7 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV, V_CALL };   // V_CALL: the call sign editor (F V2 Rev.D)
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -76,9 +76,13 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 // The main menu holds what a first-time user needs. Charts and tests that go deeper sit one
 // level down, under Advanced, so new ones never crowd the first screen.
 enum { M_CHECK, M_MULTI, M_TUNE, M_SWR, M_CABLE, M_SAVED, M_CAL, M_ADV, M_SETTINGS, M_COUNT };
-enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
+#ifdef DT_LAND                                // F V2 Rev.D: also the through (S21) chart
+enum { A_SMITH, A_RX, A_COAXT, A_THRU, A_COUNT };
+#else
+enum { A_SMITH, A_RX, A_COAXT, A_COUNT };
+#endif   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
 #define DT_VERSION "DT-1.16"      // shown on the About screen (H4 and V2 builds)
-#define DT_FV2_VERSION "V0.17"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
+#define DT_FV2_VERSION "V0.17" // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
 #ifdef DT_FV3                     // NanoVNA-F V3: its own version number (the same number is in NANOVNA_F_V2/Makefile)
 #undef DT_FV2_VERSION
@@ -100,6 +104,20 @@ static char dt_fv2_about[56];
 // Longer files are ignored, as the stock firmware does.
 #define DT_OWNER_MAX 50
 static char dt_owner[DT_OWNER_MAX + 1];   // "" = none
+#ifdef DT_LAND
+// The call sign typed in under Settings > Call sign (F V2 Rev.D), kept with the settings. It comes
+// before the text of callsign.txt; cleared, the file's text shows again.
+#define DT_CALL_MAX 12
+static char dt_call[DT_CALL_MAX + 1];     // "" = not set
+// The editor's keys, in the order they are laid out; after them come backspace and OK
+static const char dt_call_keys[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/ ";
+#define DT_CALL_BS  (DT_TEXT_KEYS - 2)
+#define DT_CALL_OK  (DT_TEXT_KEYS - 1)
+_Static_assert(sizeof dt_call_keys - 1 == DT_TEXT_KEYS - 2, "one cell for each character, then backspace and OK");
+static const char *dt_owner_text(void) { return dt_call[0] ? dt_call : dt_owner[0] ? dt_owner : NULL; }
+#else
+static const char *dt_owner_text(void) { return dt_owner[0] ? dt_owner : NULL; }
+#endif
 static void dt_fv2_set_lcd(const uint8_t id[3]) {
   static const char base[] = DT_FV2_VERSION " \x80 LCD ", hex[] = "0123456789ABCDEF";
   char *q = dt_fv2_about;
@@ -110,7 +128,13 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 }
 #endif
 // Settings entries
-#if defined(DT_FV2)
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_FV2_REVD)
+#define DT_FV2_REVD              /* the NanoVNA-F V2 Rev.D build itself, not the boards built from the same files */
+#endif
+#if defined(DT_FV2_REVD)
+// NanoVNA-F V2 Rev.D: as the other F boards below, but its backlight can be dimmed and its picture turned over.
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_CALL, S_ABOUT, S_COUNT, S_GEN = S_COUNT, S_BACKUP, S_RESTORE, S_DFU };
+#elif defined(DT_FV2)
 // NanoVNA-F V2: no SD card, no H4 generator chip, firmware goes in through its own
 // U-disk bootloader, and the screen has one way up. Entries past S_COUNT are never
 // listed (their code stays as is); they reuse S_COUNT's number on, so every index
@@ -197,6 +221,10 @@ static struct {
   float cx_z0;
   dt_cable_t cx;
   uint8_t vf_edit, vf_n, vf_d0, vf_d1, vf_key, vf_err;  // custom velocity factor: 0.XX
+#ifdef DT_LAND
+  char call[DT_CALL_MAX + 1];          // the call sign being typed
+  uint8_t call_key;                    // the editor key the jog is on
+#endif
   dt_cable_t cab;
   float cab_loss_hf, cab_loss_vhf, cab_loss_band;
   float cab_tbl[DT_LOSS_TBL];          // loss per dt_loss_tbl entry, < 0 = not measured
@@ -430,6 +458,9 @@ static const char *const dt_adv_notes[] = {
   "Impedance on the Smith chart, with the 2:1 circle and a marker.",
   "Resistance and reactance across the band, with a marker.",
   "A cable's impedance (Z0) from open and shorted readings, and its VF if you know the length.",
+#ifdef DT_LAND
+  "Gain through whatever is between PORT 1 and PORT 2, in dB. Experimental on this board.",
+#endif
 };
 _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one note per Advanced entry");
 
@@ -480,7 +511,50 @@ static const char *dt_help_text(uint8_t view) {
   return NULL;
 }
 
+#ifdef DT_LAND
+// Through (S21), F V2 Rev.D. The host fills measured[1] with the raw reading (PORT 2 / reference)
+// while sweep_s21 is set. ZERO (a through normalization) keeps one such sweep, taken with a cable between the ports, and
+// from then on every reading is divided by it: the cable, the switches and the receiver's gain step
+// drop out, and the trace is gain relative to that cable. It is kept in RAM for the sweep it was
+// taken on: another band, or switching off, and the trace is raw again.
+static float dt_thru_ref[SWEEP_POINTS_MAX][2];
+static uint8_t dt_thru_on;
+static freq_t dt_thru_f0, dt_thru_f1;
+static uint16_t dt_thru_n;
+static bool dt_thru_valid(void) {
+  return dt_thru_on && dt_thru_f0 == frequency0 && dt_thru_f1 == frequency1 && dt_thru_n == sweep_points;
+}
+static void dt_thru_toggle(void) {
+  U.dirty = true;
+  if (dt_thru_valid()) { dt_thru_on = 0; return; }
+  if (!U.have || sweep_points < 2) return;          // nothing measured on this sweep yet
+  memcpy(dt_thru_ref, measured[1], sizeof dt_thru_ref);
+  dt_thru_f0 = frequency0; dt_thru_f1 = frequency1; dt_thru_n = sweep_points;
+  dt_thru_on = 1;
+}
+// Gain (dB, held between -120 and +60) and phase (degrees) at sweep point k
+static void dt_thru_point(int k, float *db, float *ph) {
+  float re = measured[1][k][0], im = measured[1][k][1];
+  if (dt_thru_valid()) {
+    float rr = dt_thru_ref[k][0], ri = dt_thru_ref[k][1], d = rr * rr + ri * ri;
+    if (d < 1e-18f) d = 1e-18f;                     // a reference of nothing: no division by zero
+    float nr = (re * rr + im * ri) / d, ni = (im * rr - re * ri) / d;
+    re = nr; im = ni;
+  }
+  float p = re * re + im * im;
+  if (!(p > 1e-12f)) p = 1e-12f;                    // also catches NaN
+  if (p > 1e6f) p = 1e6f;
+  *db = 10.0f * log10f(p);
+  *ph = (re == 0 && im == 0) ? 0 : atan2f(im, re) * 57.29578f;
+  if (*ph > -0.05f && *ph < 0.05f) *ph = 0;         // never "-0.0"
+}
+#endif
+
 static void dt_build_model(void) {
+#ifdef DT_LAND
+  sweep_s21 = U.view == V_CHART && U.chart == DT_CHART_S21;   // only then does a sweep take the through reading too
+  dt_land_call = dt_owner_text();   // the badge at the top left of every screen
+#endif
   memset(&M, 0, sizeof M);
   M.theme = DT_THEME_IDX;
   M.battery = dt_battery_pct();
@@ -516,7 +590,7 @@ static void dt_build_model(void) {
     M.items[M_CAL].value_warn = !M.items[M_CAL].value_good;
     M.n_items = M_COUNT;
 #ifdef DT_FV2
-    if (dt_owner[0]) M.owner = dt_owner;
+    M.owner = dt_owner_text();
 #endif
     M.note = !any_cal ? (dt_any_cal_slot() >= 0
                           ? "Starter calibrations let you measure now, roughly. Calibrate with your kit for real accuracy: about a minute per range."
@@ -526,12 +600,19 @@ static void dt_build_model(void) {
     break;
   }
   case V_ADV: {
+#ifdef DT_LAND
+    static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test", "Through (S21)"};
+#else
     static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test"};
+#endif
     M.screen = DT_SCR_MENU; M.title = "ADVANCED"; M.numbered = 1;
     M.cal = dt_cal_state();
     for (int i = 0; i < A_COUNT; i++) M.items[i].label = labels[i];
     M.items[A_SMITH].value = M.items[A_RX].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[A_COAXT].value = "Z0, VF";
+#ifdef DT_LAND
+    M.items[A_THRU].value = "PORT 2";
+#endif
     M.n_items = A_COUNT;
     M.note = dt_adv_notes[U.sel < A_COUNT ? U.sel : 0];
     dt_set_keys("MENU", "UP", "DOWN", "OPEN");
@@ -669,13 +750,26 @@ static void dt_build_model(void) {
     dt_set_keys("MENU", "REDO", "ANTENNA CHECK", NULL);
     break;
   }
+#ifdef DT_LAND
+  case V_CALL:
+    M.screen = DT_SCR_TEXT; M.title = "CALL SIGN";
+    M.tx_text = U.call; M.tx_keys = dt_call_keys; M.tx_key = U.call_key; M.tx_max = DT_CALL_MAX;
+    M.note = "CLEAR, then SAVE, removes it";
+    dt_set_keys("CANCEL", "CLEAR", "SAVE", NULL);
+    break;
+#endif
   case V_SETTINGS: {
     static char bright[8];
     char *p = dt_fmt_uint(bright, config._brightness); p[0] = '%'; p[1] = 0;
     M.screen = DT_SCR_LIST; M.title = "SETTINGS";
     M.items[S_THEME].label = "Theme";               M.items[S_THEME].value = dt_themes[M.theme].name;
     M.items[S_BRIGHT].label = "Brightness";         M.items[S_BRIGHT].value = bright;
-#ifdef DT_V2
+#if defined(DT_FV2_REVD)
+    // Four ways round: upright or on its side (dt_land), each either way up (the flag)
+    M.items[S_SCREEN].label = "Screen";
+    M.items[S_SCREEN].value = dt_land ? ((DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Ports right" : "Ports left")
+                                      : ((DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Ports at bottom" : "Ports on top");
+#elif defined(DT_V2)
     // The SAA-2N's panel sits the other way round from the H4's: its upright
     // view is the alternative rotation, which the V2 host sets as its default
     M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Normal" : "Flipped";
@@ -683,6 +777,9 @@ static void dt_build_model(void) {
     M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Flipped" : "Ports on top";
 #endif
     M.items[S_JOG].label = "Jog direction";         M.items[S_JOG].value = (DT_CFG_FLAGS & DT_FLAG_JOG_REV) ? "Reversed" : "Normal";
+#ifdef DT_LAND
+    M.items[S_CALL].label = "Call sign";            M.items[S_CALL].value = dt_call[0] ? dt_call : dt_owner[0] ? "from file" : "not set";
+#endif
 #ifdef DT_FV2
     M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "3 crosses";
 #else
@@ -746,8 +843,8 @@ static void dt_build_model(void) {
     M.keys[4] = "FREQ";
     break;
   case V_CHART: {
-    static const char *const titles[DT_CHART_COUNT] = {"SWR CHART", "SMITH CHART", "R + jX CHART"};
-    M.screen = DT_SCR_CHART; M.title = titles[U.chart];
+    static const char *const titles[DT_CHART_COUNT + 1] = {"SWR CHART", "SMITH CHART", "R + jX CHART", "THROUGH (S21)"};
+    M.screen = DT_SCR_CHART; M.title = titles[U.chart <= DT_CHART_COUNT ? U.chart : 0];
     M.chart = U.chart;
     M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.cal = dt_cal_state();
@@ -778,6 +875,25 @@ static void dt_build_model(void) {
     }
     M.note = !M.cal ? "NO CAL: readings are rough" : "Jog moves the marker. Push: next chart";
     dt_set_keys(U.chart_adv ? "BACK" : "MENU", DT_KEY_DOWN, DT_KEY_UP, "CHART");
+#ifdef DT_LAND
+    if (U.chart == DT_CHART_S21) {                  // the through chart has its own numbers, note and main key
+      M.cal = -1;                                   // the reflection calibration says nothing about this reading
+      M.s21_norm = dt_thru_valid();
+      if (U.have && sweep_points >= 2) {
+        int n = DT_CHART_MAX, best = 0;
+        for (int i = 0; i < n; i++) {
+          dt_thru_point(i * (sweep_points - 1) / (n - 1), &M.ca[i], &M.cb[i]);
+          if (M.ca[i] > M.ca[best]) best = i;
+        }
+        if (!U.mk_set) { U.mk = best; M.mk = best; }   // until moved, the marker is on the highest gain
+        M.s21_db = M.ca[M.mk]; M.s21_ph = M.cb[M.mk];
+        M.mk_f = getFrequency(M.mk * (sweep_points - 1) / (n - 1));   // (the lines above put it on the SWR dip)
+      }
+      M.note = M.s21_norm ? "Zeroed: 0 dB is the cable you joined the ports with."
+                          : "Raw. Join the ports with a cable, then press ZERO.";
+      dt_set_keys("BACK", DT_KEY_DOWN, DT_KEY_UP, M.s21_norm ? "RAW" : "ZERO");
+    }
+#endif
     break;
   }
   case V_CABLE: {
@@ -868,13 +984,13 @@ static void dt_build_model(void) {
     else             dt_set_keys("BACK", "kHz", "MHz", NULL);
     break;
   case V_SAVED: {
-    static char lbl[DT_SAVED_MAX][12];
+    static char lbl[DT_SAVED_MAX][24];             // "#10  ADS-B 1090" is 15 characters: 12 was too few
     int n = dt_saved_count();
     M.screen = DT_SCR_LIST; M.title = "SAVED RESULTS";
     for (int i = 0; i < n; i++) {
       const dt_saved_t *r = &DT_SAVED_AREA[i];
       char *p = lbl[i]; *p++ = '#'; p = dt_fmt_uint(p, r->seq); *p++ = ' '; *p++ = ' ';
-      strcpy(p, dt_bands[r->band].name);
+      strncpy(p, dt_bands[r->band].name, (size_t)(lbl[i] + sizeof lbl[i] - 1 - p)); lbl[i][sizeof lbl[i] - 1] = 0;
       M.items[i].label = lbl[i];
       dt_saved_text(dt_multi_txt[i], r);
       M.items[i].value = dt_multi_txt[i];
@@ -1349,6 +1465,34 @@ static void dt_multi_scan(void) {
 //------------------------------------------------------------------------------
 // Actions
 //------------------------------------------------------------------------------
+#ifdef DT_LAND
+// Settings > Call sign: type it on a grid of keys (touch, or jog and push), SAVE or OK keeps it
+static void dt_back(void);
+static void dt_call_open(void) {
+  strcpy(U.call, dt_call);
+  U.call_key = 0;
+  dt_go(V_CALL, 0);
+}
+static void dt_call_save(void) {
+  int n = (int)strlen(U.call);
+  while (n && U.call[n - 1] == ' ') U.call[--n] = 0;   // no space left at the end
+  strcpy(dt_call, U.call);
+  dt_save_config();
+  dt_back();
+}
+static void dt_call_fire(int key) {
+  int n = (int)strlen(U.call);
+  U.call_key = (uint8_t)key;
+  U.dirty = true;
+  if (key == DT_CALL_OK) { dt_call_save(); return; }
+  if (key == DT_CALL_BS) { if (n) U.call[n - 1] = 0; return; }
+  if (key < 0 || key >= DT_CALL_BS || n >= DT_CALL_MAX) return;
+  char c = dt_call_keys[key];
+  if (c == ' ' && (!n || U.call[n - 1] == ' ')) return;   // not first, and never two together
+  U.call[n] = c; U.call[n + 1] = 0;
+}
+#endif
+
 static int dt_list_len(void) {
   switch (U.view) {
     case V_MENU:      return M_COUNT;
@@ -1435,10 +1579,16 @@ static void dt_back(void) {
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
     case V_KEYPAD:    dt_go(U.kp_target ? V_CHECK : V_TUNE, 0); break;
     case V_CHART:                                  // back to the menu it was opened from
+#ifdef DT_LAND
+      if (U.chart == DT_CHART_S21) { dt_go(V_ADV, A_THRU); break; }
+#endif
       if (U.chart_adv) dt_go(V_ADV, U.chart == DT_CHART_RX ? A_RX : A_SMITH);
       else             dt_go(V_MENU, M_SWR);
       break;
     case V_ADV:       dt_go(V_MENU, M_ADV); break;
+#ifdef DT_LAND
+    case V_CALL:      dt_go(V_SETTINGS, S_CALL); break;
+#endif
     case V_CABLE:
       if (U.vf_edit) { U.vf_edit = 0; U.vf_err = 0; U.dirty = true; break; }
       if (U.cab_pick) { dt_coax_close(); break; }
@@ -1730,6 +1880,9 @@ static void dt_select(void) {
   case V_ADV:
     if (U.sel == A_COAXT) { U.cx_step = 0; U.cx_err = 0; if (!U.cx_lstep) U.cx_lstep = 1; dt_go(V_COAXT, 0); }
     else if (U.sel < A_COAXT) { U.chart_adv = 1; dt_chart_open(DT_CHART_SMITH + U.sel - A_SMITH); }
+#ifdef DT_LAND
+    else if (U.sel == A_THRU) { U.chart_adv = 1; dt_chart_open(DT_CHART_S21); }
+#endif
     break;
   case V_MULTI:
     if (U.sel < U.multi_n) dt_open_band(dt_groups[U.multi_group].first + U.sel);
@@ -1754,7 +1907,17 @@ static void dt_select(void) {
                      lcd_setBrightness(config._brightness);
 #endif
                      break;
+#ifdef DT_LAND
+      case S_SCREEN: {   // a quarter turn each press: ports on top, left, at the bottom, right
+        int turn = ((dt_land ? 1 : 0) | ((DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? 2 : 0)) + 1;
+        dt_land = turn & 1;
+        DT_CFG_FLAGS = (uint8_t)((DT_CFG_FLAGS & ~DT_FLAG_ROT_ALT) | ((turn & 2) ? DT_FLAG_ROT_ALT : 0));
+        dt_apply_rotation();
+        break;
+      }
+#else
       case S_SCREEN: DT_CFG_FLAGS ^= DT_FLAG_ROT_ALT; dt_apply_rotation(); break;
+#endif
       case S_JOG:    DT_CFG_FLAGS ^= DT_FLAG_JOG_REV; break;
       case S_TOUCH:  dt_touch_calibrate(); break;
       case S_REF:    DT_CFG_FLAGS ^= DT_FLAG_Z75; break;
@@ -1777,6 +1940,9 @@ static void dt_select(void) {
       case S_RESTORE:
         if (!U.sd_armed) { U.sd_armed = 1; U.sd_msg = NULL; U.dirty = true; return; }   // first press asks
         U.sd_armed = 0; dt_sd_result(dt_sd_restore(0), " restored"); U.dirty = true; return;
+#ifdef DT_LAND
+      case S_CALL:   dt_call_open(); return;
+#endif
       case S_ABOUT:  dt_go(V_ABOUT, 0); return;
     }
     dt_save_config();
@@ -1785,13 +1951,20 @@ static void dt_select(void) {
   case V_ABOUT: dt_back(); break;
   case V_SAVED: dt_saved_compare(U.sel); break;
   case V_TUNE:  U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; break;   // jog push: next step
-  case V_CHART: U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; break;          // jog push: next chart
+  case V_CHART:                                    // jog push: next chart (the through chart: normalize, or back to raw)
+#ifdef DT_LAND
+    if (U.chart == DT_CHART_S21) { dt_thru_toggle(); break; }
+#endif
+    U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; break;
   case V_CABLE:
     if (U.vf_edit) dt_vf_fire(U.vf_key);
     else if (U.cab_pick) dt_coax_choose(U.cab_pick_sel);
     else dt_cable_measure();
     break;
   case V_KEYPAD: dt_kp_enter(1000000); break;      // jog push: MHz
+#ifdef DT_LAND
+  case V_CALL:   dt_call_fire(U.call_key); break;  // jog push: the key the jog is on
+#endif
   case V_COAXT:                                    // jog push: the main key
     if (U.cx_busy) break;
     if (U.cx_step == 0) { U.cx_step = 1; U.dirty = true; }
@@ -1812,6 +1985,13 @@ static void dt_move(int dir) {
     U.cx_len10 = (int16_t)v; U.dirty = true;
     return;
   }
+#ifdef DT_LAND
+  if (U.view == V_CALL) {                          // jog walks the keys; push types the one it is on
+    U.call_key = (uint8_t)((U.call_key + DT_TEXT_KEYS + (dir > 0 ? 1 : -1)) % DT_TEXT_KEYS);
+    U.dirty = true;
+    return;
+  }
+#endif
   if (U.view == V_CABLE && U.vf_edit) {            // jog walks the keypad; push activates the key
     U.vf_key = (uint8_t)((U.vf_key + 12 + (dir > 0 ? 1 : -1)) % 12);
     U.dirty = true;
@@ -1922,8 +2102,18 @@ static void dt_key(int k) {
     if (k == 0) dt_back();
     if (k == 1) { dt_band_step(-1); U.mk_set = 0; }
     if (k == 2) { dt_band_step(1); U.mk_set = 0; }
+#ifdef DT_LAND
+    if (k == 3 && U.chart == DT_CHART_S21) { dt_thru_toggle(); break; }
+#endif
     if (k == 3) { U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; }
     break;
+#ifdef DT_LAND
+  case V_CALL:                                     // CANCEL, CLEAR, SAVE
+    if (k == 0) dt_back();
+    if (k == 1) { U.call[0] = 0; U.dirty = true; }
+    if (k == 2) dt_call_save();
+    break;
+#endif
   case V_CABLE:
     if (U.cab_busy) break;
     if (U.vf_edit) {
@@ -1999,7 +2189,10 @@ static void dt_key(int k) {
 //------------------------------------------------------------------------------
 // Landscape touch coordinates (from the touch calibration) to portrait screen coordinates
 static void dt_touch_to_portrait(int lx, int ly, int *x, int *y) {
-  if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) { *x = ly; *y = LCD_WIDTH - 1 - lx; }
+#ifdef DT_LAND
+  if (dt_land) { *x = lx; *y = ly; return; }   // in landscape the host answers in layout coordinates, turned and all
+#endif
+  if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) { *x = ly; *y = DT_H - 1 - lx; }   // the layout's own height: 480, or 532 on the F V2
   else                                { *x = LCD_HEIGHT - 1 - ly; *y = lx; }
 }
 
@@ -2021,28 +2214,26 @@ static void dt_touch(int lx, int ly) {
   }
   int row_h = U.view == V_MENU || U.view == V_ADV ? DT_MENU_ROW_H : DT_LIST_ROW_H;
   if (dt_list_len() && y >= DT_STATUS_H) {
-    // A long list is drawn with tighter rows (build_list): use the same height
-    // here, or taps further down the list land on the row above
-    if (dt_list_len() * row_h > DT_KEYS_Y - DT_STATUS_H) row_h = (DT_KEYS_Y - DT_STATUS_H) / dt_list_len();
-    int i = (y - DT_STATUS_H) / row_h;
-    if (i < dt_list_len()) { U.sel = i; dt_select(); }
+    // The row as build_list drew it: a long list has tighter rows, and the landscape one two columns
+    int i = dt_list_hit(dt_list_len(), row_h, x, y);
+    if (i >= 0) { U.sel = i; dt_select(); }
     return;
   }
   if (U.view == V_ABOUT) {                       // easter egg: 5 taps on the screen
     if (U.about_taps < 5 && ++U.about_taps == 5) U.dirty = true;
     return;
   }
-  if (U.view == V_CHECK && y < DT_STATUS_H + 100) dt_go(V_MENU, M_CHECK);   // tap the SWR to open the menu
-  if (U.view == V_CHECK && y >= DT_CHECK_TARGET_Y && y < DT_CHECK_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: type it
+  if (U.view == V_CHECK && DT_IN_LEFT(x) && y < DT_STATUS_H + DT_HERO_H) dt_go(V_MENU, M_CHECK);   // tap the SWR to open the menu
+  if (U.view == V_CHECK && DT_IN_LEFT(x) && y >= DT_CHECK_TARGET_Y && y < DT_CHECK_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: type it
     dt_kp_open_target();
     return;                                        // this tap is not also a key on the keypad
   }
-  if (U.view == V_CHECK && y >= DT_CHECK_MODE_Y && y < DT_CHECK_MODE_Y + DT_CHECK_MODE_H) {   // tap MODE: next band-plan segment
+  if (U.view == V_CHECK && DT_IN_LEFT(x) && y >= DT_CHECK_MODE_Y && y < DT_CHECK_MODE_Y + DT_CHECK_MODE_H) {   // tap MODE: next band-plan segment
     dt_mode_cycle(1);
     U.dirty = true;
   }
-  if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);
-  if (U.view == V_TUNE && y >= DT_STATUS_H + 100 && y < DT_STATUS_H + 100 + DT_CHECK_ROW_H) dt_kp_open();   // tap FREQUENCY
+  if (U.view == V_TUNE && DT_IN_LEFT(x) && y < DT_STATUS_H + DT_HERO_H) dt_go(V_MENU, M_TUNE);
+  if (U.view == V_TUNE && DT_IN_LEFT(x) && y >= DT_STATUS_H + DT_HERO_H && y < DT_STATUS_H + DT_HERO_H + DT_CHECK_ROW_H) dt_kp_open();   // tap FREQUENCY
   if (U.view == V_CABLE && !U.cab_busy) {
     if (U.vf_edit) {
       int vk = dt_vf_key_at(x, y);
@@ -2056,9 +2247,12 @@ static void dt_touch(int lx, int ly) {
       else if (hit < -1) dt_coax_close();            // tap the length card, or beside the box
       return;
     }
-    if (y >= DT_CABLE_COAX_Y && y < DT_CABLE_COAX_Y + DT_CHECK_ROW_H) { dt_coax_open(); return; }
+    if (DT_IN_LEFT(x) && y >= DT_CABLE_COAX_Y && y < DT_CABLE_COAX_Y + DT_CHECK_ROW_H) { dt_coax_open(); return; }
   }
   if (U.view == V_KEYPAD) { char c = dt_kp_key_at(x, y); if (c) dt_kp_press(c); }
+#ifdef DT_LAND
+  if (U.view == V_CALL) { int ck = dt_text_key_at(x, y); if (ck >= 0) dt_call_fire(ck); }
+#endif
   if (U.view == V_CHART) {                         // tap the chart: marker there
     dt_build_model();
     int i = dt_chart_hit(&M, x, y);

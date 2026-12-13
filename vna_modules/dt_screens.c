@@ -12,6 +12,14 @@
 // Themes (one font, one accent; green/orange only for good/act)
 //------------------------------------------------------------------------------
 const dt_theme_t dt_themes[DT_THEME_COUNT] = {
+#ifdef DT_LAND
+  // The landscape build's own: near-black blue, cyan for what you act on, magenta for the trace
+  { "HUD",
+    DT_RGB(4,8,16),      DT_RGB(10,24,40),   DT_RGB(200,228,242), DT_RGB(240,252,255), DT_RGB(104,136,158),
+    DT_RGB(164,194,210), DT_RGB(34,84,112),  DT_RGB(18,40,58),    DT_RGB(0,224,255),   DT_RGB(72,236,255),
+    DT_RGB(0,12,20),     DT_RGB(64,255,168), DT_RGB(255,176,40),  DT_RGB(255,72,200),  DT_RGB(8,30,44),
+    DT_RGB(44,128,120) },
+#endif
   { "DT",
     DT_RGB(0,0,0),       DT_RGB(26,26,26),   DT_RGB(232,232,232), DT_RGB(255,255,255), DT_RGB(140,140,140),
     DT_RGB(207,207,207), DT_RGB(90,90,90),   DT_RGB(38,38,38),    DT_RGB(255,208,0),   DT_RGB(255,208,0),
@@ -198,13 +206,19 @@ static void highlight(int y, int h, dt_color_t bar) {
   dt_rect(0, y, 6, h - 1, bar);
 }
 
+// The longest line wrap() will make, with its NUL: the landscape help page is wide enough for more
+#ifdef DT_LAND
+#define DT_WRAP_MAX 96
+#else
+#define DT_WRAP_MAX 64
+#endif
 // Word-wrapped text, returns the height used
 static int wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, const char *s, int line_h) {
-  char line[64];
+  char line[DT_WRAP_MAX];
   int lines = 0;
   while (*s) {
     int len = 0, fit = 0;
-    while (s[len] && len < 63) {
+    while (s[len] && len < DT_WRAP_MAX - 1) {
       if (s[len] == ' ') {
         memcpy(line, s, len); line[len] = 0;
         if (dt_text_width(f, line) > w) break;
@@ -228,11 +242,11 @@ static int wrap(int x, int y, int w, const dt_font_t *f, dt_color_t c, const cha
 
 // Number of lines wrap() would use
 static int wrap_lines(int w, const dt_font_t *f, const char *s) {
-  char line[64];
+  char line[DT_WRAP_MAX];
   int lines = 0;
   while (*s) {
     int len = 0, fit = 0;
-    while (s[len] && len < 63) {
+    while (s[len] && len < DT_WRAP_MAX - 1) {
       if (s[len] == ' ') {
         memcpy(line, s, len); line[len] = 0;
         if (dt_text_width(f, line) > w) break;
@@ -282,9 +296,34 @@ int dt_stars(float swr) {                               // by the SWR as shown, 
 static void rating(int x_right, int y, int s, int n) {
   int pitch = s + s / 2 - 1;                           // 14 px squares step 20, 9 px ones step 12
   int x = x_right - 4 * pitch - s;
-  dt_color_t on = T == &dt_themes[2] ? DT_RGB(230, 165, 0) : DT_RGB(255, 208, 0);
+  dt_color_t on = T->bg == DT_RGB(255, 255, 255) ? DT_RGB(230, 165, 0) : DT_RGB(255, 208, 0);   // the white Day theme
   dt_color_t off = T->rule == T->border ? T->muted : T->border;
   for (int i = 0; i < 5; i++) dt_rect(x + i * pitch, y, s, s, i < n ? on : off);
+}
+
+// On the F V2 Rev.D (DT_LAND) this file's layouts and the landscape ones (dt_screens_land.c) are both
+// in the build. What dt_ui.c calls by name exists twice, so the ones here are compiled as p_... and
+// the public names, at the end of this file, pass on to the layout in use.
+#ifdef DT_LAND
+#define dt_list_cell p_list_cell
+#define dt_list_hit p_list_hit
+#define dt_chart_hit p_chart_hit
+#define dt_coax_hit p_coax_hit
+#define dt_vf_key_at p_vf_key_at
+#define dt_kp_key_at p_kp_key_at
+#define dt_screen_build p_screen_build
+#endif
+// One column: row i is under row i - 1, tightened when the list would run under the keys
+void dt_list_cell(int n, int base_h, int i, int *x, int *y, int *w, int *h) {
+  if (n * base_h > DT_KEYS_Y - DT_STATUS_H) base_h = (DT_KEYS_Y - DT_STATUS_H) / n;
+  *x = 0; *w = DT_W; *y = DT_STATUS_H + i * base_h; *h = base_h;
+}
+int dt_list_hit(int n, int base_h, int x, int y) {
+  (void)x;
+  if (n < 1 || y < DT_STATUS_H) return -1;
+  if (n * base_h > DT_KEYS_Y - DT_STATUS_H) base_h = (DT_KEYS_Y - DT_STATUS_H) / n;
+  int i = (y - DT_STATUS_H) / base_h;
+  return i < n ? i : -1;
 }
 
 static void build_list(const dt_model_t *m, int row_h) {
@@ -977,6 +1016,10 @@ int dt_chart_hit(const dt_model_t *m, int x, int y) {
   return best;
 }
 
+#ifdef DT_LAND
+#include "dt_chart_s21.inc"
+#endif
+
 static void build_chart(const dt_model_t *m) {
   char b1[24], b2[24];
   // Marker readout
@@ -987,7 +1030,22 @@ static void build_chart(const dt_model_t *m) {
   if (ok) {
     char *p = dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? 4 : 3);
     cat(p, " MHz");
+#ifdef DT_LAND                                       // beside a gain in dB the frequency has less room: the smaller font
+    if (m->chart == DT_CHART_S21) dt_text(18, y + 30, &dt_font_big, T->strong, DT_LEFT, dt_strdup(b1));
+    else
+#endif
     dt_text(18, y + 22, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b1));
+#ifdef DT_LAND
+    if (m->chart == DT_CHART_S21) {                    // through: gain and phase at the marker
+      p = dt_fmt_fixed(b2, m->s21_db, 1); cat(p, " dB");   // (a plain "-": the title font has no proper minus sign)
+      dt_text(DT_W - 14, y + 22, &dt_font_title, T->strong, DT_RIGHT, dt_strdup(b2));
+      dt_text(DT_W - 14, y + 6, &dt_font_small, T->muted, DT_RIGHT, "GAIN");
+      p = cat(b1, "PHASE "); if (m->s21_ph < 0) p = cat(p, MINUS);
+      p = dt_fmt_fixed(p, m->s21_ph < 0 ? -m->s21_ph : m->s21_ph, 1); cat(p, "\x82");
+      dt_text(18, y + 62, &dt_font_body, T->text, DT_LEFT, dt_strdup(b1));
+      dt_text(DT_W - 14, y + 62, &dt_font_body, m->s21_norm ? T->good : T->warn, DT_RIGHT, m->s21_norm ? "normalized" : "raw");
+    } else {
+#endif
     if (m->swr < 9.995f) dt_fmt_fixed(b2, m->swr, 2); else strcpy(b2, "HI");
     dt_text(DT_W - 14, y + 22, &dt_font_title, m->swr <= 1.5f ? T->good : m->swr <= 2 ? T->text : T->warn, DT_RIGHT, dt_strdup(b2));
     dt_text(DT_W - 14, y + 6, &dt_font_small, T->muted, DT_RIGHT, "SWR");
@@ -1002,11 +1060,17 @@ static void build_chart(const dt_model_t *m) {
       p = cat(b2, "RL "); p = dt_fmt_fixed(p, -20.0f * log10f(g), 1); cat(p, " dB");
       dt_text(DT_W - 14, y + 62, &dt_font_body, T->muted, DT_RIGHT, dt_strdup(b2));
     }
+#ifdef DT_LAND
+    }
+#endif
   } else
     dt_text(18, y + 30, &dt_font_body, T->para, DT_LEFT, "Sweeping...");
   switch (m->chart) {
     case DT_CHART_SMITH: build_smith(m); break;
     case DT_CHART_RX:    build_rx_chart(m); break;
+#ifdef DT_LAND
+    case DT_CHART_S21:   build_s21_chart(m); break;
+#endif
     default:             build_swr_chart(m); break;
   }
   if (m->note)
@@ -1333,3 +1397,176 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
   }
 }
+
+#ifdef DT_LAND
+//------------------------------------------------------------------------------
+// The landscape layouts, and the public names for whichever layout is in use
+//------------------------------------------------------------------------------
+#undef dt_list_cell
+#undef dt_list_hit
+#undef dt_chart_hit
+#undef dt_coax_hit
+#undef dt_vf_key_at
+#undef dt_kp_key_at
+#undef dt_screen_build
+#undef G_X
+#undef G_Y
+#undef G_W
+#undef G_H
+#undef SM_CX
+#undef SM_CY
+#undef SM_R
+#undef DT_PORT1_HINT
+#define dt_list_cell l_list_cell
+#define dt_list_hit l_list_hit
+#define dt_chart_hit l_chart_hit
+#define dt_coax_hit l_coax_hit
+#define dt_vf_key_at l_vf_key_at
+#define dt_kp_key_at l_kp_key_at
+#define dt_screen_build l_screen_build
+#define build_list l_build_list
+#define build_owner l_build_owner
+#define graph_x l_graph_x
+#define graph_y l_graph_y
+#define build_check l_build_check
+#define meter_x l_meter_x
+#define build_tune l_build_tune
+#define cal_part l_cal_part
+#define cal_header l_cal_header
+#define build_cal_step l_build_cal_step
+#define build_cal_done l_build_cal_done
+#define qr_block l_qr_block
+#define build_about l_build_about
+#define smith_px l_smith_px
+#define smith_py l_smith_py
+#define smith_z l_smith_z
+#define smith_circle l_smith_circle
+#define build_smith l_build_smith
+#define chart_x l_chart_x
+#define chart_frame l_chart_frame
+#define chart_marker l_chart_marker
+#define swr_chart_y l_swr_chart_y
+#define rx_chart_y l_rx_chart_y
+#define build_swr_chart l_build_swr_chart
+#define build_rx_chart l_build_rx_chart
+#define s21_chart_y l_s21_chart_y
+#define build_s21_chart l_build_s21_chart
+#define build_chart l_build_chart
+#define fmt_len l_fmt_len
+#define build_coax_sheet l_build_coax_sheet
+#define build_vf l_build_vf
+#define build_cable l_build_cable
+#define build_help l_build_help
+#define dt_kp_keys l_kp_keys
+#define build_keypad l_build_keypad
+#define build_coaxt l_build_coaxt
+#include "dt_screens_land.c"
+#undef dt_list_cell
+#undef dt_list_hit
+#undef dt_chart_hit
+#undef dt_coax_hit
+#undef dt_vf_key_at
+#undef dt_kp_key_at
+#undef dt_screen_build
+#undef build_list
+#undef build_owner
+#undef graph_x
+#undef graph_y
+#undef build_check
+#undef meter_x
+#undef build_tune
+#undef cal_part
+#undef cal_header
+#undef build_cal_step
+#undef build_cal_done
+#undef qr_block
+#undef build_about
+#undef smith_px
+#undef smith_py
+#undef smith_z
+#undef smith_circle
+#undef build_smith
+#undef chart_x
+#undef chart_frame
+#undef chart_marker
+#undef swr_chart_y
+#undef rx_chart_y
+#undef build_swr_chart
+#undef build_rx_chart
+#undef s21_chart_y
+#undef build_s21_chart
+#undef build_chart
+#undef fmt_len
+#undef build_coax_sheet
+#undef build_vf
+#undef build_cable
+#undef build_help
+#undef dt_kp_keys
+#undef build_keypad
+#undef build_coaxt
+
+void dt_list_cell(int n, int base_h, int i, int *x, int *y, int *w, int *h) {
+  if (dt_land) l_list_cell(n, base_h, i, x, y, w, h); else p_list_cell(n, base_h, i, x, y, w, h);
+}
+int dt_list_hit(int n, int base_h, int x, int y) { return dt_land ? l_list_hit(n, base_h, x, y) : p_list_hit(n, base_h, x, y); }
+int dt_chart_hit(const dt_model_t *m, int x, int y) { return dt_land ? l_chart_hit(m, x, y) : p_chart_hit(m, x, y); }
+int dt_coax_hit(const dt_model_t *m, int x, int y) { return dt_land ? l_coax_hit(m, x, y) : p_coax_hit(m, x, y); }
+int dt_vf_key_at(int x, int y) { return dt_land ? l_vf_key_at(x, y) : p_vf_key_at(x, y); }
+char dt_kp_key_at(int x, int y) { return dt_land ? l_kp_key_at(x, y) : p_kp_key_at(x, y); }
+
+// Text entry (the call sign). One builder for both layouts: what is typed across the top, then the
+// keys, six across upright and ten across on its side.
+#define TX_COLS DT_PL(6, 10)
+#define TX_TOP  (DT_STATUS_H + DT_PL(78, 52))
+void dt_text_cell(int i, int *x, int *y, int *w, int *h) {
+  int rows = (DT_TEXT_KEYS + TX_COLS - 1) / TX_COLS, c = i % TX_COLS;
+  *h = (DT_KEYS_Y - 2 - TX_TOP) / rows;
+  *x = c * DT_W / TX_COLS; *w = (c + 1) * DT_W / TX_COLS - *x;
+  *y = TX_TOP + (i / TX_COLS) * *h;
+}
+int dt_text_key_at(int x, int y) {
+  for (int i = 0; i < DT_TEXT_KEYS; i++) {
+    int kx, ky, kw, kh;
+    dt_text_cell(i, &kx, &ky, &kw, &kh);
+    if (x >= kx && x < kx + kw && y >= ky && y < ky + kh) return i;
+  }
+  return -1;
+}
+static void build_text(const dt_model_t *m) {
+  if (dt_land) l_status(m); else status_bar(m);
+  const char *t = m->tx_text ? m->tx_text : "";
+  int n = (int)strlen(t), by = DT_STATUS_H + 6, bh = TX_TOP - by - 6;
+  dt_rect(6, by, DT_W - 12, bh, T->panel);
+  l_brackets(9, by + 3, DT_W - 18, bh - 6, 9, T->accent);
+  int ty = by + (bh - dt_font_title.height) / 2 - DT_PL(8, 0), tw = dt_text_width(&dt_font_title, t);
+  if (n) dt_text(20, ty, &dt_font_title, T->strong, DT_LEFT, t);
+  else dt_text(20, ty + 8, &dt_font_body, T->muted, DT_LEFT, "not set");
+  if (n < m->tx_max) dt_rect(20 + tw + 3, ty + 4, 3, dt_font_title.ascent - 2, T->accent);   // where the next one goes
+  { char b[12], *p = dt_fmt_uint(b, (uint32_t)n); *p++ = '/'; dt_fmt_uint(p, m->tx_max);
+    dt_text(DT_W - 20, by + 8, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b)); }
+  if (m->note) dt_text(DT_W - 20, by + bh - 20, &dt_font_small, T->muted, DT_RIGHT, m->note);
+  for (int i = 0; i < DT_TEXT_KEYS; i++) {
+    int x, y, w, h;
+    dt_text_cell(i, &x, &y, &w, &h);
+    bool sel = (i == m->tx_key), ok = (i == DT_TEXT_KEYS - 1), bs = (i == DT_TEXT_KEYS - 2);
+    if (sel) l_cham(x + 2, y + 2, w - 4, h - 4, 7, T->accent);
+    else { if (ok) l_cham(x + 2, y + 2, w - 4, h - 4, 7, T->panel); l_cham_line(x + 2, y + 2, w - 4, h - 4, 7, ok ? T->accent : T->border); }
+    dt_color_t c = sel ? T->on_accent : (ok || bs) ? T->accent_text : T->text;
+    int cx = x + w / 2, cy = y + h / 2;
+    if (bs) kp_backspace(cx, cy, c);
+    else if (ok) dt_text(cx, cy - dt_font_bodyb.height / 2, &dt_font_bodyb, c, DT_CENTER, "OK");
+    else if (m->tx_keys[i] == ' ') { dt_rect(cx - 12, cy + 6, 24, 3, c); dt_rect(cx - 12, cy, 3, 6, c); dt_rect(cx + 9, cy, 3, 6, c); }   // a space: a bracket lying down
+    else { char k[2] = {m->tx_keys[i], 0}; dt_text(cx, cy - dt_font_big.height / 2, &dt_font_big, c, DT_CENTER, dt_strdup(k)); }
+  }
+  if (dt_land) l_keys(m); else soft_keys(m);
+}
+
+void dt_screen_build(const dt_model_t *m) {
+  if (m->screen == DT_SCR_TEXT) {
+    T = &dt_themes[m->theme < DT_THEME_COUNT ? m->theme : 0];
+    dt_gfx_begin(T->bg);
+    build_text(m);
+  } else if (dt_land) l_screen_build(m);
+  else p_screen_build(m);
+}
+#endif

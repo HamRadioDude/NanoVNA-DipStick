@@ -6,6 +6,13 @@
 #include <stdint.h>
 #include "dt_fonts.h"
 
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_FV2_REVD)
+#define DT_FV2_REVD              /* the NanoVNA-F V2 Rev.D build itself, not the boards built from the same files */
+#endif
+#if defined(DT_FV2_REVD) && !defined(DT_LAND)
+#error "The Rev.D build has both layouts: compile it with -DDT_LAND, as the Makefile does"
+#endif
+
 #define REG(a) (*(volatile uint32_t *)(a))
 #define GPIOA 0x40010800
 #define GPIOB 0x40010C00
@@ -29,9 +36,20 @@
 #define PM_OUT50  0x3
 #define PM_OD50   0x7
 #define PM_AF50   0xB
+#define PM_AF2    0xA
 
-#define LCD_W 480
-#define LCD_H 800
+// The panel is 480 x 800. LCD_W and LCD_H are the screen as drawn on: the same, or, where the
+// picture can be on its side (DT_LAND: Rev.D) and is (lcd_land_set), 800 x 480.
+#define PANEL_W 480
+#define PANEL_H 800
+#ifdef DT_LAND
+extern uint8_t lcd_land;            /* 1: drawing coordinates are the panel on its side. Set with lcd_land_set(). */
+void lcd_land_set(int on);
+#else
+#define lcd_land 0
+#endif
+#define LCD_W (lcd_land ? PANEL_H : PANEL_W)
+#define LCD_H (lcd_land ? PANEL_W : PANEL_H)
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 #define C_BG     RGB(0, 0, 0)
 #define C_TEXT   RGB(255, 255, 255)
@@ -46,8 +64,12 @@ int  hw_clock_init(void);        /* 1 = running from the crystal, 0 = internal o
 void hw_gpio_init(void);
 void pin_mode(uint32_t port, int pin, uint32_t mode);
 void delay_ms(uint32_t ms);
+void wdt_feed(void);             /* in case the bootloader started the watchdog */
 void udelay(uint32_t us);
 void lcd_init(void);
+#ifdef DT_FV2_REVD
+void backlight_set(int percent); /* 100 = full on (a plain pin, as at start-up); below that the backlight is dimmed */
+#endif
 extern uint8_t lcd_id[3];      /* the screen's ID bytes (the bootloader shows them as "LCD:") */
 extern uint8_t lcd_alt;        /* 1 = right key held at power-on */
 void fill(int x, int y, int w, int h, uint16_t c);
@@ -73,6 +95,12 @@ int  touch_raw(int *x, int *y);
 void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len);
 /* One band of screen pixels, w x h at (x, y); each pixel has its two bytes swapped (as the SPI screens want) */
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px);
+void lcd_flip_set(int on);          /* 1: everything drawn from now on is turned half a turn (ports at the bottom) */
+int lcd_flip_get(void);
+// Between a spot on the glass (panel pixels, as the touch calibration knows them) and the same spot
+// in drawing coordinates, whichever way the picture is turned
+void lcd_to_logical(int px, int py, int *x, int *y);
+void lcd_to_panel(int x, int y, int *px, int *py);
 /* Where settings and calibrations live, 2 KB sectors. Both return 1 when the flash reads back right. */
 #if defined(DT_FV2_REVC) || defined(DT_FV3)
 #define FLASH2_BASE   0x0803C000u       /* no second bank: the space after the program (see link_revc.ld) */

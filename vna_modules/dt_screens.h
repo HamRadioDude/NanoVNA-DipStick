@@ -12,7 +12,11 @@ typedef struct {
              on_accent, good, warn, trace_color, band_fill, two_line;
 } dt_theme_t;
 
+#ifdef DT_LAND
+#define DT_THEME_COUNT 6                  // "HUD" first: the landscape build's own look
+#else
 #define DT_THEME_COUNT 5
+#endif
 extern const dt_theme_t dt_themes[DT_THEME_COUNT];
 
 enum {
@@ -28,9 +32,12 @@ enum {
   DT_SCR_CABLE,        // cable length, loss and far end
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
+  DT_SCR_TEXT,         // type a short text on a grid of keys (the call sign; F V2 Rev.D)
 };
 
-enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
+// The first three are stepped through by the CHART key. DT_CHART_S21 (F V2 Rev.D: gain through the
+// device between the ports, in dB) is a screen of its own, opened from Advanced.
+enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT, DT_CHART_S21 = DT_CHART_COUNT };
 
 // Analyzer result flags (same meaning as in dt_analyzer.c)
 #define DTM_DIP_BELOW  0x01
@@ -42,7 +49,11 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
 #define DTM_OPEN       0x40
 #define DTM_VALID      0x80
 
+#ifdef DT_LAND
+#define DT_LIST_MAX   13      // the F V2 Rev.D lists nine settings and has four more it never shows; no list drawn is longer than 12
+#else
 #define DT_LIST_MAX   12
+#endif
 extern uint8_t dt_help_clipped;      // set by the last help page drawn if any of its text did not make it
 #define DT_COAX_LIST_MAX 12          // Cable Check selector: one row per coax type
 // Glyphs outside ASCII in the DipStick fonts
@@ -124,6 +135,14 @@ typedef struct {
   // keypad
   const char *kp_text;         // digits typed so far
   const char *kp_err;          // why the last entry was refused, or NULL
+#ifdef DT_LAND
+  // through chart (DT_CHART_S21): at the marker, and whether the trace is divided by a stored through reading
+  float s21_db, s21_ph;        // dB, degrees
+  uint8_t s21_norm;
+  // text entry: tx_keys has one character for each key but the last two, which are backspace and OK
+  const char *tx_text, *tx_keys;
+  uint8_t tx_key, tx_max;      // the key the jog is on; the most characters the text may have
+#endif
   // list screens (menu, bands, setup, settings)
   dt_item_t items[DT_LIST_MAX];
   uint8_t n_items, sel, numbered;
@@ -150,46 +169,65 @@ typedef struct {
 // Build the display list for the model's screen (call dt_gfx_render after)
 void dt_screen_build(const dt_model_t *m);
 
-// Layout constants shared with touch handling
+// Layout constants shared with touch handling. DT_PL(portrait, landscape): on the F V2 Rev.D the
+// landscape layout (dt_screens_land.c: two columns under the status bar, keys along the bottom) can be
+// chosen while running, so these are values, not constants, there.
 #define DT_STATUS_H   22
+// Row i of an n-row list (base_h: the row height when there is room): where it is drawn, and the
+// row under a touch (-1: none). The portrait list is one column; the landscape one may be two.
+void dt_list_cell(int n, int base_h, int i, int *x, int *y, int *w, int *h);
+int dt_list_hit(int n, int base_h, int x, int y);
+#ifdef DT_LAND
+extern const char *dt_land_call;                     // the owner's line for the landscape badge, or NULL
+#endif
+#define DT_COL_W      266                            // landscape: the left column; the right one starts at DT_COL_W + 1
+#define DT_IN_LEFT(x) (!dt_land || (x) < DT_COL_W)   // landscape: the detail rows are in the left column only
+#define DT_HERO_H     DT_PL(100, 92)                 // the panel with the big number
 #ifdef DT_FV2
-#define DT_KEYS_Y     468                            // taller keys (64 against 36) and 24 more lines for lists, notes and help
+#define DT_KEYS_Y     DT_PL(468, 268)                // taller keys (64 against 36) and 24 more lines for lists, notes and help
 #else
 #define DT_KEYS_Y     444
 #endif
 #define DT_KEYS_H     (DT_H - DT_KEYS_Y)
-#define DT_MENU_ROW_H 36
-#define DT_CHECK_ROW_H    29                              // Antenna Check detail rows
-#define DT_CHECK_TARGET_Y (DT_STATUS_H + 100 + 4 * DT_CHECK_ROW_H)   // the TARGET row
-#define DT_CHECK_MODE_H   24                              // indented MODE sub-row under TARGET
+#define DT_MENU_ROW_H DT_PL(36, 41)
+#define DT_CHECK_ROW_H    DT_PL(29, 25)                   // Antenna Check detail rows
+#define DT_CHECK_TARGET_Y (DT_STATUS_H + DT_HERO_H + 4 * DT_CHECK_ROW_H)   // the TARGET row
+#define DT_CHECK_MODE_H   DT_PL(24, 25)                   // MODE sub-row under TARGET
 #define DT_CHECK_MODE_Y   (DT_CHECK_TARGET_Y + DT_CHECK_ROW_H)
-#define DT_CABLE_LEN_H    100                             // Cable Check length card
+#define DT_CABLE_LEN_H    DT_HERO_H                       // Cable Check length card
 #define DT_CABLE_COAX_Y   (DT_STATUS_H + DT_CABLE_LEN_H)  // the COAX row under it
 // Coax row under a touch while the selector is open: 0..n-1,
 // -1 on the box but not a row (the heading), -2 outside the box
 int dt_coax_hit(const dt_model_t *m, int x, int y);
 // Charts: plot area (SWR and R/X use a frame inside it, Smith the whole height)
-#define DT_CHART_Y    116
-#define DT_CHART_H    296
-#define DT_CHART_PX   12                                // SWR, R/X frame
-#define DT_CHART_PY   (DT_CHART_Y + 4)
-#define DT_CHART_PW   296
-#define DT_CHART_PH   270
+#define DT_CHART_Y    DT_PL(116, DT_STATUS_H)
+#define DT_CHART_H    DT_PL(296, DT_KEYS_Y - DT_STATUS_H)
+#define DT_CHART_PX   DT_PL(12, 176)                    // SWR, R/X frame
+#define DT_CHART_PY   (DT_CHART_Y + DT_PL(4, 8))
+#define DT_CHART_PW   DT_PL(296, DT_W - DT_CHART_PX - 10)
+#define DT_CHART_PH   DT_PL(270, DT_CHART_H - 34)
 // Sample nearest a touch on the chart, or -1
 int dt_chart_hit(const dt_model_t *m, int x, int y);
 
 // Frequency keypad: 3 x 4 grid of 1-9, ".", 0, backspace
 #define DT_KP_LEN     10
 #define DT_KP_MIN     10000                             // 10 kHz
-#define DT_KP_Y       128
-#define DT_KP_ROW_H   76
+#define DT_KP_Y       DT_PL(128, DT_STATUS_H)
+#define DT_KP_ROW_H   DT_PL(76, 61)
 // Key under a touch: '0'-'9', '.', '<' (backspace) or 0 for none
 char dt_kp_key_at(int x, int y);
 // Custom velocity-factor keypad (same grid): 0..11, or -1
 int dt_vf_key_at(int x, int y);
+#ifdef DT_LAND
+// Text entry: DT_TEXT_KEYS keys in a grid, six across upright and ten across on its side.
+// Where key i is drawn, and the key under a touch (-1: none).
+#define DT_TEXT_KEYS 40
+void dt_text_cell(int i, int *x, int *y, int *w, int *h);
+int dt_text_key_at(int x, int y);
+#endif
 #define DT_KEY_DOWN   "\x01"
 #define DT_KEY_UP     "\x02"
-#define DT_LIST_ROW_H 38
+#define DT_LIST_ROW_H DT_PL(38, 41)
 // Which soft key a touch at x falls on (0..3), given the model's key layout
 // Star rating for a band's best SWR: 5 at 1.2 or lower, 4 to 1.5, 3 to 2.0,
 // 2 to 2.5, 1 to 3.0, 0 above 3

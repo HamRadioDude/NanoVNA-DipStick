@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include "hw.h"
 #include "rf.h"
+#include "usb.h"
 #include "dt_gfx.h"
 
 //------------------------------------------------------------------------------
@@ -35,7 +36,14 @@ typedef uint32_t systime_t;
 #define TRACES_MAX 4
 #define LCD_WIDTH 480                       // the layout grid on its side: touch_position() answers in this
 #define LCD_HEIGHT 320
+#ifdef DT_LAND
+#define SPI_BUFFER_SIZE (800 * 12)          // drawing band: 12 rows of real pixels on its side (799 wide), 20 upright
+#else
 #define SPI_BUFFER_SIZE (480 * 16)          // drawing band: 16 rows of real pixels
+#endif
+// The start-up, crash and touch calibration screens are written for the upright panel, text from
+// line 300 down. On its side the panel is 480 lines tall: the same text, SCR_DY lines higher.
+#define SCR_DY (lcd_land ? 180 : 0)
 #define FREQUENCY_MIN 50000U
 #ifdef DT_F1
 #define FREQUENCY_MAX 1300000000U   // original NanoVNA-F: Si5351 harmonics
@@ -144,6 +152,10 @@ typedef struct {
   uint32_t checksum;
 } properties_t;
 _Static_assert(sizeof(properties_t) <= 0x2000, "a calibration fits its four sectors");
+#ifdef DT_FV2_REVD
+/* The released V0.17 reads the same flash: these two layouts must not change size. */
+_Static_assert(sizeof(properties_t) == 8072, "properties_t as in V0.17");
+#endif
 
 typedef struct {
   uint32_t magic;
@@ -153,9 +165,12 @@ typedef struct {
   int32_t touch[5];                                 // axes swapped, then x and y: reading at the first target, change to the next
   uint32_t checksum;
 } config_t;
+#ifdef DT_FV2_REVD
+_Static_assert(sizeof(config_t) == 36, "config_t as in V0.17");
+#endif
 
 static properties_t current_props;
-static config_t config = {FV2_MAGIC, {0}, 70, 0, 0, 0, {0}, 0};
+static config_t config = {FV2_MAGIC, {0}, 100, 0, 0, 0, {0}, 0};
 #define frequency0       current_props._frequency0
 #define frequency1       current_props._frequency1
 #define sweep_points     current_props._sweep_points
@@ -179,14 +194,67 @@ static uint32_t checksum(const void *p, uint32_t len) {
   return v;
 }
 
+#ifdef DT_FV2_REVD
+// "Ports at bottom" is kept in a byte the released V0.17 never reads, and the flag V0.17 does read
+// (it would turn touch and keys round under a picture it cannot turn) is always written as 0.
+// Flash V0.17 back and it starts upright and usable; come back here and the screen is as it was left.
+#define FV2_FLIP_MARK 0xA5                  // ports at bottom
+#define FV2_LAND_MARK 0xA6                  // on its side, ports left (older local builds without it start upright)
+#define FV2_LAND_FLIP_MARK 0xA7             // on its side, ports right
+#define FV2_FLAG_ROT_ALT 0x01               // DT_FLAG_ROT_ALT, checked against dt_ui.c further down
+#endif
+#ifdef DT_FV2_REVD
+// The call sign typed in under Settings (dt_call, in dt_ui.c) is kept in the settings' own flash
+// sector, after them: it is erased and written with them. An older version saving its settings
+// erases it, and the call sign is then not set again (callsign.txt on the drive still shows).
+#define CALL_ADDR  (CONFIG_ADDR + 0x100)
+#define CALL_MAGIC 0x4C4C4143u              // "CALL"
+#define CALL_LEN   12                       // DT_CALL_MAX, checked further down
+typedef struct { uint32_t magic; char text[CALL_LEN + 4]; uint32_t checksum; } call_rec_t;
+static char dt_call_host[CALL_LEN + 1];     // what flash holds; dt_ui.c's dt_call is filled from it and saved to it
+static char *call_text(void);               // dt_call (defined in dt_ui.c, included further down)
+static int call_store(void) {
+  call_rec_t r;
+  memset(&r, 0, sizeof r);
+  r.magic = CALL_MAGIC;
+  { const char *t = call_text(); for (int i = 0; i < CALL_LEN && t[i]; i++) r.text[i] = t[i]; }   // the rest stays 0
+  r.checksum = checksum(&r, offsetof(call_rec_t, checksum));
+  if (!r.text[0]) return 1;                 // not set: the erased sector says so
+  return flash2_write(CALL_ADDR, &r, sizeof r);
+}
+static void call_fetch(void) {
+  const call_rec_t *r = (const call_rec_t *)CALL_ADDR;
+  dt_call_host[0] = 0;
+  if (r->magic != CALL_MAGIC || r->checksum != checksum(r, offsetof(call_rec_t, checksum))) return;
+  for (int i = 0; i < CALL_LEN && r->text[i] >= 0x20 && r->text[i] < 0x7F; i++) { dt_call_host[i] = r->text[i]; dt_call_host[i + 1] = 0; }
+}
+#endif
 static int config_save(void) {
   config.magic = FV2_MAGIC;
+#ifdef DT_FV2_REVD
+  uint8_t flip = DT_CFG_FLAGS_RAW & FV2_FLAG_ROT_ALT;
+  config._spare = dt_land ? (flip ? FV2_LAND_FLIP_MARK : FV2_LAND_MARK) : (flip ? FV2_FLIP_MARK : 0);
+  DT_CFG_FLAGS_RAW &= (uint8_t)~FV2_FLAG_ROT_ALT;
+#endif
   config.checksum = checksum(&config, offsetof(config_t, checksum));
-  return flash2_erase(CONFIG_ADDR, FLASH2_SECTOR) && flash2_write(CONFIG_ADDR, &config, sizeof config) ? 0 : -1;
+  int ok = flash2_erase(CONFIG_ADDR, FLASH2_SECTOR) && flash2_write(CONFIG_ADDR, &config, sizeof config);
+#ifdef DT_FV2_REVD
+  if (ok) ok = call_store();
+#endif
+#ifdef DT_FV2_REVD
+  DT_CFG_FLAGS_RAW |= flip;
+#endif
+  return ok ? 0 : -1;
 }
 static void config_load(void) {
   const config_t *c = (const config_t *)CONFIG_ADDR;
   if (c->magic == FV2_MAGIC && c->checksum == checksum(c, offsetof(config_t, checksum))) config = *c;
+#ifdef DT_FV2_REVD
+  DT_CFG_FLAGS_RAW = (uint8_t)((DT_CFG_FLAGS_RAW & ~FV2_FLAG_ROT_ALT) |
+                               (config._spare == FV2_FLIP_MARK || config._spare == FV2_LAND_FLIP_MARK ? FV2_FLAG_ROT_ALT : 0));
+  dt_land = config._spare == FV2_LAND_MARK || config._spare == FV2_LAND_FLIP_MARK;
+  call_fetch();
+#endif
 }
 
 static const properties_t *get_properties(int id) {
@@ -220,10 +288,20 @@ static void dt_results_write(const void *buf) {
 // Time
 //------------------------------------------------------------------------------
 static systime_t chVTGetSystemTimeX(void) { return now_ms(); }
+// The USB console (Rev.D; usb.c, shell.c): served from every wait and between the points of a
+// sweep, because nothing here runs from an interrupt. Elsewhere it is nothing.
+#ifdef DT_FV2_REVD
+static void shell_poll(void);
+static int shell_line_waiting(void);
+static void console_poll(void) { usb_poll(); shell_poll(); }
+#else
+static void console_poll(void) {}
+static int shell_line_waiting(void) { return 0; }
+#endif
 static void chThdSleepMilliseconds(int ms) {
   uint32_t t = now_ms();
   // the turn count is a backstop (about twice as long), so a stopped timer could never hang the unit
-  for (uint32_t turns = (uint32_t)ms * 500u + 500u; turns && now_ms() - t < (uint32_t)ms; turns--) spin(200);
+  for (uint32_t turns = (uint32_t)ms * 500u + 500u; turns && now_ms() - t < (uint32_t)ms; turns--) { spin(200); wdt_feed(); console_poll(); }
 }
 
 //------------------------------------------------------------------------------
@@ -241,6 +319,7 @@ static void chThdSleepMilliseconds(int ms) {
 #endif
 static uint32_t sweep_nsamp = NSAMP_SWEEP;
 static void input_poll(void);
+static bool safe_start;                     // left key held at power-on (see main)
 
 static freq_t getFrequency(int i) {
   int n = sweep_points > 1 ? sweep_points - 1 : 1;
@@ -294,6 +373,7 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
 }
 
 // One sweep into measured[0]. Returns false if a key or touch cut it short.
+static uint8_t sweep_s21;   // 1: each point also gets a through (S21) reading, into measured[1] (the Through screen asks)
 static bool sweep(bool break_on_operation) {
   int n = sweep_points;
   bool apply = (cal_status & CALSTAT_APPLY) != 0;
@@ -312,9 +392,17 @@ static bool sweep(bool break_on_operation) {
       apply_error_term(d, c);
     }
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
+#ifdef DT_FV2_REVD
+    if (sweep_s21) {
+      cf_t t;
+      rf_measure_s21(&t, sweep_nsamp);
+      measured[1][i][0] = t.re; measured[1][i][1] = t.im;
+    }
+#endif
+    console_poll();                         // between two readings, never during one
     if (break_on_operation) {
       input_poll();
-      if (operation_requested) return false;
+      if (operation_requested || shell_line_waiting()) return false;   // a console command waits no longer than a key
     }
   }
   return true;
@@ -412,9 +500,20 @@ static void set_trace_enable(int t, bool e) { trace[t].enabled = e; }
 static void plot_set_measure_mode(int m) { (void)m; }
 static void request_to_redraw(int f) { redraw_request |= (uint16_t)f; }
 static void si5351_set_band_mode(uint16_t t) { (void)t; }
+#ifdef DT_FV2_REVD
+// r: 1 = DT_ROT_PORTRAIT_ALT, the picture half a turn round (checked further down). Whether it is
+// upright or on its side is dt_land, which Settings > Screen changes just before calling this.
+static void lcd_set_rotation(uint8_t r) { lcd_land_set(dt_land); lcd_flip_set(r == 1); }
+#else
 static void lcd_set_rotation(uint8_t r) { (void)r; }
+#endif
 static void lcd_set_flip(bool f) { (void)f; }
-static void lcd_setBrightness(int b) { (void)b; }        // backlight is simply on for now
+#ifdef DT_FV2_REVD
+#define __LCD_BRIGHTNESS__
+static void lcd_setBrightness(int b) { backlight_set(b); }
+#else
+static void lcd_setBrightness(int b) { (void)b; }        // backlight is simply on
+#endif
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 
 //------------------------------------------------------------------------------
@@ -431,6 +530,13 @@ static int adc_vbat_read(void) {
 #define UI_Y0 ((LCD_H - DT_DH) / 2)
 static uint16_t unswap(uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); }
 static void lcd_bulk(int x, int y, int w, int h) {
+  if (lcd_land) {
+    // On its side the layout is 799 x 480 on 800 x 480: the one spare column, on the right, takes
+    // the colour of the last pixel of each band's top row
+    lcd_blit_swapped(x, y, w, h, spi_buffer);
+    fill(DT_DW, y, LCD_W - DT_DW, h, unswap(spi_buffer[w - 1]));
+    return;
+  }
   if (y == 0) fill(0, 0, LCD_W, UI_Y0, unswap(spi_buffer[w - 1]));      // top right: the status bar's own colour
   lcd_blit_swapped(x, UI_Y0 + y, w, h, spi_buffer);
   if (y + h >= DT_DH) fill(0, UI_Y0 + DT_DH, LCD_W, LCD_H - UI_Y0 - DT_DH, unswap(spi_buffer[w * h - 1]));
@@ -485,7 +591,7 @@ static int touch_sample(void) {
   touch_py = TC_Y0 + (b - config.touch[3]) * (TC_Y1 - TC_Y0) / config.touch[4];
   return 1;
 }
-static bool dt_console_waiting(void) { return false; }   // this port has no console
+static bool dt_console_waiting(void) { return shell_line_waiting() != 0; }   // a command typed on the USB console (Rev.D)
 static int touch_check(void) {
   int now = touch_sample();
   if (now && !touch_down) {                 // two readings that agree, so a glitch is not a tap
@@ -498,8 +604,17 @@ static int touch_check(void) {
   if (!now && touch_down) { touch_down = 0; return EVT_TOUCH_RELEASED; }
   return now ? EVT_TOUCH_DOWN : EVT_TOUCH_NONE;
 }
-// DipStick wants the position on the H4's landscape grid and turns it upright itself
+// Upright, DipStick wants the position on the H4's landscape grid and turns it upright itself.
+// On its side it takes the layout position as it is: the spot on the glass, the picture's turn included.
 static void touch_position(int *x, int *y) {
+  if (lcd_land) {
+    int lx, ly;
+    lcd_to_logical(touch_px, touch_py, &lx, &ly);
+    lx = lx * 2 / DT_SCALE2; ly = ly * 2 / DT_SCALE2;
+    *x = lx < 0 ? 0 : lx > DT_W - 1 ? DT_W - 1 : lx;
+    *y = ly < 0 ? 0 : ly > DT_H - 1 ? DT_H - 1 : ly;
+    return;
+  }
   int px = touch_px * 2 / DT_SCALE2, py = (touch_py - UI_Y0) * 2 / DT_SCALE2;   // layout pixels, portrait
   if (px < 0) px = 0;
   if (px > 319) px = 319;
@@ -511,14 +626,18 @@ static void touch_position(int *x, int *y) {
 
 static void cross(int x, int y, uint16_t c) { fill(x - 24, y - 2, 49, 5, c); fill(x - 2, y - 24, 5, 49, c); }
 // Three targets: top left, top right, bottom left. Any key skips (touch stays off until it is done).
+// The calibration is in the panel's own pixels, whichever way the picture is turned: each cross is
+// drawn where it lands on the same spot of the glass as it does upright.
 static void ui_touch_cal_exec(void) {
-  static const int16_t tx[3] = {TC_X0, TC_X1, TC_X0}, ty[3] = {TC_Y0, TC_Y0, TC_Y1};
+  static const int16_t gx[3] = {TC_X0, TC_X1, TC_X0}, gy[3] = {TC_Y0, TC_Y0, TC_Y1};   // on the glass
+  int16_t tx[3], ty[3];                                                                // in the picture
+  for (int s = 0; s < 3; s++) { int x, y; lcd_to_logical(gx[s], gy[s], &x, &y); tx[s] = (int16_t)x; ty[s] = (int16_t)y; }
   int raw[3][2];
   fill(0, 0, LCD_W, LCD_H, C_BG);
-  text(LCD_W / 2, 300, &dt_font_big, C_ACCENT, C_BG, 1, "Touch calibration");
-  text(LCD_W / 2, 350, &dt_font_body, C_TEXT, C_BG, 1, "Touch the centre of each yellow cross");
-  text(LCD_W / 2, 380, &dt_font_body, C_TEXT, C_BG, 1, "with a fingernail or stylus.");
-  text(LCD_W / 2, 430, &dt_font_body, C_MUTED, C_BG, 1, "Any key: skip (keys still work everything)");
+  text(LCD_W / 2, 300 - SCR_DY, &dt_font_big, C_ACCENT, C_BG, 1, "Touch calibration");
+  text(LCD_W / 2, 350 - SCR_DY, &dt_font_body, C_TEXT, C_BG, 1, "Touch the centre of each yellow cross");
+  text(LCD_W / 2, 380 - SCR_DY, &dt_font_body, C_TEXT, C_BG, 1, "with a fingernail or stylus.");
+  text(LCD_W / 2, 430 - SCR_DY, &dt_font_body, C_MUTED, C_BG, 1, "Any key: skip (keys still work everything)");
   while (buttons()) chThdSleepMilliseconds(10);
   {
     // Opened by a tap on its Settings row: wait for that finger to lift, or the
@@ -578,30 +697,91 @@ void dt_ui_start(void);
 void dt_ui_enter(void);
 #include "../vna_modules/dt_analyzer.c"
 #include "../vna_modules/dt_ui.c"
+#ifdef DT_FV2_REVD
+_Static_assert(DT_ROT_PORTRAIT_ALT == 1 && DT_FLAG_ROT_ALT == FV2_FLAG_ROT_ALT, "the flip values used above are dt_ui.c's");
+_Static_assert(DT_CALL_MAX == CALL_LEN, "the call sign record holds a whole call sign");
+static char *call_text(void) { return dt_call; }
+#endif
 #include "callsign.c"
+
+#ifdef DT_FV2_REVD
+//------------------------------------------------------------------------------
+// The USB console: what shell.c asks of its includer
+//------------------------------------------------------------------------------
+static void sh_out(const char *s, unsigned n) { usb_write(s, n); }
+static int  sh_in(void) { return usb_read(); }
+// One point for "scan", corrected with the calibration in use when it covers the frequency
+static int sh_measure(uint32_t hz, int mask, float s11[2], float s21[2]) {
+  cf_t g;
+  int ok = 1;
+  rf_set_freq(hz);
+  if (mask & 2) {
+    ok = rf_measure_s11(&g, sweep_nsamp);
+    s11[0] = g.re; s11[1] = g.im;
+    if ((cal_status & CALSTAT_APPLY) && hz >= cal_frequency0 && hz <= cal_frequency1) {
+      float c[3][2];
+      cal_interpolate(hz, c);
+      apply_error_term(s11, c);
+    }
+  }
+  if (ok && (mask & 4)) {
+    ok = rf_measure_s21(&g, sweep_nsamp);
+    s21[0] = g.re; s21[1] = g.im;
+  }
+  return ok;
+}
+static int  sh_ui_points(void) { return sweep_points; }
+static uint32_t sh_ui_freq(int i) { return getFrequency(i); }
+static void sh_ui_data(int ch, int i, float v[2]) { v[0] = measured[ch][i][0]; v[1] = measured[ch][i][1]; }
+static int  sh_vbat_mv(void) { return adc_vbat_read(); }
+static void sh_gain(int g) { rf_s21_gain(g); }
+static int sh_raw(uint32_t hz, int db10[3], int lo[3], int hi[3]) {
+  rf_probe_t p;
+  rf_set_freq(hz);
+  rf_probe(&p, NSAMP_CAL);
+  for (int i = 0; i < 3; i++) { db10[i] = (int)(p.db[i] * 10.0f + (p.db[i] < 0 ? -0.5f : 0.5f)); lo[i] = p.lo[i]; hi[i] = p.hi[i]; }
+  return p.ok;
+}
+static void sh_busy(void) { wdt_feed(); usb_poll(); }
+static uint8_t sh_peek(uint32_t addr) { return *(const volatile uint8_t *)addr; }
+#define SH_VERSION_TEXT "DipStick " DT_FV2_VERSION
+#include "shell.c"
+#endif
 
 static void drive_sector(uint32_t sector, uint8_t *buf) { spi_flash_read(sector * 512u, buf, 512); }
 
 //------------------------------------------------------------------------------
+#define SCB_ICSR     REG(0xE000ED04)
 #define SCB_VTOR     REG(0xE000ED08)
 #define SYST_CSR     REG(0xE000E010)
 #define NVIC_ICER(n) REG(0xE000E180 + 4 * (n))
 #define NVIC_ICPR(n) REG(0xE000E280 + 4 * (n))
 
 static void stop(const char *a, const char *b) {
+#ifdef DT_FV2_REVD
+  __asm volatile ("cpsid i");   /* nothing interrupts the last screen, and its wait no longer serves the USB port: */
+  usb_halt();                   /* whatever stopped the firmware may have been there */
+  backlight_set(100);   /* the message must be readable whatever the dimming was doing */
+#endif
   fill(0, 0, LCD_W, LCD_H, C_BG);
-  text(LCD_W / 2, 320, &dt_font_big, C_BAD, C_BG, 1, a);
-  text(LCD_W / 2, 370, &dt_font_body, C_TEXT, C_BG, 1, b);
-  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "To go back to stock: power on holding the middle button");
-  text(LCD_W / 2, 466, &dt_font_body, C_MUTED, C_BG, 1, "and copy the stock update.bin to the drive.");
+  text(LCD_W / 2, 320 - SCR_DY, &dt_font_big, C_BAD, C_BG, 1, a);
+  text(LCD_W / 2, 370 - SCR_DY, &dt_font_body, C_TEXT, C_BG, 1, b);
+  text(LCD_W / 2, 440 - SCR_DY, &dt_font_body, C_MUTED, C_BG, 1, "To go back to stock: power on holding the middle button");
+  text(LCD_W / 2, 466 - SCR_DY, &dt_font_body, C_MUTED, C_BG, 1, "and copy the stock update.bin to the drive.");
   for (;;) delay_ms(100);
 }
 
-#ifdef DT_FV2_REVC
+#if defined(DT_FV2_REVC) || !defined(DT_FV3)
 // The processor hit a fault (startup.c comes here on a fresh stack): show where, to be photographed
+#ifdef DT_FV2_REVC
 __attribute__((noreturn)) void fault_show(const uint32_t *frame) {
+  uint32_t pc = 0; int valid = (uint32_t)frame >= 0x20000000u && (uint32_t)frame <= 0x2000FFE0u;
+  if (valid) pc = frame[6];
+#else   // Rev.D: startup.c has already read the address from the old stack
+__attribute__((noreturn)) void fault_show_pc(uint32_t pc, int valid) {
+#endif
   char b[32] = "at ", *p = b + 3;
-  if ((uint32_t)frame >= 0x20000000u && (uint32_t)frame <= 0x2000FFE0u) p = fmt_hex(p, frame[6], 8);
+  if (valid) p = fmt_hex(p, pc, 8);
   memcpy(p, "  cause ", 8);
   fmt_hex(p + 8, REG(0xE000ED28), 8);
   stop("DipStick crashed", b);
@@ -613,23 +793,36 @@ int main(void) {
   __asm volatile ("cpsid i");
   for (int n = 0; n < 3; n++) { NVIC_ICER(n) = 0xFFFFFFFF; NVIC_ICPR(n) = 0xFFFFFFFF; }
   SYST_CSR = 0;
+  SCB_ICSR = (1u << 25) | (1u << 27);       // nothing left pending from the bootloader (SysTick, PendSV)
   SCB_VTOR = 0x08010000;
+  __asm volatile ("dsb\n isb");
   int xtal = hw_clock_init();
   hw_gpio_init();
+#ifdef DT_FV2_REVD
+  delay_ms(2);                              // the key's pull-down has settled
+  safe_start = (buttons() & BTN_LEFT) != 0;
+#endif
   lcd_init();
   dt_fv2_set_lcd(lcd_id);
   time_init();
   bat_init();
   touch_init();
+#ifdef DT_FV2_REVD
+  config_load();                            // before the first drawing: the start screen is already the saved way up
+  strcpy(dt_call, dt_call_host);            // the call sign saved with the settings
+  if (safe_start) { DT_CFG_FLAGS_RAW &= (uint8_t)~FV2_FLAG_ROT_ALT; dt_land = 0; }   // in RAM only
+  lcd_land_set(dt_land);
+  lcd_flip_set(DT_CFG_FLAGS_RAW & FV2_FLAG_ROT_ALT);
+#endif
   fill(0, 0, LCD_W, LCD_H, C_BG);
   if (!xtal) stop("Clock crystal not running", "DipStick cannot measure without it.");
-  text(LCD_W / 2, 380, &dt_font_big, C_ACCENT, C_BG, 1, "DipStick");
+  text(LCD_W / 2, 380 - SCR_DY, &dt_font_big, C_ACCENT, C_BG, 1, "DipStick");
   int rf = rf_init();
   if (!(rf & RF_ADC_RUNNING)) stop("Receiver sampling did not start", "Please report this.");
 #ifdef DT_FV3                               // never run on a real unit: say what was found, for reports
-  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "Experimental build for the NanoVNA-F V3");
-  text(LCD_W / 2, 466, &dt_font_body, C_TEXT, C_BG, 1, rf_v3_lmx() ? "Synthesizers: LMX type" : "Synthesizers: MAX type");
-  if (!(rf & RF_SI5351_FOUND)) text(LCD_W / 2, 492, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
+  text(LCD_W / 2, 440 - SCR_DY, &dt_font_body, C_MUTED, C_BG, 1, "Experimental build for the NanoVNA-F V3");
+  text(LCD_W / 2, 466 - SCR_DY, &dt_font_body, C_TEXT, C_BG, 1, rf_v3_lmx() ? "Synthesizers: LMX type" : "Synthesizers: MAX type");
+  if (!(rf & RF_SI5351_FOUND)) text(LCD_W / 2, 492 - SCR_DY, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
   delay_ms(3000);
 #endif
 #ifdef DT_F1                                // never run on a real unit: say so, for reports
@@ -649,12 +842,29 @@ int main(void) {
 #endif
 #ifdef DT_FV2_REVC
   if (!(rf & RF_SI5351_FOUND)) {            // carry on: the screens can still be tried
-    text(LCD_W / 2, 440, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
+    text(LCD_W / 2, 440 - SCR_DY, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
     delay_ms(3000);
   }
 #endif
 
+#ifndef DT_FV2_REVD
   config_load();
+#else
+  // Settings steps the brightness 25, 50, 75, 100. Anything else (70 was the stored default before
+  // the F V2 could dim) is full brightness, in the setting as well as on the screen.
+  if (config._brightness != 25 && config._brightness != 50 && config._brightness != 75) config._brightness = 100;
+#endif
+  if (safe_start) {
+    // Left key held at power-on: start in the plainest state, whatever is saved. Nothing is written
+    // to flash here; a setting changed afterwards is saved as usual.
+    config._brightness = 100;               // (the screen was already put the usual way up, above)
+    text(LCD_W / 2, 440 - SCR_DY, &dt_font_body, C_ACCENT, C_BG, 1, "Safe start");
+    text(LCD_W / 2, 466 - SCR_DY, &dt_font_body, C_TEXT, C_BG, 1, "Full brightness, screen upright, USB off.");
+    text(LCD_W / 2, 492 - SCR_DY, &dt_font_body, C_MUTED, C_BG, 1, "Let go of the key.");
+    for (int n = 0; n < 1000 && (buttons() & BTN_LEFT); n++) delay_ms(10);
+    delay_ms(1500);
+  }
+  lcd_setBrightness(config._brightness);
   if (load_properties(0)) {                 // like NanoVNA-D: start on the first saved calibration, if there is one
     set_sweep_points(101);
     frequency0 = 13825000; frequency1 = 14525000;
@@ -665,9 +875,24 @@ int main(void) {
   callsign_read(drive_sector, (uint8_t *)spi_buffer);
 #endif
   dt_ui_start();
+#ifdef DT_FV2_REVD
+  if (!safe_start) {                        // the console; a safe start leaves the port, and every interrupt, off
+    usb_start();
+    __asm volatile ("cpsie i");             // interrupts in: the USB port's is the only one enabled (usb.c)
+  }
+#endif
   redraw_request = REDRAW_ALL;
+  last_button = (uint16_t)get_buttons();    // a key still held from power-on is not a press
+  last_button_down_ticks = now_ms();
   for (;;) {
+    wdt_feed();
+#ifdef DT_FV2_REVD
+    console_poll();
+    shell_run();                            // a console command runs here and nowhere else
+    bool completed = shell_paused ? false : sweep(true);
+#else
     bool completed = sweep(true);
+#endif
     input_poll();
     dt_ui_input();
     operation_requested = OP_NONE;

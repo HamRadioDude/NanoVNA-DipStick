@@ -36,6 +36,7 @@
 #define RCC_CFGR    REG(0x40021004)
 #define RCC_CIR     REG(0x40021008)
 #define RCC_AHBENR  REG(0x40021014)
+#define RCC_APB2RSTR REG(0x4002100C)
 #define RCC_APB2ENR REG(0x40021018)
 #define RCC_MISC2   REG(0x40021054)   /* Artery: bits 5:4 = smooth clock switching */
 #define FLASH_ACR   REG(0x40022000)
@@ -47,18 +48,33 @@
 #define FSMC_BCR1   REG(0xA0000000)
 #define FSMC_BTR1   REG(0xA0000004)
 #define FSMC_BWTR1  REG(0xA0000104)
+#ifndef LCD_CMD   /* the PC test of the drawing code supplies a simulated panel instead */
 #define LCD_CMD (*(volatile uint16_t *)0x60000000)
 #define LCD_DAT (*(volatile uint16_t *)0x60020000)
+#endif
 
 uint32_t cpu_hz = 8000000;
 
+#if defined(DT_FV2_REVD) && !defined(DT_HOST_TEST)
+#include "usb.h"
+#define USB_SERVE() usb_poll()        /* Rev.D: the USB port is also served from every wait, */
+#define USB_HOLD()  usb_hold()        /* and its interrupt held off while flash is erased or written */
+#define USB_FREE()  usb_release()
+#else
+#define USB_SERVE() ((void)0)
+#define USB_HOLD()  ((void)0)
+#define USB_FREE()  ((void)0)
+#endif
 void delay_ms(uint32_t ms) {
   while (ms--) {                      /* SysTick wraps once per millisecond; poll its flag */
     SYST_CVR = 0;
     while (!(SYST_CSR & (1u << 16))) {}
     IWDG_KR = 0xAAAA;                 /* feed the watchdog in case the bootloader started it */
+    USB_SERVE();                      /* (it never waits or calls back into here) */
   }
 }
+
+void wdt_feed(void) { IWDG_KR = 0xAAAA; }
 
 void udelay(uint32_t us) {
   uint32_t ticks = us * (cpu_hz / 1000000u), rvr = SYST_RVR + 1, last = SYST_CVR, el = 0;
@@ -179,6 +195,60 @@ void hw_gpio_init(void) {
   PIN_HI(GPIOE, 1); pin_mode(GPIOE, 1, PM_OUT2);
 }
 
+#ifdef DT_FV2_REVD
+/* ---- backlight. Build L1 dimmed PA10 (timer 1 channel 3), as this port's notes say for Rev.D, and
+   on the owner's unit (LCD 004000) the level did not change. So this build tries the pin the rest of
+   the family uses: PA2, timer 2 channel 3. PA10 stays the plain high output hw_gpio_init makes it.
+   Until the first dimming PA2 is not touched at all, exactly as in V0.17, which lights the screen on
+   this unit; going back to 100 % after dimming drives it high.
+   Below that the timer switches it at 20 kHz: none of that frequency's harmonics is the receiver's
+   150 kHz. The nearest, 140 and 160 kHz, are 10 kHz away, and a reading lasts 0.6 ms or 2 ms: a
+   whole number of 10 kHz cycles, so they average to nothing. ---- */
+#define BL_APB1ENR  REG(0x4002101C)
+#define BL_APB1RSTR REG(0x40021010)
+#define TMR2_CR1   REG(0x40000000)
+#define TMR2_EGR   REG(0x40000014)
+#define TMR2_CCMR2 REG(0x4000001C)
+#define TMR2_CCER  REG(0x40000020)
+#define TMR2_PSC   REG(0x40000028)
+#define TMR2_ARR   REG(0x4000002C)
+#define TMR2_CCR3  REG(0x4000003C)
+#define BL_PERIOD  (168000000u / 20000u)   /* timer 2 counts at twice the 84 MHz bus clock on the crystal */
+static uint8_t bl_pwm;   /* 1 only while this firmware itself has set the timer up: timer state left
+                            by the bootloader must never be taken for ours */
+void backlight_set(int percent) {
+  if (percent >= 100 || cpu_hz != 168000000u) {       /* full on: no timer involved */
+    if (!bl_pwm) return;                              /* never dimmed since power-on: PA2 and timer 2 stay
+                                                         exactly as the bootloader left them, as in V0.17 */
+    PIN_HI(GPIOA, 2); pin_mode(GPIOA, 2, PM_OUT2);    /* full on after dimming: driven high */
+    TMR2_CCER = 0; TMR2_CR1 = 0;
+    bl_pwm = 0;
+    return;
+  }
+  if (percent < 5) percent = 5;                       /* never dark */
+  if (bl_pwm) {
+    TMR2_CCR3 = BL_PERIOD * (uint32_t)percent / 100u; /* already dimming: only the level changes */
+    return;
+  }
+  BL_APB1ENR |= 1u;                                   /* timer 2 clock */
+  (void)BL_APB1ENR;                                   /* the clock is on before the next write */
+  BL_APB1RSTR |= 1u;                                  /* whatever the bootloader did with this timer is gone */
+  BL_APB1RSTR &= ~1u;
+  (void)BL_APB1RSTR;
+  AFIO_MAPR = (AFIO_MAPR & ~((7u << 24) | (3u << 8))) | (2u << 24);   /* timer 2 on its own pins: channel 3 is PA2 */
+  TMR2_CR1 = 0;
+  TMR2_PSC = 0;
+  TMR2_ARR = BL_PERIOD - 1;
+  TMR2_CCR3 = BL_PERIOD * (uint32_t)percent / 100u;
+  TMR2_CCMR2 = (6u << 4) | (1u << 3);                 /* channel 3: high while the count is below CCR3; buffered */
+  TMR2_CCER = 1u << 8;                                /* channel 3 output on, active high */
+  TMR2_EGR = 1;                                       /* load the buffered values */
+  TMR2_CR1 = (1u << 7) | 1u;
+  pin_mode(GPIOA, 2, PM_AF2);                         /* slow edges: 20 kHz needs no more, and less to radiate */
+  bl_pwm = 1;
+}
+#endif
+
 int buttons(void) {
   uint32_t idr = G_IDR(GPIOC);
   return ((idr >> 9) & 1 ? BTN_LEFT : 0) | ((idr >> 8) & 1 ? BTN_MID : 0) | ((idr >> 7) & 1 ? BTN_RIGHT : 0);
@@ -273,12 +343,55 @@ void lcd_init(void) {
   delay_ms(10);
 }
 
+/* The picture turned half a turn, in software: the window is mirrored to the opposite corner and
+   every drawing routine sends its pixels last to first. On its side (lcd_land) the picture is turned a
+   quarter turn the same way, by the order the pixels are sent in. The panel's own orientation
+   register is left alone, so all of this is the same on every panel type. */
+static uint8_t lcd_flipped;
+void lcd_flip_set(int on) { lcd_flipped = on ? 1 : 0; }
+int lcd_flip_get(void) { return lcd_flipped; }
+
+#ifdef DT_LAND
+uint8_t lcd_land;
+void lcd_land_set(int on) { lcd_land = on ? 1 : 0; }
+#endif
+
+void lcd_to_panel(int x, int y, int *px, int *py) {
+  int ux = x, uy = y;
+  if (lcd_land) { ux = PANEL_W - 1 - y; uy = x; }   // on its side: the picture's left edge is the panel's top
+  *px = lcd_flipped ? PANEL_W - 1 - ux : ux;
+  *py = lcd_flipped ? PANEL_H - 1 - uy : uy;
+}
+void lcd_to_logical(int px, int py, int *x, int *y) {
+  if (lcd_flipped) { px = PANEL_W - 1 - px; py = PANEL_H - 1 - py; }
+  if (lcd_land) { *x = py; *y = PANEL_W - 1 - px; }
+  else { *x = px; *y = py; }
+}
+
+// Window in panel pixels (turned over here when the picture is flipped)
 static void lcd_window(int x, int y, int w, int h) {
+  if (lcd_flipped) { x = PANEL_W - x - w; y = PANEL_H - y - h; }
   int x1 = x + w - 1, y1 = y + h - 1;
   lcd_reg(0x2A00, x >> 8); lcd_reg(0x2A01, x & 0xFF); lcd_reg(0x2A02, x1 >> 8); lcd_reg(0x2A03, x1 & 0xFF);
   lcd_reg(0x2B00, y >> 8); lcd_reg(0x2B01, y & 0xFF); lcd_reg(0x2B02, y1 >> 8); lcd_reg(0x2B03, y1 & 0xFF);
   LCD_CMD = 0x2C00;
 }
+
+// The window for a w x h block at (x, y) in drawing coordinates, and the order its pixels go out in.
+// The panel fills its window a row of its own at a time. Upright that is the block's reading order
+// (index i = row * w + column), or the reverse when the picture is flipped. On its side a panel row
+// is a column of the block read upwards, columns left to right; flipped, the reverse of that.
+static void lcd_area(int x, int y, int w, int h) {
+  if (lcd_land) lcd_window(PANEL_W - y - h, x, h, w);
+  else lcd_window(x, y, w, h);
+}
+#define LCD_EMIT(w, h, PX) do { \
+    if (lcd_land) { \
+      if (!lcd_flipped) { for (int b_ = 0; b_ < (w); b_++) for (int a_ = (h) - 1; a_ >= 0; a_--) { int32_t i = (int32_t)a_ * (w) + b_; LCD_DAT = (PX); } } \
+      else { for (int b_ = (w) - 1; b_ >= 0; b_--) for (int a_ = 0; a_ < (h); a_++) { int32_t i = (int32_t)a_ * (w) + b_; LCD_DAT = (PX); } } \
+    } else if (!lcd_flipped) { for (int32_t i = 0; i < (int32_t)(w) * (h); i++) LCD_DAT = (PX); } \
+    else { for (int32_t i = (int32_t)(w) * (h) - 1; i >= 0; i--) LCD_DAT = (PX); } \
+  } while (0)
 
 void fill(int x, int y, int w, int h, uint16_t c) {
   if (x < 0) { w += x; x = 0; }
@@ -286,7 +399,7 @@ void fill(int x, int y, int w, int h, uint16_t c) {
   if (x + w > LCD_W) w = LCD_W - x;
   if (y + h > LCD_H) h = LCD_H - y;
   if (w <= 0 || h <= 0) return;
-  lcd_window(x, y, w, h);
+  lcd_area(x, y, w, h);
   for (int32_t n = (int32_t)w * h; n > 0; n--) LCD_DAT = c;
 }
 
@@ -304,7 +417,7 @@ int text_width(const dt_font_t *f, const char *s) {
 }
 
 /* alpha line buffer, so glyphs can overlap without erasing */
-#define TBUF_PX (LCD_W * 48)
+#define TBUF_PX (PANEL_W * 48)          /* the largest block of text: the same in the landscape build */
 #ifdef DT_FV2_REVC                   /* short of RAM: two pixels a byte */
 static uint8_t tbuf[TBUF_PX / 2];
 #define TB_GET(i) tb_get(i)
@@ -369,13 +482,14 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
       }
     }
   }
-  lcd_window(lft, top, bw, bh);
-  for (int i = 0; i < bw * bh; i++) LCD_DAT = ramp[TB_GET(i)];
+  lcd_area(lft, top, bw, bh);
+  LCD_EMIT(bw, bh, ramp[TB_GET(i)]);
 }
 
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px) {
-  lcd_window(x, y, w, h);
-  for (int32_t n = (int32_t)w * h; n > 0; n--, px++) LCD_DAT = (uint16_t)((*px >> 8) | (*px << 8));
+  if (w <= 0 || h <= 0) return;
+  lcd_area(x, y, w, h);
+  LCD_EMIT(w, h, (uint16_t)((px[i] >> 8) | (px[i] << 8)));
 }
 
 /* ---- clock: timer 6 counts tenths of a millisecond, we add up the steps ---- */
@@ -477,9 +591,13 @@ void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len) {
 #endif
 static int fl_wait(void) {
 #ifdef DT_FV2_REVC
-  __asm volatile ("dsb"); spin(40);               /* the busy flag may come up late */
+#ifndef DT_HOST_TEST
+  __asm volatile ("dsb");
+#endif
+  spin(40);               /* the busy flag may come up late */
 #endif
   for (uint32_t n = 0; n < 4000000u; n++) {
+    if ((n & 0x3FF) == 0x3FF) USB_SERVE();   /* an erase takes tens of milliseconds: the USB port is not left alone that long */
     uint32_t st = FL_STS2;
     if (!(st & 1)) {                              /* not busy */
       FL_STS2 = 0x34;                             /* clear done and error flags */
@@ -498,6 +616,7 @@ static int fl_inside(uint32_t addr, uint32_t len) {
 int flash2_erase(uint32_t addr, uint32_t len) {
   if (!fl_inside(addr, len) || (addr & (FLASH2_SECTOR - 1))) return 0;
   int ok = 1;
+  USB_HOLD();                                     /* no interrupt while the flash controller is busy: fl_wait serves the port */
   fl_unlock();
   /* whole-register writes: nothing left over from the step before can start an erase */
   for (uint32_t a = addr; a < addr + len && ok; a += FLASH2_SECTOR) {
@@ -508,6 +627,7 @@ int flash2_erase(uint32_t addr, uint32_t len) {
     FL_CTRL2 = 0;
   }
   FL_CTRL2 = 0x80;                                /* lock again */
+  USB_FREE();
   for (const uint32_t *p = (const uint32_t *)addr; ok && p < (const uint32_t *)(addr + len); p++) ok = *p == 0xFFFFFFFFu;
   return ok;
 }
@@ -515,6 +635,7 @@ int flash2_write(uint32_t addr, const void *data, uint32_t len) {
   if (!fl_inside(addr, len) || (addr & 1)) return 0;
   const uint8_t *d = (const uint8_t *)data;
   int ok = 1;
+  USB_HOLD();
   fl_unlock();
   FL_CTRL2 = 1;                                   /* program */
   for (uint32_t i = 0; i < len && ok; i += 2) {
@@ -524,6 +645,7 @@ int flash2_write(uint32_t addr, const void *data, uint32_t len) {
   }
   FL_CTRL2 = 0;
   FL_CTRL2 = 0x80;
+  USB_FREE();
   for (uint32_t i = 0; ok && i < len; i++) ok = ((const uint8_t *)addr)[i] == d[i];
   return ok;
 }
