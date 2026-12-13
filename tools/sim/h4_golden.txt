@@ -36,10 +36,10 @@
 36_chart_rx fe164494964aa8a4
 37_menu_advanced_row 8ac59fe25136ae44
 38_advanced c08a2c32853657c1
-39_reson_20m 546d0a290c83774e
-40_reson_low_r d76513d5ff4dbeb2
+39_reson_20m 35968e815723503f
+40_reson_low_r 8cafd7c995121f77
 41_reson_below ce8aeba7d3ae6c7f
-42_reson_wide 38e2662ed86f9e0d
+42_reson_wide 3f59652ef316c592
 43_reson_load b71196e9a1752b49
 44_stub_none 89466e68091bb418
 45_stub_long 32e44528f42c77c3
