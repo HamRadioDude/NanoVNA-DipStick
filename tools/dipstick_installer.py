@@ -7,18 +7,18 @@ A step-by-step console wizard that:
   2. checks the download against the SHA-256 published with the release,
   3. gets dfu-util (downloads the official 0.11 build on Windows, otherwise
      uses the one on your PATH),
-  4. waits for the H4 in DFU mode,
-  5. backs up the firmware that is on the H4 now,
+  4. waits for the H4 in update (DFU) mode,
+  5. backs up what is on the H4 now,
   6. flashes DipStick and restarts the H4.
 
 Python 3.8 or later, standard library only. Nothing is written to the H4
 until you type "flash" at the last step.
 
     python tools/dipstick_installer.py                  install the newest release
-    python tools/dipstick_installer.py --prerelease     also consider pre-releases
+    python tools/dipstick_installer.py --prerelease     also consider test builds
     python tools/dipstick_installer.py --file fw.bin    flash a file you already have
     python tools/dipstick_installer.py --restore b.bin  put a backup back on the H4
-    python tools/dipstick_installer.py --dry-run        do everything except backup and flash
+    python tools/dipstick_installer.py --dry-run        stop before the backup
 
 This is the H4 (4 inch, STM32F303) installer only. It does not handle the
 2.8 inch NanoVNA-H or the NanoVNA-F.
@@ -28,12 +28,14 @@ import argparse
 import hashlib
 import json
 import os
+import queue
 import re
 import shutil
 import struct
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -41,14 +43,27 @@ from pathlib import Path
 
 REPO = "HamRadioDude/NanoVNA-DipStick"
 RELEASES_API = "https://api.github.com/repos/%s/releases?per_page=100" % REPO
-ASSET_PATTERN = re.compile(r"^NanoVNA-H4_DT-(\d+)\.(\d+)\.bin$")
+USER_AGENT = "dipstick-installer"
 
+# Every H4 firmware file in Releases starts with this, whatever follows it.
+H4_FILE_PREFIX = "NanoVNA-H4_"
+# NanoVNA-D prints the board name in its "info" command, so every H4 build
+# (stock and DipStick) holds this text. The 2.8 inch H holds "Board: NanoVNA-H"
+# with nothing after it, and the NanoVNA-F ports don't have the line at all.
+H4_BOARD_TEXT = b"Board: NanoVNA-H 4"
+
+# The official dfu-util 0.11 Windows build. The SHA-256 was computed from the
+# archive at this address after its MD5 matched the .md5 file published beside
+# it. The same value is given in tools/windows-kit-h4/README.txt.
 DFU_UTIL_URL = "https://dfu-util.sourceforge.net/releases/dfu-util-0.11-binaries.tar.xz"
 DFU_UTIL_SHA256 = "6450de30a7dcd8d8c1273f43f0b153f054fd24d85f7f38296b1ad8edbd2ddb25"
 
-USB_ID = "0483:df11"          # ST's DFU bootloader
+USB_ID = "0483:df11"                # ST's update-mode bootloader
 FLASH_BASE = 0x08000000
-USER_AGENT = "dipstick-installer"
+H4_FLASH_BYTES = 256 * 1024         # what the H4's bootloader reports
+H_FLASH_BYTES = 128 * 1024          # what the 2.8 inch H's bootloader reports
+FLASHED = "File downloaded successfully"
+SECONDS_TO_EXIT = 10                # how long dfu-util gets to exit once FLASHED is shown
 
 WORK_DIR = Path.home() / "DipStick-Installer"
 TOOLS_DIR = WORK_DIR / "tools"
@@ -94,45 +109,43 @@ def http_get(url, accept=None):
 
 
 def sha256_of(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(65536), b""):
-            digest.update(block)
-    return digest.hexdigest()
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 # ---------------------------------------------------------------- release ---
 
+def h4_assets(release):
+    return [asset for asset in release.get("assets", [])
+            if asset.get("name", "").startswith(H4_FILE_PREFIX)
+            and asset["name"].endswith(".bin")]
+
+
 def find_release(allow_prerelease):
-    """Newest release that carries an H4 firmware file, by DT version number."""
+    """The most recently published release that carries an H4 firmware file."""
     releases = json.loads(http_get(RELEASES_API, "application/vnd.github+json"))
-    best = None
-    for release in releases:
-        if release.get("draft"):
-            continue
-        if release.get("prerelease") and not allow_prerelease:
-            continue
-        for asset in release.get("assets", []):
-            match = ASSET_PATTERN.match(asset.get("name", ""))
-            if not match:
-                continue
-            version = (int(match.group(1)), int(match.group(2)))
-            if best is None or version > best["version"]:
-                best = {"version": version, "release": release, "asset": asset}
-    if best is None:
+    candidates = [release for release in releases
+                  if not release.get("draft")
+                  and (allow_prerelease or not release.get("prerelease"))
+                  and h4_assets(release)]
+    if not candidates:
         raise Stop("No NanoVNA-H4 DipStick release was found on GitHub.")
-    return best
+    release = max(candidates, key=lambda r: r.get("published_at") or "")
+    assets = h4_assets(release)
+    if len(assets) > 1:
+        raise Stop("%s has more than one H4 file:\n  %s\n"
+                   "Download the one you want and use --file."
+                   % (release.get("name"), "\n  ".join(a["name"] for a in assets)))
+    return release, assets[0]
 
 
-def download_firmware(found):
-    release, asset = found["release"], found["asset"]
+def download_firmware(release, asset):
     print("Release  : %s%s" % (release.get("name") or release.get("tag_name"),
                                "  (PRE-RELEASE)" if release.get("prerelease") else ""))
     print("Published: %s" % (release.get("published_at") or "unknown"))
     print("File     : %s (%d bytes)" % (asset["name"], asset["size"]))
     print("Notes    : %s" % release.get("html_url"))
     if release.get("prerelease"):
-        print("This is a pre-release. Read its notes: some are not tested on real hardware.")
+        print("This is a test build. Its notes say how far it has been tested.")
 
     FIRMWARE_DIR.mkdir(parents=True, exist_ok=True)
     path = FIRMWARE_DIR / asset["name"]
@@ -142,17 +155,17 @@ def download_firmware(found):
 
     # Two places a checksum can come from: GitHub's own digest for the file,
     # and the SHA-256 the author writes in the release notes.
-    expected = set(re.findall(r"\b[0-9a-f]{64}\b", (release.get("body") or "").lower()))
+    published = set(re.findall(r"\b[0-9a-f]{64}\b", (release.get("body") or "").lower()))
     digest = asset.get("digest") or ""
     if digest.startswith("sha256:"):
-        expected.add(digest[7:].lower())
+        published.add(digest[7:].lower())
 
-    if actual in expected:
+    if actual in published:
         print("Checksum matches the one published with the release.")
-    elif expected:
+    elif published:
         path.unlink()
         raise Stop("The download does not match the published SHA-256. It was deleted.\n"
-                   "Try again; if it keeps happening, tell the DipStick author.")
+                   "Try again. If it keeps happening, open an issue.")
     else:
         print("No SHA-256 was published with this release, so it could not be checked.")
         if not yes("Continue anyway?"):
@@ -160,15 +173,26 @@ def download_firmware(found):
     return path
 
 
-def check_firmware_image(path):
-    """Cheap sanity check: does this look like an STM32 image built for 0x08000000?"""
+def read_image(path):
+    """Read a firmware file and check it is an STM32 image built for 0x08000000."""
+    if not path.is_file():
+        raise Stop("%s was not found." % path)
     data = path.read_bytes()
-    if len(data) < 8:
-        raise Stop("%s is too small to be firmware." % path)
-    stack, reset = struct.unpack("<II", data[:8])
-    if not (0x20000000 <= stack <= 0x20010000) or not (FLASH_BASE <= reset < FLASH_BASE + len(data)):
-        raise Stop("%s does not look like STM32 firmware for address 0x08000000." % path)
-    return len(data)
+    stack, reset = struct.unpack("<II", data[:8].ljust(8, b"\0"))
+    if not (0x20000000 <= stack <= 0x20010000 and FLASH_BASE <= reset < FLASH_BASE + len(data)):
+        raise Stop("%s does not look like STM32 firmware for address 0x08000000." % path.name)
+    return data
+
+
+def require_h4_firmware(path, data):
+    """Refuse firmware for another model, by its file name and by what is inside it."""
+    name = path.name
+    if name.lower().startswith("nanovna-") and not name.startswith(H4_FILE_PREFIX):
+        raise Stop("%s is named for another model. H4 files start with %s\n"
+                   "Nothing was changed." % (name, H4_FILE_PREFIX))
+    if H4_BOARD_TEXT not in data:
+        raise Stop("%s is not NanoVNA-H4 firmware: it does not hold the H4's board name.\n"
+                   "Nothing was changed." % name)
 
 
 # --------------------------------------------------------------- dfu-util ---
@@ -181,9 +205,10 @@ def get_dfu_util():
 
     if sys.platform != "win32":
         raise Stop("dfu-util is not installed. Install it, then run this again:\n"
-                   "  macOS  : brew install dfu-util\n"
+                   "  Mac    : brew install dfu-util\n"
                    "  Debian : sudo apt install dfu-util\n"
-                   "  Fedora : sudo dnf install dfu-util")
+                   "  Fedora : sudo dnf install dfu-util\n"
+                   "  Arch   : sudo pacman -S dfu-util")
 
     folder = "win64" if struct.calcsize("P") == 8 else "win32"
     target = TOOLS_DIR / "dfu-util-0.11" / folder
@@ -206,61 +231,86 @@ def get_dfu_util():
     with tarfile.open(archive, "r:xz") as tar:
         for member in tar:
             if member.isfile() and member.name.startswith(wanted):
-                source = tar.extractfile(member)
-                (target / os.path.basename(member.name)).write_bytes(source.read())
+                (target / os.path.basename(member.name)).write_bytes(tar.extractfile(member).read())
     if not exe.exists():
         raise Stop("dfu-util.exe was not in the downloaded archive.")
     print("dfu-util unpacked to %s" % target)
     return str(exe)
 
 
-def run_dfu(dfu_util, arguments, show=True):
-    """Run dfu-util, pass its progress through, and return (exit code, output)."""
+def run_dfu(dfu_util, arguments, show=True, finished_text=None):
+    """Run dfu-util and return everything it printed.
+
+    With finished_text, dfu-util gets SECONDS_TO_EXIT to exit once that text has
+    appeared, and is then stopped. dfu-util 0.11 on a Mac can stay at
+    "Transitioning to dfuMANIFEST state" after a complete flash (see the README).
+    """
     process = subprocess.Popen([dfu_util] + arguments, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT)
-    chunks = []
+    chunks = queue.Queue()
+
+    def pump():
+        for chunk in iter(lambda: process.stdout.read1(4096), b""):
+            chunks.put(chunk)
+        chunks.put(None)
+
+    threading.Thread(target=pump, daemon=True).start()
+    output, give_up_at = "", None
     while True:
-        chunk = process.stdout.read1(4096)
-        if not chunk:
+        try:
+            chunk = chunks.get(timeout=0.5)
+        except queue.Empty:
+            if give_up_at and time.monotonic() > give_up_at:
+                process.kill()
+                print("\ndfu-util did not exit after the flash finished, so it was stopped.")
+                break
+            continue
+        if chunk is None:
             break
-        chunks.append(chunk)
+        text = chunk.decode("utf-8", "replace")
+        output += text
         if show:
-            sys.stdout.write(chunk.decode("utf-8", "replace"))
+            sys.stdout.write(text)
             sys.stdout.flush()
-    return process.wait(), b"".join(chunks).decode("utf-8", "replace")
+        if finished_text and give_up_at is None and finished_text in output:
+            give_up_at = time.monotonic() + SECONDS_TO_EXIT
+    process.wait()
+    return output
 
 
-DEVICE_LINE = re.compile(
-    r'Found DFU: \[0483:df11\].*?alt=(\d+), name="@Internal Flash\s*/0x08000000/([^"]+)", serial="([^"]*)"')
+INTERNAL_FLASH = re.compile(
+    r'Found DFU: \[0483:df11\].*?alt=(\d+), name="@Internal Flash\s*/0x08000000/([^"]+)"')
 
 
 def parse_devices(listing):
-    """Return [{alt, serial, flash_bytes}] for each ST bootloader in `dfu-util -l` output."""
-    devices = []
-    for alt, layout, serial in DEVICE_LINE.findall(listing):
-        total = 0
-        for count, size, unit in re.findall(r"(\d+)\*(\d+)([ KM])", layout):
-            total += int(count) * int(size) * {" ": 1, "K": 1024, "M": 1024 * 1024}[unit]
-        devices.append({"alt": alt, "serial": serial, "flash_bytes": total})
-    return devices
+    """One {alt, flash_bytes} for each ST bootloader in `dfu-util -l` output.
+
+    The serial number in the listing is left alone on purpose: it must not end
+    up in console output or file names that people paste into issues.
+    """
+    units = {" ": 1, "K": 1024, "M": 1024 * 1024}
+    return [{"alt": alt,
+             "flash_bytes": sum(int(count) * int(size) * units[unit]
+                                for count, size, unit in re.findall(r"(\d+)\*(\d+)([ KM])", layout))}
+            for alt, layout in INTERNAL_FLASH.findall(listing)]
 
 
 def wait_for_h4(dfu_util):
-    heading("Put the H4 in DFU mode")
+    heading("Put the H4 in update (DFU) mode")
     print("Connect the H4 with a good USB data cable, then use one of these:")
     print("  - Already on DipStick: Settings > Firmware update (press twice)")
     print("  - Stock firmware     : CONFIG > EXPERT SETTINGS > DFU > RESET AND ENTER DFU")
     print("  - Any firmware       : hold the jog button in while switching on")
-    print("The screen stays dark in DFU mode. That is normal.")
+    print("The screen stays dark in update mode. That is normal.")
     print()
     print("Waiting for the H4 (Ctrl+C to give up) ...")
 
     hinted = False
     while True:
-        _, listing = run_dfu(dfu_util, ["-l"], show=False)
+        listing = run_dfu(dfu_util, ["-l"], show=False)
         devices = parse_devices(listing)
         if len(devices) > 1:
-            raise Stop("More than one device in DFU mode is connected. Unplug all but the H4.")
+            raise Stop("More than one device in update mode is connected. Unplug all but the H4.")
         if devices:
             return devices[0]
         if not hinted and "Cannot open DFU device %s" % USB_ID in listing:
@@ -271,74 +321,80 @@ def wait_for_h4(dfu_util):
                 print("  - Close STM32CubeProgrammer if it is open.")
                 print("  - If that is not it, Windows needs the WinUSB driver for")
                 print('    "STM32 BOOTLOADER". Install it with Zadig (zadig.akeo.ie),')
-                print("    then leave this running; it will carry on by itself.")
+                print("    then leave this running. It will carry on by itself.")
             else:
                 print("  - On Linux, run this with sudo or add a udev rule for %s." % USB_ID)
             print()
         time.sleep(2)
 
 
+def require_h4(device):
+    """The H4 and the 2.8 inch H look the same in update mode, except for flash size."""
+    size = device["flash_bytes"]
+    if size == H_FLASH_BYTES:
+        raise Stop("This looks like a 2.8 inch NanoVNA-H, not a 4 inch NanoVNA-H4.\n"
+                   "Nothing was changed. The 2.8 inch H takes DipStick Lite.")
+    if size == H4_FLASH_BYTES:
+        print("Found it.")
+    else:
+        print("Found a device, but it reports %d KB of flash. An H4 reports %d KB."
+              % (size // 1024, H4_FLASH_BYTES // 1024))
+    if not yes("Is the connected device a NanoVNA-H4 (the 4 inch model)?"):
+        raise Stop("Stopped. This installer is for the NanoVNA-H4 only.")
+
+
 # ------------------------------------------------------- backup and flash ---
 
 def backup(dfu_util, device):
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    name = "h4-backup-%s-%s.bin" % (device["serial"] or "unknown", time.strftime("%Y%m%d-%H%M%S"))
-    path = BACKUP_DIR / name
-    code, _ = run_dfu(dfu_util, [
-        "-d", USB_ID, "-a", device["alt"],
-        "-s", "0x%08X:%d" % (FLASH_BASE, device["flash_bytes"]),
-        "-U", str(path)])
+    path = BACKUP_DIR / ("h4-backup-%s.bin" % time.strftime("%Y%m%d-%H%M%S"))
+    run_dfu(dfu_util, ["-d", USB_ID, "-a", device["alt"],
+                       "-s", "0x%08X:%d" % (FLASH_BASE, device["flash_bytes"]),
+                       "-U", str(path)])
     print()
     data = path.read_bytes() if path.exists() else b""
-    if code != 0 or len(data) != device["flash_bytes"] or data.count(0xFF) == len(data):
+    if len(data) != device["flash_bytes"] or data.count(0xFF) == len(data):
         raise Stop("The backup did not complete, so nothing was flashed. The H4 is unchanged.")
     print("Backup saved: %s" % path)
     return path
 
 
 def flash(dfu_util, device, image):
-    code, output = run_dfu(dfu_util, [
-        "-d", USB_ID, "-a", device["alt"],
-        "-s", "0x%08X:leave" % FLASH_BASE,
-        "-D", str(image)])
+    output = run_dfu(dfu_util, ["-d", USB_ID, "-a", device["alt"],
+                                "-s", "0x%08X:leave" % FLASH_BASE,
+                                "-D", str(image)], finished_text=FLASHED)
     print()
-    # Some bootloaders drop off USB so fast on "leave" that dfu-util reports an
-    # error after a complete write. The download line is the one that counts.
-    if "File downloaded successfully" not in output:
-        raise Stop("The flash did not complete (dfu-util exit code %d).\n"
-                   "The H4 can always get back to DFU mode: hold the jog button in while\n"
-                   "switching on, then run this again, or use --restore with your backup." % code)
+    # dfu-util's exit code is not the test: the H4 can leave USB so fast after
+    # a complete write that dfu-util reports an error. This line is the test.
+    if FLASHED not in output:
+        raise Stop("The flash did not complete.\n"
+                   "Update mode is built into the chip, so the H4 can be flashed again:\n"
+                   "hold the jog button in while switching on, then run this again,\n"
+                   "or use --restore with your backup.")
 
 
-def write_to_h4(dfu_util, image, image_size, what, make_backup, dry_run):
+def write_to_h4(dfu_util, image, data, restoring, dry_run):
     device = wait_for_h4(dfu_util)
-    print("Found it. Serial %s, bootloader reports %d KB of flash."
-          % (device["serial"] or "unknown", device["flash_bytes"] // 1024))
-
-    if image_size > device["flash_bytes"]:
-        raise Stop("This file (%d bytes) does not fit that device. If it is a 2.8 inch\n"
-                   "NanoVNA-H and not an H4, it needs DipStick Lite, not this installer."
-                   % image_size)
-    if not yes("Is the connected device a NanoVNA-H4 (the 4 inch model)?"):
-        raise Stop("Stopped. This installer is for the NanoVNA-H4 only.")
+    require_h4(device)
+    if restoring and len(data) != device["flash_bytes"]:
+        raise Stop("%s is not a full backup of this device (%d bytes, expected %d)."
+                   % (image.name, len(data), device["flash_bytes"]))
+    if len(data) > device["flash_bytes"]:
+        raise Stop("%s (%d bytes) does not fit this device." % (image.name, len(data)))
 
     if dry_run:
         print("Dry run: stopping here. Nothing was read from or written to the H4.")
         return
 
     saved = None
-    if make_backup:
-        heading("Back up the firmware on the H4 now")
+    if not restoring:
+        heading("Back up what is on the H4 now")
         saved = backup(dfu_util, device)
+        print("Keep this file. It is how you go back, and it holds your calibrations.")
 
     heading("Flash")
-    print("About to write : %s" % what)
-    print("File           : %s" % image)
-    if saved:
-        print("Backup         : %s" % saved)
-    if make_backup:
-        print("Calibrations are kept.")
-    else:
+    print("About to write: %s" % image)
+    if restoring:
         print("This puts back everything in the backup, calibrations included.")
     print("Do not unplug the H4 while it is writing.")
     if ask('Type "flash" to write it to the H4, anything else to stop: ').lower() != "flash":
@@ -346,13 +402,12 @@ def write_to_h4(dfu_util, image, image_size, what, make_backup, dry_run):
     flash(dfu_util, device, image)
 
     heading("Done")
-    print("%s is on the H4." % what)
-    print("  1. Switch the H4 off and on.")
-    if make_backup:
-        print("  2. In DipStick, check Settings > Generator chip matches your unit.")
-    if saved:
-        print("To go back to what you had before:")
-        print('  python %s --restore "%s"' % (os.path.basename(sys.argv[0]), saved))
+    print("%s is on the H4." % image.name)
+    print("The H4 restarts by itself. If the screen stays dark, switch it off and on.")
+    if not restoring:
+        print("In DipStick, check Settings > Generator chip matches your H4.")
+        print("To go back to what was on the H4 before:")
+        print('  python %s --restore "%s"' % (sys.argv[0], saved))
 
 
 # ------------------------------------------------------------------- main ---
@@ -360,9 +415,9 @@ def write_to_h4(dfu_util, image, image_size, what, make_backup, dry_run):
 def main():
     parser = argparse.ArgumentParser(description="Install DipStick on a NanoVNA-H4.")
     parser.add_argument("--prerelease", action="store_true",
-                        help="also consider pre-release builds")
+                        help="also consider test builds (pre-releases)")
     parser.add_argument("--file", type=Path, metavar="BIN",
-                        help="flash this firmware file instead of downloading one")
+                        help="flash this H4 firmware file instead of downloading one")
     parser.add_argument("--restore", type=Path, metavar="BIN",
                         help="write a backup made by this installer back to the H4")
     parser.add_argument("--dry-run", action="store_true",
@@ -373,32 +428,32 @@ def main():
 
     print("DipStick installer for the NanoVNA-H4")
     print("Files are kept in %s" % WORK_DIR)
-    print("Flashing is at your own risk. Nothing is written until you type \"flash\".")
+    print("Free software with no warranty. You install it at your own risk.")
+    print('Nothing is written to the H4 until you type "flash".')
 
     if options.restore:
         heading("Restore a backup")
-        image, what, make_backup = options.restore, "the backup %s" % options.restore.name, False
-        if not image.is_file():
-            raise Stop("%s was not found." % image)
+        image = options.restore
+        data = read_image(image)
+        print("File     : %s" % image)
     elif options.file:
         heading("Firmware file")
-        image, what, make_backup = options.file, options.file.name, True
-        if not image.is_file():
-            raise Stop("%s was not found." % image)
+        image = options.file
+        data = read_image(image)
+        require_h4_firmware(image, data)
+        print("File     : %s" % image)
         print("SHA-256  : %s" % sha256_of(image))
         print("This file was not checked against a published checksum.")
     else:
         heading("Find the newest DipStick for the H4")
-        found = find_release(options.prerelease)
-        image = download_firmware(found)
-        what, make_backup = "DipStick (%s)" % image.name, True
-
-    image_size = check_firmware_image(image)
+        image = download_firmware(*find_release(options.prerelease))
+        data = read_image(image)
+        require_h4_firmware(image, data)
 
     heading("dfu-util")
     dfu_util = get_dfu_util()
 
-    write_to_h4(dfu_util, image, image_size, what, make_backup, options.dry_run)
+    write_to_h4(dfu_util, image, data, bool(options.restore), options.dry_run)
 
 
 if __name__ == "__main__":
