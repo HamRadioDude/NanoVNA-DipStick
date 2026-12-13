@@ -1085,6 +1085,11 @@ int main(int argc, char **argv) {
         dt_build_model(); expect(T("...with REDO OPEN offered"), !strcmp(M.keys[2], "REDO OPEN"));
       }
       keyl("BACK");
+      CALSTART(); attached = PART_LOAD; push(); attached = PART_SHORT; push();
+      if (U.cal_warn == 4) keyl("IGNORE");           // ignore step-2 warning to test OPEN/LOAD swap at step 3
+      attached = PART_OPEN; push();
+      expect(T("swapped OPEN and LOAD caught at LOAD step"), U.cal_step == 2 && U.cal_warn == 4);
+      keyl("BACK");
       CALSTART(); attached = PART_OPEN; push(); attached = PART_LOAD; push(); dt_build_model();
       expect(T("LOAD at the SHORT step caught"), U.cal_warn == 3);
       keyl("BACK");
