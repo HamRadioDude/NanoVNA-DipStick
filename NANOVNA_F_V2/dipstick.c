@@ -232,12 +232,12 @@ static void chThdSleepMilliseconds(int ms) {
 #ifdef DT_F1                                // original NanoVNA-F: codec frames at 48 kHz, whole milliseconds
 #define NSAMP_SWEEP 96u                     // 2 ms a reading
 #define NSAMP_CAL   384u                    // 8 ms a reading while calibrating
-#elif defined(DT_FV2_REVC)                  // half the sample rate
-#define NSAMP_SWEEP 450u                    // 0.6 ms a reading
-#define NSAMP_CAL   1500u                   // 2 ms a reading while calibrating
+#elif defined(DT_FV2_REVC)                  // half the sample rate (750 kHz)
+#define NSAMP_SWEEP 900u                    // 1.2 ms a reading
+#define NSAMP_CAL   2250u                   // 3.0 ms while calibrating
 #else
-#define NSAMP_SWEEP 900u
-#define NSAMP_CAL   3000u
+#define NSAMP_SWEEP 1800u
+#define NSAMP_CAL   4500u
 #endif
 static uint32_t sweep_nsamp = NSAMP_SWEEP;
 static void input_poll(void);
@@ -273,6 +273,11 @@ static void apply_error_term(float d[2], float c[3][2]) {
   d[0] = (mr * er + mi * ei) / sq;
   d[1] = (mi * er - mr * ei) / sq;
 }
+#ifdef DT_FV3
+#define CAL_SPLIT_HZ 23500000u
+#elif !defined(DT_F1)
+#define CAL_SPLIT_HZ RF_LF_LIMIT
+#endif
 // Error terms at f, from the stored calibration's own frequency grid
 static void cal_interpolate(freq_t f, float c[3][2]) {
   int n = cal_sweep_points, i = 0;
@@ -285,6 +290,11 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
     i = (int)(pos / span);
     t = (float)(uint32_t)(pos % span) / (float)span;
     if (i > n - 2) { i = n - 2; t = 1; }
+#ifdef CAL_SPLIT_HZ
+    freq_t fa = cal_frequency0 + (freq_t)((uint64_t)span * (uint32_t)i / (uint32_t)(n - 1));
+    freq_t fb = cal_frequency0 + (freq_t)((uint64_t)span * (uint32_t)(i + 1) / (uint32_t)(n - 1));
+    if (fa < CAL_SPLIT_HZ && fb >= CAL_SPLIT_HZ) t = f < CAL_SPLIT_HZ ? 0.0f : 1.0f;
+#endif
   }
   for (int k = 0; k < 3; k++)
     for (int j = 0; j < 2; j++) {
@@ -295,9 +305,17 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
 
 // One sweep into measured[0]. Returns false if a key or touch cut it short.
 static bool sweep(bool break_on_operation) {
+  static freq_t avg_f0, avg_f1;
+  static uint16_t avg_pts, avg_cal, avg_have;
   int n = sweep_points;
   bool apply = (cal_status & CALSTAT_APPLY) != 0;
   bool same_grid = cal_frequency0 == frequency0 && cal_frequency1 == frequency1 && cal_sweep_points == n;
+  if (!break_on_operation || frequency0 != avg_f0 || frequency1 != avg_f1 ||
+      (uint16_t)n != avg_pts || cal_status != avg_cal) {
+    avg_f0 = frequency0; avg_f1 = frequency1;
+    avg_pts = (uint16_t)n; avg_cal = cal_status;
+    avg_have = 0;
+  }
   for (int i = 0; i < n; i++) {
     freq_t f = getFrequency(i);
     cf_t g;
@@ -311,7 +329,15 @@ static bool sweep(bool break_on_operation) {
       else cal_interpolate(f, c);
       apply_error_term(d, c);
     }
+    if (break_on_operation && (uint16_t)i < avg_have) {
+      float dr = d[0] - measured[0][i][0], di = d[1] - measured[0][i][1];
+      if (dr * dr + di * di < 0.0064f) {      // steady reading (< 0.08 step): smooth complex noise
+        d[0] = measured[0][i][0] + 0.30f * dr;
+        d[1] = measured[0][i][1] + 0.30f * di;
+      }
+    }
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
+    if (break_on_operation && avg_have <= (uint16_t)i) avg_have = (uint16_t)(i + 1);
     if (break_on_operation) {
       input_poll();
       if (operation_requested) return false;

@@ -37,7 +37,7 @@
 
 #define XTAL     24000000u
 #define IF_HZ    150000u
-#define LF_LIMIT 135000000u      /* below this the Si5351 is the source */
+#define LF_LIMIT RF_LF_LIMIT     /* below this the Si5351 is the source */
 
 /* ---------------- Si5351 over bit-banged I2C ---------------- */
 #define SCL_H() PIN_HI(GPIOB, 8)
@@ -66,10 +66,19 @@ static int si_wn(uint8_t reg, const uint8_t *d, int n) {
 }
 static int si_w(uint8_t reg, uint8_t v) { return si_wn(reg, &v, 1); }
 
-static uint32_t gcd(uint32_t a, uint32_t b) { while (b) { uint32_t t = a % b; a = b; b = t; } return a; }
 static void reduce(uint32_t *num, uint32_t *den) {
-  if (*num) { uint32_t g = gcd(*num, *den); *num /= g; *den /= g; }
-  while (*den >= (1u << 20)) { *num >>= 1; *den >>= 1; }
+  uint32_t n = *num, d = *den, p0 = 0, q0 = 1, p1 = 1, q1 = 0;
+  if (!n) { *den = 1; return; }
+  for (;;) {
+    uint32_t a = d / n;
+    if (q1 + (uint64_t)a * q0 > 0xFFFFFu) { *num = p0; *den = q0; return; }
+    d -= a * n; p1 += a * p0; q1 += a * q0;
+    if (!d) { *num = p1; *den = q1; return; }
+    a = n / d;
+    if (q0 + (uint64_t)a * q1 > 0xFFFFFu) { *num = p1; *den = q1; return; }
+    n -= a * d; p0 += a * p1; q0 += a * q1;
+    if (!n) { *num = p0; *den = q0; return; }
+  }
 }
 /* the three numbers the chip wants for the ratio a + b/c */
 static void si_params(uint8_t *r, uint32_t a, uint32_t b, uint32_t c, uint8_t rdiv) {
@@ -84,21 +93,25 @@ static void si_pll(int pllb, uint32_t a, uint32_t b, uint32_t c) {
   uint8_t r[8]; si_params(r, a, b, c, 0);
   si_wn(pllb ? 34 : 26, r, 8);
 }
+static uint8_t si_ctrl[3];
 static void si_ms(int ch, int pllb, uint32_t a, uint32_t b, uint32_t c, uint8_t rdiv) {
   uint8_t r[8]; si_params(r, a, b, c, rdiv);
   si_wn((uint8_t)(42 + 8 * ch), r, 8);
-  si_w((uint8_t)(16 + ch), (uint8_t)(0x0C | (pllb ? 0x20 : 0) | (b == 0 ? 0x40 : 0)));   /* 2 mA drive */
+  uint8_t ctrl = (uint8_t)(0x0C | (pllb ? 0x20 : 0) | ((b == 0 && !(a & 1)) ? 0x40 : 0)); /* 2 mA drive */
+  if (si_ctrl[ch] != ctrl) { si_w((uint8_t)(16 + ch), ctrl); si_ctrl[ch] = ctrl; }
 }
 /* output = pllfreq / (a + b/c), PLL left alone */
 static void si_out_fixedpll(int ch, int pllb, uint32_t pllfreq, uint32_t freq, uint8_t rdiv) {
   uint32_t a = pllfreq / freq, num = pllfreq - a * freq, den = freq;
   reduce(&num, &den);
+  if (num == den) { num = 0; a++; }
   si_ms(ch, pllb, a, num, den, rdiv);
 }
 /* output = freq with a whole-number divider `div`; the PLL does the fine tuning */
 static void si_out_tunedpll(int ch, int pllb, uint32_t freq, uint32_t div) {
   uint32_t total = freq * div, a = total / XTAL, num = total - a * XTAL, den = XTAL;
   reduce(&num, &den);
+  if (num == den) { num = 0; a++; }
   si_pll(pllb, a, num, den);
   si_ms(ch, pllb, div, 0, 1, 0);
 }
@@ -108,12 +121,14 @@ static int8_t si_outputs = -1;   /* 1: outputs on */
 static void si_off(void) {
   if (si_outputs == 0) return;
   si_w(3, 0xFF); si_w(16, 0x80);
+  si_ctrl[0] = si_ctrl[1] = si_ctrl[2] = 0;
   si_outputs = 0;
 }
 static int si_init(void) {
   int ok = si_w(3, 0xFF);
   static const uint8_t pd[3] = {0x80, 0x80, 0x80};
   si_wn(16, pd, 3);
+  si_ctrl[0] = si_ctrl[1] = si_ctrl[2] = 0;
   si_w(183, 0xC0);                 /* crystal load */
   si_pll(0, 32, 0, 1);             /* both PLLs at 24 MHz x 32 = 768 MHz */
   si_pll(1, 32, 0, 1);
@@ -174,7 +189,7 @@ static void syn_off(void) {
 }
 static void syn_set(uint32_t f) {
   uint32_t d = 0;                                   /* output divider 2^d: the VCO runs at 2.2 .. 4.4 GHz */
-  while (d < 6 && f <= (2200000000u >> d)) d++;
+  while (d < 6 && f + IF_HZ < (2200000000u >> d)) d++;
   uint32_t r4 = 0x00855034u | (d << 20) | (f >= 1200000000u ? 8 : 0);   /* more output level higher up */
   uint32_t k = (uint32_t)((((uint64_t)f << d) + SYN_STEP / 2) / SYN_STEP);
   for (int n = 0; n < 2; n++, k += (IF_HZ / SYN_STEP) << d) {           /* signal, then signal + 150 kHz */
@@ -265,11 +280,11 @@ static void sw_source(uint32_t f) {
 #ifdef DT_FV2_REVC
 #define CYCLE  5u                /* samples in one 150 kHz cycle */
 #define NBUF   1500u             /* multiple of CYCLE, so a buffer position also tells the phase */
-#define SETTLE 75u               /* samples to skip after moving a switch (100 us) */
+#define SETTLE 150u              /* samples to skip after moving a switch (200 us) */
 #else
 #define CYCLE  10u
 #define NBUF   3000u
-#define SETTLE 150u
+#define SETTLE 300u
 #endif
 static uint16_t adc_buf[NBUF];
 static uint32_t rd;
