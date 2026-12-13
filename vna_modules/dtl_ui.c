@@ -1434,7 +1434,7 @@ static void l_move(int dir) {
 // that fits on one page keeps one row per press; the jog always moves one row.
 static void l_page(int dir) {
   int n = l_list_len();
-  if (n <= L_ROWS) { l_move(dir); return; }
+  if (n <= 2 * L_ROWS) { l_move(dir); return; }   // paging only pays on a long list; a row or two over a page steps by row
   int pages = (n + L_ROWS - 1) / L_ROWS, p = L.top / L_ROWS;
   if (dir > 0) p = (p + 1) % pages;
   else if (L.top % L_ROWS == 0) p = (p + pages - 1) % pages;
