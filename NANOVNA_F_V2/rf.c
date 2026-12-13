@@ -265,11 +265,11 @@ static void sw_source(uint32_t f) {
 #ifdef DT_FV2_REVC
 #define CYCLE  5u                /* samples in one 150 kHz cycle */
 #define NBUF   1500u             /* multiple of CYCLE, so a buffer position also tells the phase */
-#define SETTLE 75u               /* samples to skip after moving a switch (100 us) */
+#define SETTLE 150u              /* samples to skip after moving a switch (200 us) */
 #else
 #define CYCLE  10u
 #define NBUF   3000u
-#define SETTLE 150u
+#define SETTLE 300u
 #endif
 static uint16_t adc_buf[NBUF];
 static uint32_t rd;
