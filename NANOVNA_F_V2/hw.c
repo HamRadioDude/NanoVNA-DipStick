@@ -333,19 +333,54 @@ void lcd_init(void) {
 }
 
 /* The picture turned half a turn, in software: the window is mirrored to the opposite corner and
-   every drawing routine sends its pixels last to first. The panel's own orientation register is
-   left alone, so this is the same on every panel type. */
+   every drawing routine sends its pixels last to first. On its side (lcd_land) the picture is turned a
+   quarter turn the same way, by the order the pixels are sent in. The panel's own orientation
+   register is left alone, so all of this is the same on every panel type. */
 static uint8_t lcd_flipped;
 void lcd_flip_set(int on) { lcd_flipped = on ? 1 : 0; }
 int lcd_flip_get(void) { return lcd_flipped; }
 
+#ifdef DT_LAND
+uint8_t lcd_land;
+void lcd_land_set(int on) { lcd_land = on ? 1 : 0; }
+#endif
+
+void lcd_to_panel(int x, int y, int *px, int *py) {
+  int ux = x, uy = y;
+  if (lcd_land) { ux = PANEL_W - 1 - y; uy = x; }   // on its side: the picture's left edge is the panel's top
+  *px = lcd_flipped ? PANEL_W - 1 - ux : ux;
+  *py = lcd_flipped ? PANEL_H - 1 - uy : uy;
+}
+void lcd_to_logical(int px, int py, int *x, int *y) {
+  if (lcd_flipped) { px = PANEL_W - 1 - px; py = PANEL_H - 1 - py; }
+  if (lcd_land) { *x = py; *y = PANEL_W - 1 - px; }
+  else { *x = px; *y = py; }
+}
+
+// Window in panel pixels (turned over here when the picture is flipped)
 static void lcd_window(int x, int y, int w, int h) {
-  if (lcd_flipped) { x = LCD_W - x - w; y = LCD_H - y - h; }
+  if (lcd_flipped) { x = PANEL_W - x - w; y = PANEL_H - y - h; }
   int x1 = x + w - 1, y1 = y + h - 1;
   lcd_reg(0x2A00, x >> 8); lcd_reg(0x2A01, x & 0xFF); lcd_reg(0x2A02, x1 >> 8); lcd_reg(0x2A03, x1 & 0xFF);
   lcd_reg(0x2B00, y >> 8); lcd_reg(0x2B01, y & 0xFF); lcd_reg(0x2B02, y1 >> 8); lcd_reg(0x2B03, y1 & 0xFF);
   LCD_CMD = 0x2C00;
 }
+
+// The window for a w x h block at (x, y) in drawing coordinates, and the order its pixels go out in.
+// The panel fills its window a row of its own at a time. Upright that is the block's reading order
+// (index i = row * w + column), or the reverse when the picture is flipped. On its side a panel row
+// is a column of the block read upwards, columns left to right; flipped, the reverse of that.
+static void lcd_area(int x, int y, int w, int h) {
+  if (lcd_land) lcd_window(PANEL_W - y - h, x, h, w);
+  else lcd_window(x, y, w, h);
+}
+#define LCD_EMIT(w, h, PX) do { \
+    if (lcd_land) { \
+      if (!lcd_flipped) { for (int b_ = 0; b_ < (w); b_++) for (int a_ = (h) - 1; a_ >= 0; a_--) { int32_t i = (int32_t)a_ * (w) + b_; LCD_DAT = (PX); } } \
+      else { for (int b_ = (w) - 1; b_ >= 0; b_--) for (int a_ = 0; a_ < (h); a_++) { int32_t i = (int32_t)a_ * (w) + b_; LCD_DAT = (PX); } } \
+    } else if (!lcd_flipped) { for (int32_t i = 0; i < (int32_t)(w) * (h); i++) LCD_DAT = (PX); } \
+    else { for (int32_t i = (int32_t)(w) * (h) - 1; i >= 0; i--) LCD_DAT = (PX); } \
+  } while (0)
 
 void fill(int x, int y, int w, int h, uint16_t c) {
   if (x < 0) { w += x; x = 0; }
@@ -353,7 +388,7 @@ void fill(int x, int y, int w, int h, uint16_t c) {
   if (x + w > LCD_W) w = LCD_W - x;
   if (y + h > LCD_H) h = LCD_H - y;
   if (w <= 0 || h <= 0) return;
-  lcd_window(x, y, w, h);
+  lcd_area(x, y, w, h);
   for (int32_t n = (int32_t)w * h; n > 0; n--) LCD_DAT = c;
 }
 
@@ -371,7 +406,7 @@ int text_width(const dt_font_t *f, const char *s) {
 }
 
 /* alpha line buffer, so glyphs can overlap without erasing */
-#define TBUF_PX (LCD_W * 48)
+#define TBUF_PX (PANEL_W * 48)          /* the largest block of text: the same in the landscape build */
 #ifdef DT_FV2_REVC                   /* short of RAM: two pixels a byte */
 static uint8_t tbuf[TBUF_PX / 2];
 #define TB_GET(i) tb_get(i)
@@ -436,19 +471,14 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
       }
     }
   }
-  lcd_window(lft, top, bw, bh);
-  if (lcd_flipped) { for (int i = bw * bh - 1; i >= 0; i--) LCD_DAT = ramp[TB_GET(i)]; }
-  else for (int i = 0; i < bw * bh; i++) LCD_DAT = ramp[TB_GET(i)];
+  lcd_area(lft, top, bw, bh);
+  LCD_EMIT(bw, bh, ramp[TB_GET(i)]);
 }
 
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px) {
   if (w <= 0 || h <= 0) return;
-  lcd_window(x, y, w, h);
-  if (lcd_flipped) {
-    for (int32_t i = (int32_t)w * h - 1; i >= 0; i--) LCD_DAT = (uint16_t)((px[i] >> 8) | (px[i] << 8));
-    return;
-  }
-  for (int32_t n = (int32_t)w * h; n > 0; n--, px++) LCD_DAT = (uint16_t)((*px >> 8) | (*px << 8));
+  lcd_area(x, y, w, h);
+  LCD_EMIT(w, h, (uint16_t)((px[i] >> 8) | (px[i] << 8)));
 }
 
 /* ---- clock: timer 6 counts tenths of a millisecond, we add up the steps ---- */

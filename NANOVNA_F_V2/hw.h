@@ -35,8 +35,18 @@
 #define PM_AF50   0xB
 #define PM_AF2    0xA
 
-#define LCD_W 480
-#define LCD_H 800
+// The panel is 480 x 800. LCD_W and LCD_H are the screen as drawn on: the same, or, where the
+// picture can be on its side (DT_LAND: Rev.D) and is (lcd_land_set), 800 x 480.
+#define PANEL_W 480
+#define PANEL_H 800
+#ifdef DT_LAND
+extern uint8_t lcd_land;            /* 1: drawing coordinates are the panel on its side. Set with lcd_land_set(). */
+void lcd_land_set(int on);
+#else
+#define lcd_land 0
+#endif
+#define LCD_W (lcd_land ? PANEL_H : PANEL_W)
+#define LCD_H (lcd_land ? PANEL_W : PANEL_H)
 #define RGB(r, g, b) (uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3))
 #define C_BG     RGB(0, 0, 0)
 #define C_TEXT   RGB(255, 255, 255)
@@ -84,6 +94,10 @@ void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len);
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px);
 void lcd_flip_set(int on);          /* 1: everything drawn from now on is turned half a turn (ports at the bottom) */
 int lcd_flip_get(void);
+// Between a spot on the glass (panel pixels, as the touch calibration knows them) and the same spot
+// in drawing coordinates, whichever way the picture is turned
+void lcd_to_logical(int px, int py, int *x, int *y);
+void lcd_to_panel(int x, int y, int *px, int *py);
 /* Where settings and calibrations live, 2 KB sectors. Both return 1 when the flash reads back right. */
 #if defined(DT_FV2_REVC) || defined(DT_FV3)
 #define FLASH2_BASE   0x0803C000u       /* no second bank: the space after the program (see link_revc.ld) */

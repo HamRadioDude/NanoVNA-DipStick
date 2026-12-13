@@ -123,8 +123,12 @@ static uint32_t scratch[8020 / 4];
 #ifndef DT_SCALE2
 #define DT_SCALE2 2             // 3: the NanoVNA-F V2's 480 x 720 (build with dt_fonts_x15.c)
 #endif
+#ifdef DT_LAND
+#define SIM_DW (533 * DT_SCALE2 / 2)    // room for either layout of the F V2 Rev.D: 480 x 798 upright, 799 x 480 on its side
+#else
 #define SIM_DW (320 * DT_SCALE2 / 2)
-#ifdef DT_FV2
+#endif
+#if defined(DT_FV2)
 #define SIM_DH (532 * DT_SCALE2 / 2)   // the F V2's taller layout (DT_H in dt_gfx.h)
 #else
 #define SIM_DH (480 * DT_SCALE2 / 2)
@@ -351,7 +355,13 @@ static void loop_once(void) {           // one pass of the firmware's main loop
 static void shot(const char *name) {
   char path[256];
   snprintf(path, sizeof path, "out/%02d_%s.ppm", ++shot_n, name);   // screenshots go to ./out
+#ifdef DT_LAND                                                      // the size of the layout in use, a row at a time
+  FILE *f = fopen(path, "wb"); fprintf(f, "P6 %d %d 255\n", DT_DW, DT_DH);
+  for (int y = 0; y < DT_DH; y++) fwrite(fb[y], 3, DT_DW, f);
+  fclose(f);
+#else
   FILE *f = fopen(path, "wb"); fprintf(f, "P6 %d %d 255\n", SIM_DW, SIM_DH); fwrite(fb, 1, sizeof fb, f); fclose(f);
+#endif
   { char gn[64]; snprintf(gn, sizeof gn, "%02d_%s", shot_n, name); golden_add(gn, fb, sizeof fb); }
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
@@ -365,7 +375,9 @@ static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_B
 static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
 static void jog_hold(int d, int ms) { hold_mask = d > 0 ? BUTTON_UP : BUTTON_DOWN; hold_until = sim_now + ms; jog(d); hold_until = 0; }   // d > 0: down the screen (wheel signal is swapped in portrait)
 static void tap(int x, int y) {   // portrait coordinates -> landscape touch (default orientation)
-  q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; q_touch_phase = 1;
+  if (dt_land) { q_touch_x = x; q_touch_y = y; }   // in landscape the host answers in layout coordinates
+  else { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; }
+  q_touch_phase = 1;
   operation_requested |= OP_TOUCH; dt_ui_input(); loop_once();
 }
 // Press the soft key with this label (by name, so a test still presses the same key when the layout changes)
@@ -373,11 +385,21 @@ static void keyl(const char *label) {
   dt_build_model();
   int k = -1, x = -1;
   for (int i = 0; i < 5 && M.keys[i]; i++) if (!strcmp(M.keys[i], label)) k = i;
-  for (int px = 0; k >= 0 && px < 320; px++) if (dt_key_at(&M, px) == k) { x = px + 10; break; }
+  for (int px = 0; k >= 0 && px < DT_W; px++) if (dt_key_at(&M, px) == k) { x = px + 10; break; }
   if (x < 0) { printf("  FAIL no key \"%s\" on view %s\n", label, view_name[U.view]); fails++; return; }
   tap(x, DT_KEYS_Y + 16);
 }
-static void row(int i, int row_h) { tap(160, DT_STATUS_H + i * row_h + row_h / 2); }
+static int sim_list_base(void) { return U.view == V_MENU || U.view == V_ADV ? DT_MENU_ROW_H : DT_LIST_ROW_H; }
+static void row(int i, int row_h) {
+  if (dt_land) {                      // the middle of row i, wherever the landscape list put it
+    int x, y, w, h;
+    dt_list_cell(dt_list_len(), sim_list_base(), i, &x, &y, &w, &h);
+    tap(x + w / 2, y + h / 2);
+  } else tap(160, DT_STATUS_H + i * row_h + row_h / 2);
+}
+// What Settings > Screen says, as the run starts and after half a turn
+#define SIM_SCREEN_UP     (dt_land ? "Ports left" : "Ports on top")
+#define SIM_SCREEN_TURNED (dt_land ? "Ports right" : "Ports at bottom")
 static int list_row_h(void) {    // as build_list() lays a settings-style list out
   dt_build_model();
   return M.n_items * DT_LIST_ROW_H > DT_KEYS_Y - DT_STATUS_H ? (DT_KEYS_Y - DT_STATUS_H) / M.n_items : DT_LIST_ROW_H;
@@ -490,6 +512,121 @@ static void cs_shot(const char *txt, const char *name) {
   cs_file(txt, strlen(txt)); callsign_read(cs_disk_read, cs_sec);
   dt_go(V_MENU, M_CHECK); snap(name);
 }
+#ifdef DT_LAND
+// What only the landscape layout has: lists in two columns, touch geometry of its own (the rows are
+// in the left column only, the keypads and the chart in the right one), and the call sign badge.
+static void fv2_land(void) {
+  printf("Landscape layout\n");
+  { int bad = 0;
+    for (int n = 1; n <= DT_LIST_MAX; n++) for (int i = 0; i < n; i++) {
+      int x, y, w, h;
+      dt_list_cell(n, DT_LIST_ROW_H, i, &x, &y, &w, &h);
+      if (dt_list_hit(n, DT_LIST_ROW_H, x + w / 2, y + h / 2) != i || dt_list_hit(n, DT_LIST_ROW_H, x, y) != i ||
+          dt_list_hit(n, DT_LIST_ROW_H, x + w - 1, y + h - 1) != i) bad++;
+      if (x < 0 || x + w > DT_W || y < DT_STATUS_H || y + h > DT_KEYS_Y || h < 36) bad++;   // on the screen, and tall enough to tap
+    }
+    expect("every row of every list length, 1 to 12, is hit where it is drawn, clear of the status bar and the keys", bad == 0);
+    expect("beside a one-column list, and under a short one, is no row",
+           dt_list_hit(3, DT_LIST_ROW_H, DT_COL_W + 60, DT_STATUS_H + 20) == -1 && dt_list_hit(3, DT_LIST_ROW_H, 60, DT_KEYS_Y - 3) == -1);
+    expect("seven rows and more are two columns", dt_list_hit(7, DT_LIST_ROW_H, DT_COL_W + 60, DT_STATUS_H + 20) == 4 && dt_list_hit(6, DT_LIST_ROW_H, DT_COL_W + 60, DT_STATUS_H + 20) == -1); }
+
+  { // the badge: the call sign in capitals whatever the file's case, "DT" without one
+    static uint8_t bar[3][DT_PX(DT_STATUS_H)][SIM_DW][3];
+    static const char *const own[3] = {"N0CALL at home", "n0call at home", ""};
+    for (int k = 0; k < 3; k++) { strcpy(dt_owner, own[k]); dt_go(V_SETTINGS, 0); dt_build_model(); dt_render(); memcpy(bar[k], fb, sizeof bar[k]); }
+    expect("a call sign in small letters makes the same badge as one in capitals", !memcmp(bar[0], bar[1], sizeof bar[0]));
+    expect("and it is not the badge without a call sign", memcmp(bar[0], bar[2], sizeof bar[0]) != 0);
+    dt_owner[0] = 0; }
+
+  attached = PART_ANTENNA; dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
+  tap(DT_COL_W + 80, DT_CHECK_TARGET_Y + 6); expect("Antenna Check: the graph beside TARGET is not TARGET", U.view == V_CHECK);
+  tap(80, DT_CHECK_TARGET_Y + 6); expect("a tap on TARGET opens the keypad", U.view == V_KEYPAD);
+  dt_go(V_CHECK, 0); loop_once(); dt_build_model();
+  { const char *m0 = M.mode; tap(80, DT_CHECK_MODE_Y + 6); dt_build_model();
+    expect("a tap on MODE steps the mode", U.view == V_CHECK && M.mode && m0 && strcmp(M.mode, m0) != 0);
+    while (M.mode && strcmp(M.mode, m0)) { tap(80, DT_CHECK_MODE_Y + 6); dt_build_model(); } }
+  tap(DT_COL_W + 80, DT_STATUS_H + 20); expect("the hint beside the SWR is not the SWR", U.view == V_CHECK);
+  tap(80, DT_STATUS_H + 20); expect("a tap on the SWR opens the menu", U.view == V_MENU);
+
+  dt_go(V_TUNE, 0); loop_once();
+  tap(DT_COL_W + 80, DT_STATUS_H + DT_HERO_H + 6); expect("Tune: the meter beside FREQUENCY is not FREQUENCY", U.view == V_TUNE);
+  tap(80, DT_STATUS_H + DT_HERO_H + 6); expect("a tap on FREQUENCY opens the keypad", U.view == V_KEYPAD);
+  { unsigned seen = 0; int left = 0;      // every key of the frequency keypad can be reached, all of them in the right column
+    static const char keys[] = "123456789.0<";
+    for (int y = DT_STATUS_H; y < DT_KEYS_Y; y += 6) for (int x = 0; x < DT_W; x += 6) {
+      char c = dt_kp_key_at(x, y);
+      if (!c) continue;
+      if (x <= DT_COL_W) left++;
+      seen |= 1u << (strchr(keys, c) - keys);
+    }
+    expect("the frequency keypad has its twelve keys, in the right column", seen == 0xFFF && !left); }
+  snap("land_keypad");
+
+  dt_go(V_CABLE, 0); loop_once();
+  tap(DT_COL_W + 80, DT_CABLE_COAX_Y + 6); expect("Cable Check: the text beside COAX is not COAX", !U.cab_pick);
+  tap(80, DT_CABLE_COAX_Y + 6); expect("a tap on COAX opens the list of cables", U.view == V_CABLE && U.cab_pick);
+  snap("land_coax_sheet");
+  { int n = M.coax_n, hx[DT_COAX_LIST_MAX], hy[DT_COAX_LIST_MAX], found = 0;
+    for (int i = 0; i < DT_COAX_LIST_MAX; i++) hx[i] = -1;
+    for (int y = DT_STATUS_H; y < DT_KEYS_Y; y += 4) for (int x = 0; x < DT_W; x += 4) {
+      int i = dt_coax_hit(&M, x, y);
+      if (i >= 0 && i < DT_COAX_LIST_MAX && hx[i] < 0) { hx[i] = x + 6; hy[i] = y + 6; found++; }
+    }
+    expect("every cable in the list can be tapped", n > 6 && found == n);
+    expect("the heading of the list is not a cable, and the keys are outside it", dt_coax_hit(&M, 40, DT_STATUS_H + 12) == -1 && dt_coax_hit(&M, 40, DT_KEYS_Y + 10) == -2);
+    int pick = n - 1;                      // the last one: bottom of the second column
+    tap(hx[pick], hy[pick]); dt_build_model();
+    expect("a tap on a cable chooses that cable", !U.cab_pick && !strcmp(M.cab_coax, M.coax_name[pick])); }
+  keyl("COAX"); keyl("CUSTOM"); expect("CUSTOM opens the velocity factor keypad", U.vf_edit);
+  snap("land_vf_keypad");
+  { unsigned seen = 0; int left = 0;
+    for (int y = DT_STATUS_H; y < DT_KEYS_Y; y += 6) for (int x = 0; x < DT_W; x += 6) {
+      int k = dt_vf_key_at(x, y);
+      if (k < 0) continue;
+      if (x <= DT_COL_W || k > 11) left++;
+      seen |= 1u << k;
+    }
+    expect("the velocity factor keypad has its twelve keys, in the right column", seen == 0xFFF && !left); }
+  keyl("CANCEL");
+
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_chart_open(DT_CHART_SWR); loop_once(); dt_build_model();
+  expect("SWR chart: its left and right edges are the first and last points, the marker panel is not the chart",
+         M.chart_n > 2 && dt_chart_hit(&M, DT_CHART_PX, DT_CHART_PY + 20) == 0 &&
+         dt_chart_hit(&M, DT_CHART_PX + DT_CHART_PW - 1, DT_CHART_PY + 20) == M.chart_n - 1 && dt_chart_hit(&M, 60, DT_CHART_PY + 20) == -1);
+  { int want = M.chart_n / 2; tap(DT_CHART_PX + want * (DT_CHART_PW - 1) / (M.chart_n - 1) + 1, DT_CHART_PY + 40);
+    expect("a tap on the chart puts the marker there", U.mk == want); }
+
+  // States the walk above does not pass through. The model is filled in by hand and drawn as it is
+  // (dt_render would build it again from the simulator's state): each must fit the display list, and
+  // each is saved as a screenshot to look at.
+#define LAND_DRAW(name) do { dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush); \
+                             expect(name, !dt_gfx_overflow()); shot(name); } while (0)
+  dt_go(V_CHECK, 0); loop_once(); dt_render();
+  { dt_model_t k = M;
+    M.flags |= DTM_OPEN; LAND_DRAW("land_check_no_load");
+    M = k; M.uncal = 1; M.t_swr = 12; M.swr = 12; M.flags |= DTM_DIP_ABOVE; LAND_DRAW("land_check_uncal_hi");
+    M = k; M.target = 2999990000u; M.f_dip = 1234560000u; M.f0 = 1000000000u; M.f1 = 3000000000u; M.band = "23cm"; LAND_DRAW("land_check_ghz_far_dip");
+    M = k; }
+  dt_go(V_TUNE, 0); loop_once(); dt_render();
+  { dt_model_t k = M;
+    M.swr = 2.71f; M.r = 1250; M.x = -1885.5f; M.tune_f = 1296100000u; M.tune_best = 1.31f; M.stars = 1; LAND_DRAW("land_tune_long_values");
+    M = k; }
+  dt_go(V_CABLE, 0); loop_once(); dt_render();
+  { dt_model_t k = M;
+    M.cab_flags = 0x01; M.cab_busy = 0; M.cab_feet = 1; M.cab_len = 100.0f; M.coax_open = 0; M.vf_edit = 0; LAND_DRAW("land_cable_100m");
+    M = k; }
+  dt_go(V_SETTINGS, 0); dt_render();
+  { dt_model_t k = M;         // a list like Saved Results at its longest: ten rows, long names, values and ratings
+    static const char *const lab[10] = {"#1  20m", "#2  ADS-B 1090", "#3  GMRS/FRS", "#4  LoRa 915", "#5  1.25m", "#6  160m", "#7  70cm", "#8  ADS-B 978", "#9  Airband", "#10  ADS-B 1090"};
+    M.title = "SAVED RESULTS"; M.n_items = 10; M.sel = 9; M.numbered = 0; M.note = NULL;
+    for (int i = 0; i < 10; i++) { M.items[i] = (dt_item_t){lab[i], "1.20 " MDOT " 1090.00", 1, 0, 5}; }
+    LAND_DRAW("land_list_long_labels");
+    M = k; }
+#undef LAND_DRAW
+  dt_go(V_MENU, M_CHECK);
+}
+#endif
+
 static void fv2_callsign(void) {
   static const char ex[] = "N0CALL Alexander Example alex@example.com", fifty[] = "12345678901234567890123456789012345678901234567890!";
   printf("callsign.txt\n");
@@ -598,7 +735,7 @@ static int dt_sim_fv2(void) {
   { const char *t = "14.074"; dt_build_model(); keyl("FREQ");
     for (; *t; t++) { char c = *t; int done = 0;
       for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
-        for (int kx = 20; kx < 320 && !done; kx += 106) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
+        for (int kx = 20; kx < DT_W && !done; kx += 20) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
   expect("number pad open with 14.074 typed", U.view == V_KEYPAD && !strcmp(U.kp, "14.074"));
   snap("fv2_keypad");
   keyl("MHz"); expect_view(V_TUNE, 0);
@@ -636,7 +773,7 @@ static int dt_sim_fv2(void) {
       if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip") ||
           !strcmp(M.items[i].label, "Screen") || !strcmp(M.items[i].label, "Firmware update")) other++;
 #ifdef DT_FV2_REVD
-    expect("eight settings: Brightness and Screen, and none for hardware the F V2 lacks", M.n_items == 8 && other == 2 && !strcmp(M.items[S_BRIGHT].label, "Brightness") && !strcmp(M.items[S_SCREEN].label, "Screen") && !strcmp(M.items[S_SCREEN].value, "Ports on top")); }
+    expect("eight settings: Brightness and Screen, and none for hardware the F V2 lacks", M.n_items == 8 && other == 2 && !strcmp(M.items[S_BRIGHT].label, "Brightness") && !strcmp(M.items[S_SCREEN].label, "Screen") && !strcmp(M.items[S_SCREEN].value, SIM_SCREEN_UP)); }
   { // every entry the F V2 does not list still has a place inside the list's storage
     static const int hidden[] = {S_GEN, S_BACKUP, S_RESTORE, S_DFU};
     int inside = 1;
@@ -652,12 +789,28 @@ static int dt_sim_fv2(void) {
     expect("brightness steps 25, 50, 75, 100 and wraps", ok && !strcmp(M.items[S_BRIGHT].value, "25%"));
     while (config._brightness != 100) push();
     dt_go(V_SETTINGS, 0); dt_build_model(); }
-  { // Screen: ports at bottom. The picture is turned by the board code; here, that touch and keys follow.
-    // A finger on the glass is reported in the panel's own coordinates (as tap() gives them), so a
-    // target drawn at (x, y) is, with the picture turned, under the finger at (319 - x, DT_H - 1 - y).
+  { // Screen: each press is a quarter turn (ports on top, left, at the bottom, right), so the layout
+    // changes to the other one and back on the way to half a turn. The picture is turned by the board
+    // code; here, that the layout, touch and keys follow.
+    int land0 = dt_land;
     dt_go(V_SETTINGS, S_SCREEN); push(); dt_build_model();
-    expect("Screen turns to ports at bottom", (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) && rotation == DT_ROT_PORTRAIT_ALT && !strcmp(M.items[S_SCREEN].value, "Ports at bottom"));
+    expect("Screen: one press is a quarter turn, to the other layout", dt_land == !land0 && U.view == V_SETTINGS && U.sel == S_SCREEN &&
+           !strcmp(M.items[S_SCREEN].value, land0 ? "Ports at bottom" : "Ports left") && DT_W == (dt_land ? 533 : 320) && DT_H == (dt_land ? 320 : 532));
+    snap("fv2_settings_quarter_turn");
+    { int bad = 0;                            // in this other layout every settings row is still where a tap finds it
+      for (int i = 0; i < S_COUNT; i++) {
+        int x, y, w, h;
+        dt_list_cell(S_COUNT, DT_LIST_ROW_H, i, &x, &y, &w, &h);
+        if (dt_list_hit(S_COUNT, DT_LIST_ROW_H, x + w / 2, y + h / 2) != i || x + w > DT_W || y + h > DT_KEYS_Y) bad++;
+      }
+      expect("the other layout's rows are hit where they are drawn", bad == 0); }
+    push(); dt_build_model();
+    expect("a second press: the first layout again, half a turn round", dt_land == land0 && (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) && rotation == DT_ROT_PORTRAIT_ALT && !strcmp(M.items[S_SCREEN].value, SIM_SCREEN_TURNED));
     int rh = list_row_h(), wrong = 0;
+    // Upright, a finger on the glass is reported in the panel's own coordinates (as tap() gives them),
+    // so a target drawn at (x, y) is, with the picture turned, under the finger at (319 - x, DT_H - 1 - y).
+    // In landscape the host turns the touch itself (fv2_hw_test.c): nothing differs here but the keys.
+    if (!dt_land) {
 #define TURNED_TAP(x, y) tap(DT_W - 1 - (x), DT_H - 1 - (y))
     dt_go(V_SETTINGS, 0);
     TURNED_TAP(160, DT_STATUS_H + S_JOG * rh + rh / 2);
@@ -673,14 +826,15 @@ static int dt_sim_fv2(void) {
     { dt_build_model();
       int k = -1, x = -1;
       for (int i = 0; i < 5 && M.keys[i]; i++) if (!strcmp(M.keys[i], "BACK")) k = i;
-      for (int px = 0; k >= 0 && px < 320; px++) if (dt_key_at(&M, px) == k) { x = px + 10; break; }
+      for (int px = 0; k >= 0 && px < DT_W; px++) if (dt_key_at(&M, px) == k) { x = px + 10; break; }
       TURNED_TAP(x, DT_H - 3);                // the last lines of the 532-line layout, past line 480
       expect("turned: the BACK key is reached at the very bottom of the layout", x >= 0 && U.view == V_SETTINGS); }
 #undef TURNED_TAP
+    }
     dt_go(V_SETTINGS, 2); jog(1);
     expect("turned: the same key now moves the other way", U.sel == 1);
-    dt_go(V_SETTINGS, S_SCREEN); push(); dt_build_model();
-    expect("and back to ports on top", !(DT_CFG_FLAGS & DT_FLAG_ROT_ALT) && rotation == DT_ROT_PORTRAIT);
+    dt_go(V_SETTINGS, S_SCREEN); push(); push(); dt_build_model();
+    expect("two more presses: back where it started", dt_land == land0 && !(DT_CFG_FLAGS & DT_FLAG_ROT_ALT) && rotation == DT_ROT_PORTRAIT && !strcmp(M.items[S_SCREEN].value, SIM_SCREEN_UP));
     dt_go(V_SETTINGS, 2); jog(1);
     expect("upright: that key moves down the list", U.sel == 3);
     dt_go(V_SETTINGS, 0); dt_build_model(); }
@@ -713,6 +867,9 @@ static int dt_sim_fv2(void) {
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
   fv2_callsign();
+#ifdef DT_LAND
+  if (dt_land) fv2_land();
+#endif
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
@@ -720,6 +877,9 @@ static int dt_sim_fv2(void) {
 #endif
 
 int main(int argc, char **argv) {
+#ifdef DT_LAND
+  if (argc > 1 && !strcmp(argv[1], "--land")) dt_land = 1;   // the same run against the landscape layout
+#endif
 #if defined(DT_FV2)
   return dt_sim_fv2();
 #elif defined(DT_V2)
@@ -871,7 +1031,7 @@ int main(int argc, char **argv) {
   expect("the opening tap typed nothing", !U.kp[0]);
   { const char *t = "14.2"; for (; *t; t++) { char c = *t; int done = 0;
       for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
-        for (int kx = 20; kx < 320 && !done; kx += 106) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
+        for (int kx = 20; kx < DT_W && !done; kx += 20) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
   expect("typed 14.2", !strcmp(U.kp, "14.2"));
   dt_build_model(); dt_render(); expect("keypad_target fits its display list", !dt_gfx_overflow()); shot("keypad_target");
   keyl("MHz"); expect("MHz: back in Antenna Check with the target at 14.200", U.view == V_CHECK && dt_target_freq == 14200000);
@@ -1005,7 +1165,7 @@ int main(int argc, char **argv) {
   expect("still sweeping one frequency (Tune Mode kept)", sweep_points == SWEEP_POINTS_MIN);
   { const char *t = "14.0744"; for (; *t; t++) { char c = *t; int done = 0;
       for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
-        for (int kx = 20; kx < 320 && !done; kx += 106) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
+        for (int kx = 20; kx < DT_W && !done; kx += 20) if (dt_kp_key_at(kx, ky + 30) == c) { tap(kx, ky + 30); done = 1; } } }
   expect("typed text", !strcmp(U.kp, "14.0744"));
   tap(266, DT_KP_Y + 3 * DT_KP_ROW_H + 30); expect("backspace", !strcmp(U.kp, "14.074"));
   tap(20, DT_KP_Y + 3 * DT_KP_ROW_H + 30); expect("only one decimal point", !strcmp(U.kp, "14.074"));

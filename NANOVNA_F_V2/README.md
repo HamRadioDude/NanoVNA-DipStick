@@ -42,8 +42,11 @@ screen before installing: the Hardware line says `Rev.C` or `Rev.D`. See
 Working: Antenna Check, Multi-band Scan, Tune Mode, Cable Check, Coax Test, the
 charts, the open / short / load calibration wizard, saved results, settings.
 
-Not yet: brightness control (the backlight is full on), USB, PORT 2 (S21),
-turning the screen over.
+Also working on Rev.D: brightness (Settings > Brightness) and four ways round
+(Settings > Screen): upright or on its side, each either way up. On its side
+every screen has a landscape layout of its own (see "Held on its side" below).
+
+Not yet: USB, PORT 2 (S21).
 
 ## Installing, and going back
 
@@ -112,16 +115,31 @@ back. Touch works everywhere too. The first start asks for three taps to line
 the touch panel up. Then start with **Calibrate**: nothing is calibrated out of
 the box.
 
-### Your call sign on the main menu
+### Brightness and which way up (Rev.D)
 
-As with the stock firmware, put a text file called `callsign.txt` on the update
-drive (the one `update.bin` goes on, see *Installing*) and switch the unit off
-and on. Its text appears on the main menu, above the keys. Up to 50 characters,
-plain letters without accents; a longer file is ignored, as stock does. For
-example: `N0CALL Alex alex@example.com`. Delete the file to remove the line.
-DipStick only reads the drive, it never writes to it. Tested on a Rev.C unit and
-on a Rev.D unit. The F V3 build leaves it out for now: how that unit's drive
-chip is wired has not been checked.
+- **Settings > Brightness** steps 25, 50, 75 and 100 %. The backlight is switched
+  at 20 kHz, a frequency whose harmonics the receiver's readings cancel out.
+- **Settings > Screen** turns the picture a quarter turn each press: `Ports on
+  top`, `Ports left`, `Ports at bottom`, `Ports right`. Touch and the keys turn
+  with it, and so does the start screen.
+- **Safe start:** hold the **left** key while switching on. The unit starts at full
+  brightness with the picture the usual way up, whatever is saved, and says so.
+  Nothing is saved by this alone; the next setting you change is saved as usual.
+- Going back to an older version is safe with the picture turned: older versions
+  cannot turn it, so the setting is kept where they do not look, and they start
+  upright.
+
+### Held on its side (Rev.D)
+
+With `Ports left` or `Ports right` every screen is laid out again for the panel
+on its side, 800 x 480: the number that matters and its rows on the left, the
+graph, chart, keypad or instructions on the right, and the keys along the
+bottom. Your call sign (see below) is the badge at the top left of every screen.
+The `HUD` theme was drawn for it and is there upright as well.
+
+| | | |
+|---|---|---|
+| ![Main menu](../doc/dt-fv2/land-menu.png) | ![Antenna Check](../doc/dt-fv2/land-antenna-check.png) | ![Smith chart](../doc/dt-fv2/land-smith.png) |
 
 ## Building
 
@@ -130,6 +148,11 @@ Needs only `arm-none-eabi-gcc` (with newlib-nano):
     make -C NANOVNA_F_V2
 
 The result is `NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-<version>.bin`, for Rev.D.
+
+The screens and the board's drawing code are tested on a PC (see
+`.github/workflows/ci.yml`): `tools/sim/dt_sim.c` runs every screen, and again in
+the landscape layout with `--land`, and `tools/sim/fv2_hw_test.c` runs the F V2's
+own drawing code against a simulated panel, upright, on its side and turned over.
 
 **Rev.C** has a different processor (64 KB RAM) and screen, so it needs its own
 build: `make -C NANOVNA_F_V2 REVC=1`, giving `NanoVNA-FV2-RevC_DipStick-<version>.bin`.
@@ -237,7 +260,8 @@ firmware's settings `0x08048000` to `0x0807FFFF`, second bank `0x08080000` (512 
 |---|---|
 | Keys left / middle / right (pressed = high) | PC9 / PC8 / PC7 |
 | LCD data, control | FSMC: PD0, 1, 4, 5, 7, 8, 9, 10, 11, 14, 15 and PE7 to PE15 |
-| LCD reset / backlight (timer 1 channel 3) | PD13 / PA10 |
+| LCD reset | PD13 |
+| Backlight (timer 2 channel 3; PA10 is kept high as well) | PA2 |
 | Touch SCK / MISO / MOSI / select | PB3 / PB4 / PB5 / PD6 |
 | SPI flash select | PE1 |
 | Battery, half its voltage (ADC channel 10) | PC0 |
