@@ -182,9 +182,11 @@ int dt_list_hit(int n, int base_h, int x, int y) {
 }
 
 // Room for row i's label, between its number and its value. *stars: the rating fits as well.
+// The selected row's arrow is allowed for on every row, so the list's font does not change as the
+// selection moves over its tightest row.
 static int list_room(const dt_model_t *m, int i, int w, bool *stars) {
   const dt_item_t *it = &m->items[i];
-  int room = w - (LPAD + 2) - (m->numbered ? 22 : 0) - 10 - (i == m->sel ? 16 : 0);
+  int room = w - (LPAD + 2) - (m->numbered ? 22 : 0) - 10 - 16;
   if (it->value) room -= dt_text_width(&dt_font_small, it->value) + 10;
   // The rating only where the smallest label still fits beside it ("#10  ADS-B 1090" does not)
   *stars = it->value && it->stars && dt_text_width(&dt_font_small, it->label) <= room - (5 * 12 + 6);
@@ -881,6 +883,8 @@ int dt_chart_hit(const dt_model_t *m, int x, int y) {
   return best;
 }
 
+#include "dt_chart_s21.inc"
+
 static void build_chart(const dt_model_t *m) {
   char b1[24], b2[24];
   int y = CY0, pw = CH_PANEL_W;
@@ -892,6 +896,16 @@ static void build_chart(const dt_model_t *m) {
     dt_text(LPAD, y + 24, &dt_font_big, T->strong, DT_LEFT, dt_strdup(b1));
     (void)p;
     dt_text(LPAD, y + 50, &dt_font_small, T->muted, DT_LEFT, "MHz");
+    if (m->chart == DT_CHART_S21) {                    // through: gain and phase at the marker
+      dt_text(LPAD, y + 76, &dt_font_small, T->muted, DT_LEFT, "GAIN, dB");
+      dt_fmt_fixed(b2, m->s21_db, 1);                  // (a plain "-": the title font has no proper minus sign)
+      dt_text(LPAD, y + 90, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b2));
+      dt_text(LPAD, y + 134, &dt_font_small, T->muted, DT_LEFT, "PHASE");
+      p = b1; if (m->s21_ph < 0) p = cat(p, MINUS);
+      p = dt_fmt_fixed(p, m->s21_ph < 0 ? -m->s21_ph : m->s21_ph, 1); cat(p, "\x82");
+      dt_text(LPAD, y + 150, &dt_font_body, T->text, DT_LEFT, dt_strdup(b1));
+      dt_text(LPAD, y + 176, &dt_font_body, m->s21_norm ? T->good : T->warn, DT_LEFT, m->s21_norm ? "normalized" : "raw");
+    } else {
     dt_text(LPAD, y + 76, &dt_font_small, T->muted, DT_LEFT, "SWR");
     if (m->swr < 9.995f) dt_fmt_fixed(b2, m->swr, 2); else strcpy(b2, "HI");
     dt_text(LPAD, y + 90, &dt_font_title, m->swr <= 1.5f ? T->good : m->swr <= 2 ? T->text : T->warn, DT_LEFT, dt_strdup(b2));
@@ -905,12 +919,14 @@ static void build_chart(const dt_model_t *m) {
       p = cat(b2, "RL "); p = dt_fmt_fixed(p, -20.0f * log10f(g), 1); cat(p, " dB");
       dt_text(LPAD, y + 192, &dt_font_body, T->muted, DT_LEFT, dt_strdup(b2));
     }
+    }
   } else
     dt_text(LPAD, y + 30, &dt_font_body, T->para, DT_LEFT, "Sweeping...");
   if (m->note) wrap(LPAD, CY1 - 42, pw - 2 * LPAD, &dt_font_small, T->muted, m->note, 14);   // clear of the corner bracket
   switch (m->chart) {
     case DT_CHART_SMITH: build_smith(m); break;
     case DT_CHART_RX:    build_rx_chart(m); break;
+    case DT_CHART_S21:   build_s21_chart(m); break;
     default:             build_swr_chart(m); break;
   }
   l_keys(m);

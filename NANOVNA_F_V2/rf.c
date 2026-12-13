@@ -235,11 +235,17 @@ static void hmc_init(void) {
   delay_ms(100);
   PIN_LO(GPIOE, 2); PIN_LO(GPIOE, 6); PIN_LO(GPIOE, 4); PIN_LO(GPIOE, 5);
   delay_ms(5);
-  PIN_HI(GPIOE, 2); PIN_HI(GPIOE, 6); PIN_HI(GPIOE, 4); PIN_HI(GPIOE, 5);
+  /* The chips take their serial mode from which of the two lines rises first: enable, then clock,
+     clearly apart (they used to go up within nanoseconds of each other, on slow pin drivers). */
+  PIN_HI(GPIOE, 2); PIN_HI(GPIOE, 6);
   udelay(5);
-  hmc_setup(0); hmc_on[0] = 1;
+  PIN_HI(GPIOE, 4); PIN_HI(GPIOE, 5);
+  udelay(5);
+  hmc_setup(0);
   delay_ms(100);
-  hmc_setup(1); hmc_on[1] = 1;
+  hmc_setup(1);
+  /* hmc_on stays "not known": the first hmc_enable writes the VCO on or off, whatever it is. A chip
+     that kept its supply through a restart can still be off from the last low-band sweep. */
 }
 #endif
 
@@ -431,6 +437,57 @@ int rf_measure_s11(cf_t *g, uint32_t n) {
   g->re = (dut.re * ref.re + dut.im * ref.im) / d;
   g->im = (dut.im * ref.re - dut.re * ref.im) / d;
   return 1;
+}
+
+/* Through (S21), experimental. From the pin notes at the top: PA5 = 0, PB0 = 1 puts PORT 2 on the
+   receiver in place of the bridge. The reference is read first, through the bridge as for
+   reflection. Then the bridge is set to "test port", so that the signal leaves by PORT 1 (in
+   "reference" it does not: on a Rev.D unit a cable between the ports then read 58 dB down, and
+   about 12 dB up once this was done), the receiver's input is moved to PORT 2, the gain raised if
+   asked for, and after a longer settle (the switches and the gain stage have moved) the same number
+   of samples is taken. Gain and input go back before returning, so the next reflection reading
+   finds them as it expects. Measured on that unit with a short cable, 5 to 134 MHz: at gain 0 the
+   converter is used to about a third of its range; gains 1 and 3 overload it, so 0 is the default.
+   The ratio is raw: cable, switch and gain step are all in it. A through normalization (cable
+   between the ports) divides them out. */
+static uint8_t s21_gain;
+void rf_s21_gain(int g) { s21_gain = (uint8_t)(g & 3); }
+int rf_measure_s21(cf_t *t, uint32_t n) {
+  cf_t ref, thr;
+  adc_dead = 0;
+  sw_bridge(SW_REF); rd = adc_wr();
+  adc_skip(SETTLE); adc_acc(n, &ref, 0, 0);
+  sw_bridge(SW_DUT);                                 /* the signal out of PORT 1 */
+  PIN_LO(GPIOA, 5); PIN_HI(GPIOB, 0);                /* receiver to PORT 2 */
+  uint32_t c1 = G_ODR(GPIOC) & 2u, c2 = G_ODR(GPIOC) & 4u;   /* the gain as it was (sw_source set it) */
+  if (s21_gain) { PIN_SET(GPIOC, 1, s21_gain & 1); PIN_SET(GPIOC, 2, s21_gain & 2); }
+  adc_skip(4 * SETTLE); adc_acc(n, &thr, 0, 0);
+  PIN_SET(GPIOC, 1, c1); PIN_SET(GPIOC, 2, c2);
+  sw_bridge(SW_DUT);                                 /* receiver back on the bridge */
+  adc_skip(SETTLE);                                  /* and settled there, should a reflection reading follow at once */
+  float d = ref.re * ref.re + ref.im * ref.im;
+  if (adc_dead || d <= 0) { t->re = t->im = 0; return 0; }
+  t->re = (thr.re * ref.re + thr.im * ref.im) / d;
+  t->im = (thr.im * ref.re - thr.re * ref.im) / d;
+  return 1;
+}
+
+float rf_level_db(const cf_t *z, uint32_t n);
+void rf_probe(rf_probe_t *p, uint32_t n) {
+  cf_t z;
+  adc_dead = 0;
+  sw_bridge(SW_REF); rd = adc_wr();
+  adc_skip(SETTLE); adc_acc(n, &z, &p->lo[0], &p->hi[0]); p->db[0] = rf_level_db(&z, n);
+  sw_bridge(SW_DUT);
+  adc_skip(SETTLE); adc_acc(n, &z, &p->lo[1], &p->hi[1]); p->db[1] = rf_level_db(&z, n);
+  PIN_LO(GPIOA, 5); PIN_HI(GPIOB, 0);                /* receiver to PORT 2, as rf_measure_s21 does */
+  uint32_t c1 = G_ODR(GPIOC) & 2u, c2 = G_ODR(GPIOC) & 4u;
+  if (s21_gain) { PIN_SET(GPIOC, 1, s21_gain & 1); PIN_SET(GPIOC, 2, s21_gain & 2); }
+  adc_skip(4 * SETTLE); adc_acc(n, &z, &p->lo[2], &p->hi[2]); p->db[2] = rf_level_db(&z, n);
+  PIN_SET(GPIOC, 1, c1); PIN_SET(GPIOC, 2, c2);
+  sw_bridge(SW_DUT);
+  adc_skip(SETTLE);
+  p->ok = !adc_dead;
 }
 
 float rf_level_db(const cf_t *z, uint32_t n) {
