@@ -497,6 +497,9 @@ static void fv2_callsign(void) {
   cs_mkdisk(8, "CALLSIGNTXT", ex, strlen(ex)); expect("read from a drive with a partition table", cs_is(ex));
   cs_mkdisk(0, "CALLSIG2TXT", ex, strlen(ex)); expect("another file is not shown", cs_is(""));
   cs_file(fifty, 50); { char w[51]; memcpy(w, fifty, 50); w[50] = 0; expect("50 characters are shown", cs_is(w)); }
+  { char w52[53]; memcpy(w52, fifty, 50); w52[50] = '\r'; w52[51] = '\n'; w52[52] = 0;
+    char w[51]; memcpy(w, fifty, 50); w[50] = 0;
+    cs_file(w52, 52); expect("50 characters plus CRLF are shown", cs_is(w)); }
   cs_file(fifty, 51); expect("51 are not", cs_is(""));
   cs_file("", 0); expect("an empty file shows nothing", cs_is(""));
   { const char *t = "\xEF\xBB\xBF N0CALL\r\nAl\xC3\xA9x\t\x01 X\r\n"; cs_file(t, strlen(t));

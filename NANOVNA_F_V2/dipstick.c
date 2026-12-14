@@ -312,6 +312,7 @@ static bool sweep(bool break_on_operation) {
       apply_error_term(d, c);
     }
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
+    if ((i & 15) == 0) (void)now_ms();
     if (break_on_operation) {
       input_poll();
       if (operation_requested) return false;
@@ -529,17 +530,17 @@ static void ui_touch_cal_exec(void) {
   }
   for (int s = 0; s < 3; s++) {
     cross(tx[s], ty[s], C_ACCENT);
-    int held = 0, x = 0, y = 0;
+    int held = 0, x = 0, y = 0, sx = 0, sy = 0;
     while (held < 8) {
       if (buttons()) { while (buttons()) chThdSleepMilliseconds(10); goto out; }
       int rx, ry;
       if (touch_raw(&rx, &ry)) {
-        if (held && (abs(rx - x) > 120 || abs(ry - y) > 120)) held = 0;
-        x = rx; y = ry; held++;
-      } else held = 0;
+        if (held && (abs(rx - x) > 120 || abs(ry - y) > 120)) { held = 0; sx = sy = 0; }
+        x = rx; y = ry; sx += rx; sy += ry; held++;
+      } else { held = 0; sx = sy = 0; }
       chThdSleepMilliseconds(8);
     }
-    raw[s][0] = x; raw[s][1] = y;
+    raw[s][0] = sx / 8; raw[s][1] = sy / 8;
     cross(tx[s], ty[s], C_GOOD);
     int rx, ry;
     while (touch_raw(&rx, &ry)) chThdSleepMilliseconds(10);
@@ -555,6 +556,10 @@ static void ui_touch_cal_exec(void) {
       config.touch[3] = raw[0][uy]; config.touch[4] = by;
       config.touch_ok = 1;
       config_save();
+    } else {
+      fill(0, 500, LCD_W, 80, C_BG);
+      text(LCD_W / 2, 520, &dt_font_body, C_BAD, C_BG, 1, "Touch calibration failed - try again");
+      chThdSleepMilliseconds(1200);
     }
   }
 out:
@@ -646,8 +651,7 @@ int main(void) {
     text(LCD_W / 2, 466, &dt_font_body, m.ok ? C_TEXT : C_BAD, C_BG, 1, m.ok ? b : "Signal check: no samples");
   }
   delay_ms(4000);
-#endif
-#ifdef DT_FV2_REVC
+#elif !defined(DT_FV3)
   if (!(rf & RF_SI5351_FOUND)) {            // carry on: the screens can still be tried
     text(LCD_W / 2, 440, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
     delay_ms(3000);
@@ -667,7 +671,9 @@ int main(void) {
   dt_ui_start();
   redraw_request = REDRAW_ALL;
   for (;;) {
-    bool completed = sweep(true);
+    bool live = U.view == V_CHECK || U.view == V_CHART || U.view == V_TUNE;
+    bool completed = live ? sweep(true) : false;
+    if (!live) chThdSleepMilliseconds(10);
     input_poll();
     dt_ui_input();
     operation_requested = OP_NONE;

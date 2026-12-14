@@ -378,19 +378,19 @@ void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px) {
   for (int32_t n = (int32_t)w * h; n > 0; n--, px++) LCD_DAT = (uint16_t)((*px >> 8) | (*px << 8));
 }
 
-/* ---- clock: timer 6 counts tenths of a millisecond, we add up the steps ---- */
+/* ---- clock: timer 6 counts quarter milliseconds (16.38 s wrap), we add up the steps ---- */
 #define RCC_APB1ENR REG(0x4002101C)
 #define TIM6_CR1    REG(0x40001000)
 #define TIM6_EGR    REG(0x40001014)
 #define TIM6_CNT    REG(0x40001024)
 #define TIM6_PSC    REG(0x40001028)
 #define TIM6_ARR    REG(0x4000102C)
-static uint32_t t_acc;       /* tenths of a millisecond since start */
+static uint32_t t_acc;       /* quarter milliseconds since start */
 static uint16_t t_last;
 void time_init(void) {
   RCC_APB1ENR |= 1u << 4;
   TIM6_CR1 = 0;
-  TIM6_PSC = cpu_hz / 10000u - 1;     /* the timer clock equals the core clock here */
+  TIM6_PSC = cpu_hz / 4000u - 1;      /* 4 kHz: exact integer at 168, 84 and 64 MHz */
   TIM6_ARR = 0xFFFF;
   TIM6_EGR = 1;
   TIM6_CR1 = 1;
@@ -400,7 +400,8 @@ uint32_t now_ms(void) {
   uint16_t c = (uint16_t)TIM6_CNT;
   t_acc += (uint16_t)(c - t_last);
   t_last = c;
-  return t_acc / 10u;
+  IWDG_KR = 0xAAAA;
+  return t_acc / 4u;
 }
 
 /* ---- touch panel (XPT2046 type), bit-banged: SCK PB3, MISO PB4, MOSI PB5, CS PD6 ---- */
@@ -556,7 +557,7 @@ int bat_pin_mv(void) {
     wait_set(&ADC2_SR, 2, 2, 200000);
     sum += ADC2_DR & 0xFFF;
   }
-  return sum / 16 * 3300 / 4095;
+  return sum * 3300 / (16 * 4095);
 }
 
 /* ---- small number formatting (no printf) ---- */

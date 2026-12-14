@@ -128,7 +128,7 @@ static void si_set(uint32_t freq) {
   uint8_t rdiv = 0; uint32_t mul = 1;
   if (freq <= 500000u) { rdiv = 0x60; mul = 64; }          /* extra divide by 64 */
   else if (freq <= 4000000u) { rdiv = 0x30; mul = 8; }     /* extra divide by 8 */
-  int band = freq <= 100000000u ? 0 : 1;
+  int band = freq <= 95000000u ? 0 : freq <= 100000000u ? 1 : 2;
   int changed = band != si_band || si_outputs != 1;
   if (changed) si_off();
   if (band == 0) {
@@ -136,9 +136,10 @@ static void si_set(uint32_t freq) {
     si_out_fixedpll(0, 0, XTAL * 32, ofreq * mul, rdiv);
     si_out_fixedpll(1, 0, XTAL * 32, freq * mul, rdiv);
   } else {
-    si_out_tunedpll(0, 0, ofreq, 6);
-    si_out_tunedpll(1, 1, freq, 6);
-    si_out_fixedpll(2, 1, freq * 6, 8000000u, 0);
+    uint32_t div = band == 1 ? 8 : 6;
+    si_out_tunedpll(0, 0, ofreq, div);
+    si_out_tunedpll(1, 1, freq, div);
+    si_out_fixedpll(2, 1, freq * div, 8000000u, 0);
   }
   if (changed) {
     si_w(177, 0xAC);               /* restart both PLLs */
@@ -271,7 +272,7 @@ static void sw_source(uint32_t f) {
 #define NBUF   3000u
 #define SETTLE 150u
 #endif
-static uint16_t adc_buf[NBUF];
+static volatile uint16_t adc_buf[NBUF];
 static uint32_t rd;
 static int adc_dead;
 #ifdef DT_FV2_REVC
