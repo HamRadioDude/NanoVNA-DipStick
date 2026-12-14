@@ -15,6 +15,11 @@ DEFS   += -DDT_FV2_REVC
 BOARD   = FV2-RevC
 LD      = link_revc.ld
 endif
+ifeq ($(LCDTEST),1)
+# Rev.C test build for a screen that reads ID 00 00 00 (issue 238): make REVC=1 LCDTEST=1
+DEFS   += -DDT_REVC_LCDTEST
+BOARD   = FV2-RevC-lcdtest1
+endif
 RF      = rf.c
 CFLAGS  = -mcpu=cortex-m3 -mthumb -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing \
           -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable -std=gnu11 $(DEFS) -I. -I.. -I../vna_modules

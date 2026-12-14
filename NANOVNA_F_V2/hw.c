@@ -27,7 +27,7 @@
  */
 #include <string.h>
 #include "hw.h"
-#ifndef DT_FV2_REVC
+#if !defined(DT_FV2_REVC) || defined(DT_REVC_LCDTEST)
 #include "otm8009a_init.h"
 #include "lcd_panels.h"
 #endif
@@ -192,7 +192,7 @@ static void lcd_reg(uint16_t r, uint16_t v) { LCD_CMD = r; LCD_DAT = v; }
 uint8_t lcd_id[3];
 uint8_t lcd_alt;                                     /* 1 = the right key was held at power-on (see lcd_init) */
 
-#ifndef DT_FV2_REVC
+#if !defined(DT_FV2_REVC) || defined(DT_REVC_LCDTEST)
 static void lcd_send_otm(void) {
   unsigned n = sizeof otm_init / sizeof otm_init[0] - 2;   /* last two words are an end marker */
   for (unsigned i = 0; i < n;) {
@@ -265,6 +265,27 @@ void lcd_init(void) {
     else if (!(a == 0x00 && b == 0x40 && c == 0x00)) LCD_SEND(lcd_nt_default);
 #endif
     else                                          lcd_send_otm();
+  }
+#endif
+#ifdef DT_REVC_LCDTEST
+  /* Rev.C test build (issue 238): a unit whose screen reads 00 00 00 stays white, because nothing
+     is sent to it here. Screens that read 00 40 00 or 00 80 00 are left alone, as before. For any
+     other ID do what the stock firmware does at start-up: reset the panel (PD13), read the ID
+     again and pick the register set by ID. An ID that is still unknown gets the set the stock
+     firmware uses for unknown IDs, or the first panel's set with the right key held at power-on. */
+  if (!(lcd_id[0] == 0x00 && (lcd_id[1] == 0x40 || lcd_id[1] == 0x80) && lcd_id[2] == 0x00)) {
+    lcd_alt = (G_IDR(GPIOC) >> 7) & 1;
+    PIN_HI(GPIOD, 13); pin_mode(GPIOD, 13, PM_OUT50);
+    PIN_LO(GPIOD, 13); delay_ms(10);
+    PIN_HI(GPIOD, 13); delay_ms(120);
+    lcd_read_id();
+    uint8_t a = lcd_id[0], b = lcd_id[1], c = lcd_id[2];
+    if (b == 0x82)                                LCD_SEND(lcd_nt_82);
+    else if (a == 0xA0 && b == 0x80)              LCD_SEND(lcd_nt_a0);
+    else if (a == 0xB0 && b == 0x80 && c == 0x00) LCD_SEND(lcd_nt_b0);
+    else if (a == 0x00 && b == 0x40 && c == 0x00) lcd_send_otm();
+    else if (lcd_alt)                             lcd_send_otm();
+    else                                          LCD_SEND(lcd_nt_default);
   }
 #endif
   /* DipStick's orientation: native portrait 480 x 800, ports on top. */
