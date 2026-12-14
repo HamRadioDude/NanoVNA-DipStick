@@ -352,6 +352,17 @@ static void shot(const char *name) {
   { char gn[64]; snprintf(gn, sizeof gn, "%02d_%s", shot_n, name); golden_add(gn, fb, sizeof fb); }
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
+// Resonance's hint row as drawn: clear pixels between the hint (yellow) and the grey text on its
+// right. Negative: they run into each other. -999: one of the two is missing. DT theme only.
+static int hint_gap(void) {
+  int y0 = (DT_STATUS_H + 100 + 5 * DT_CHECK_ROW_H) * SIM_DH / DT_H, y1 = y0 + 38 * SIM_DH / DT_H, yel = -1, grey = SIM_DW;
+  for (int y = y0 + 1; y < y1; y++) for (int x = 0; x < SIM_DW; x++) {
+    const uint8_t *c = fb[y][x]; int hi = c[0] > c[2] ? c[0] : c[2], lo = c[0] > c[2] ? c[2] : c[0];
+    if (hi < 90) continue;
+    if (hi - lo > hi / 2) { if (x > yel) yel = x; } else if (x < grey) grey = x;
+  }
+  return yel < 0 || grey == SIM_DW ? -999 : grey - yel - 1;
+}
 static void expect_view(int v, int sel) {
   char b[96]; snprintf(b, sizeof b, "view %s sel %d (got %s sel %d)", view_name[v], sel, view_name[U.view], U.sel);
   expect(b, U.active && U.view == v && (sel < 0 || U.sel == sel));
@@ -1143,6 +1154,19 @@ int main(int argc, char **argv) {
   expect("WIDE finds it at 13.300 MHz within 3 kHz", M.rs_n == 1 && labs((long)M.rs_f[0] - 13300000) < 3000 && M.rs_wide);
   expect("key now reads BAND", !strcmp(M.keys[1], "BAND"));
   dt_render(); expect("reson_wide fits its display list", !dt_gfx_overflow()); shot("reson_wide");
+  { // Found on a real H4: "LENGTHEN 2.2%" ran into the text on its right. Every band, resonance high and low in the WIDE sweep
+    int b0 = dt_band, seen = 0, least = 9999; const char *at = "";
+    for (int b = 0; b < DT_BAND_COUNT; b++)
+      for (int k = 0; k < 4; k++) {
+        static const double off[] = {0.86, 0.978, 1.022, 1.14};
+        dt_select_band(b); dt_band = b; U.rs_wide = 1; dt_reson_span();
+        res[0] = (typeof(res[0])){dt_target_freq * off[k], 60, 12}; loop_once(); dt_build_model(); dt_render();
+        if (!M.rs_n || M.uncal) continue;
+        int g = hint_gap(); seen++; if (g < least) { least = g; at = dt_bands[b].name; }
+      }
+    char t[96]; snprintf(t, sizeof t, "hint row: its two texts stay apart (%d screens, least %d px, on %s)", seen, least, at);
+    expect(t, seen > 40 && least >= 6);
+    dt_select_band(b0); dt_band = b0; dt_mode_apply(); U.rs_wide = 1; dt_reson_span(); }
   push(); expect("jog push: back to the band view", !U.rs_wide && frequency0 == 13825000 && frequency1 == 14525000);
   res[0] = (typeof(res[0])){15.00e6, 60, 12}; loop_once(); dt_build_model();
   expect("resonance above the sweep: none, X negative", M.rs_n == 0 && M.rs_side < 0);

@@ -1085,7 +1085,7 @@ static void build_reson(const dt_model_t *m) {
       char *q = cat(b1, dir < 0 ? "SHORTEN " : "LENGTHEN "); q = dt_fmt_fixed(q, pct, 1); cat(q, "%");
       what = b1;
       uint32_t diff = m->rs_f[mi] > m->target ? m->rs_f[mi] - m->target : m->target - m->rs_f[mi];
-      q = cat(b2, "resonance is "); dt_fmt_freq(q, diff);
+      dt_fmt_freq(b2, diff);                        // short: "LENGTHEN 16.7%" leaves room for little more
       r1 = b2; r2 = dir < 0 ? "below target" : "above target";
     }
   } else if (ok && m->rs_side) {

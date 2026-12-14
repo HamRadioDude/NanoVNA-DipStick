@@ -34,10 +34,10 @@
 34_chart_rx 452c3b330a626f98
 35_menu_advanced_row c9823ccfaa2b4af0
 36_advanced d7e3af61491ec15e
-37_reson_20m 3b870c6d8c1f211d
-38_reson_low_r eded267a6a752481
+37_reson_20m bf4c9ac501d367ac
+38_reson_low_r 3ba4fadb4ebe7ef4
 39_reson_below 3c6b9d645e24e894
-40_reson_wide 41055e2e98913363
+40_reson_wide a8b67ae79fbfb94c
 41_reson_load 4bd96f10b17bcf9e
 42_cable_start e978762acf3b6adc
 43_cable_10m 8340b29a0909f286
