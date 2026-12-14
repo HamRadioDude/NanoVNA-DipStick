@@ -44,7 +44,7 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV, V_PC };
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -274,6 +274,57 @@ static void dt_tune_leave(void);
 static int dt_sd_restore(uint8_t mark);
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1)   // the boards with the USB console
+#define DT_PC_MODE
+// PC CONNECTED (the F V2's USB console): a command from the computer takes the screen, and DipStick's own
+// sweeping stops (dipstick.c). Keys and touch do nothing meanwhile: the computer ends it. 3 s after its
+// last command finished, or once the USB link is down (a bus reset), the screen comes back as it was.
+#define DT_PC_QUIET_MS 3000u
+static void dt_render(void);
+static struct { bool active; uint8_t view, sel; systime_t last; uint16_t sweeps; char cmd[25]; } dt_pc;
+bool dt_pc_active(void) { return dt_pc.active; }
+// A scan that measures counts as a sweep: no mask (stock style, then data), or one asking for S11 or S21.
+// NanoVNA-Saver's frequencies-only scan (mask 0b001) that goes with each sweep is not counted.
+static bool dt_pc_is_sweep(const char *l) {
+  if (strncmp(l, "scan", 4) || (l[4] != ' ' && l[4])) return false;
+  const char *last = NULL; int words = 0;
+  for (const char *p = l + 4; *p; p++) if (*p != ' ' && (p[-1] == ' ')) { last = p; words++; }
+  if (words < 4) return true;
+  unsigned m = 0;
+  if (last[0] == '0' && (last[1] == 'b' || last[1] == 'B')) for (const char *p = last + 2; *p == '0' || *p == '1'; p++) m = m * 2 + (unsigned)(*p - '0');
+  else for (const char *p = last; *p >= '0' && *p <= '9'; p++) m = m * 10 + (unsigned)(*p - '0');
+  return (m & 6) != 0;
+}
+void dt_pc_command(const char *line) {
+  if (!dt_pc.active) {
+    dt_pc.active = true;
+    dt_pc.view = U.view; dt_pc.sel = U.sel;          // put back as it was: no dt_go, so Tune Mode, pickers and the rest keep their state
+    U.view = V_PC;
+  }
+  size_t n = 0;
+  for (; line[n] && n < sizeof dt_pc.cmd - 1; n++) dt_pc.cmd[n] = line[n];
+  dt_pc.cmd[n] = 0;
+  if (dt_pc_is_sweep(line)) dt_pc.sweeps++;
+  dt_pc.last = chVTGetSystemTimeX();
+  U.dirty = true;
+}
+static void dt_pc_leave(void) {
+  if (!dt_pc.active) return;
+  dt_pc.active = false;
+  if (U.view == V_PC) { U.view = dt_pc.view; U.sel = dt_pc.sel; }
+  U.dirty = true;
+}
+// A command has finished (a long scan can take seconds): the quiet counts from here
+void dt_pc_done(uint32_t now_ms) { if (dt_pc.active) dt_pc.last = now_ms; }
+// true on the call that ends PC mode: the console's session ends with it (dipstick.c undoes pause)
+bool dt_pc_tick(uint32_t now_ms, int usb_up) {
+  bool ended = dt_pc.active && (!usb_up || now_ms - dt_pc.last >= DT_PC_QUIET_MS);
+  if (ended) dt_pc_leave();
+  if (U.dirty && U.active) dt_render();
+  return ended;
+}
+#endif
+
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
@@ -717,6 +768,13 @@ static void dt_build_model(void) {
     dt_set_keys("MENU", "UP", "DOWN", "CHANGE");
     break;
   }
+#ifdef DT_PC_MODE
+  case V_PC:
+    M.screen = DT_SCR_PC; M.title = "PC";
+    M.pc_cmd = dt_pc.cmd; M.pc_sweeps = dt_pc.sweeps;
+    dt_set_keys(NULL, NULL, NULL, NULL);
+    break;
+#endif
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
     M.stamp = U.about_taps >= 5;                     // easter egg: tap the About screen 5 times
@@ -2091,6 +2149,17 @@ static void dt_jog_hold(int d) {
 }
 
 static void dt_ui_input(void) {
+#ifdef DT_PC_MODE
+  if (U.view == V_PC) {                            // keys and touch are taken and do nothing: the computer ends this screen
+    if (operation_requested & OP_LEVER) {
+      uint16_t status = btn_check();
+      if (status & EVT_BUTTON_SINGLE_CLICK) btn_wait_release();
+    }
+    if ((operation_requested & OP_TOUCH) && touch_check() == EVT_TOUCH_PRESSED) dt_touch_wait_up_or_cmd();
+    if (U.dirty && U.active) dt_render();
+    return;
+  }
+#endif
   if (operation_requested & OP_LEVER) {
     uint16_t status = btn_check();
     if (status & EVT_BUTTON_SINGLE_CLICK) {

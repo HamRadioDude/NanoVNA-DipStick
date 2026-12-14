@@ -11,7 +11,7 @@
  *   Battery  PC0 (ADC channel 10), half the battery voltage
  *   Flash    1 MB in two banks; the second bank (0x08080000) is free for us
  *
- * Rev.C (DT_FV2_REVC): GigaDevice Cortex-M3 (very likely a GD32F103VE) at 84 MHz, 512 KB flash,
+ * Rev.C (DT_FV2_REVC): GigaDevice GD32F103VET6 (Cortex-M3, seen on a REV:C board) at 72 MHz, 512 KB flash,
  * 64 KB RAM, another screen (ID 008000). The Artery-only register bits must not be used there.
  *
  * Original NanoVNA-F (DT_F1, built with DT_FV2_REVC from ../NANOVNA_F): NEVER RUN ON A REAL UNIT. From
@@ -52,11 +52,22 @@
 
 uint32_t cpu_hz = 8000000;
 
+#if defined(DT_FV2_USB) && !defined(DT_HOST_TEST)
+#include "usb.h"
+#define USB_SERVE() usb_poll()        /* the USB port is also served from every wait (slagathor34's Rev.D work), */
+#define USB_HOLD()  usb_hold()        /* and its interrupt held off while flash is erased or written */
+#define USB_FREE()  usb_release()
+#else
+#define USB_SERVE() ((void)0)
+#define USB_HOLD()  ((void)0)
+#define USB_FREE()  ((void)0)
+#endif
 void delay_ms(uint32_t ms) {
   while (ms--) {                      /* SysTick wraps once per millisecond; poll its flag */
     SYST_CVR = 0;
     while (!(SYST_CSR & (1u << 16))) {}
     IWDG_KR = 0xAAAA;                 /* feed the watchdog in case the bootloader started it */
+    USB_SERVE();                      /* (it never waits or calls back into here) */
   }
 }
 
@@ -110,12 +121,13 @@ int hw_clock_init(void) {
       RCC_CFGR &= ~3u;
     }
 #elif defined(DT_FV2_REVC)
-    /* 12 MHz x 7 = 84 MHz, APB1 /2, APB2 /1, ADC = APB2 /8 = 10.5 MHz */
-    RCC_CFGR = (5u << 18) | (1u << 16) | (4u << 8) | (3u << 14);
+    /* 12 MHz x 6 = 72 MHz, as the stock firmware runs it: USB = PLL / 1.5 = 48 MHz (bits 23:22 = 0),
+       APB1 /2, APB2 /1, ADC = APB2 /8 = 9 MHz (rf.c). Bit 27 must stay 0: on the GD32 it is PLLMF[4]. */
+    RCC_CFGR = (4u << 18) | (1u << 16) | (4u << 8) | (3u << 14);
     RCC_CR |= 1u << 24;
     if (wait_set(&RCC_CR, 1u << 25, 1u << 25, 3000000)) {
       RCC_CFGR |= 2;
-      if (wait_set(&RCC_CFGR, 0xC, 8, 3000000)) { systick(84000000); return 1; }
+      if (wait_set(&RCC_CFGR, 0xC, 8, 3000000)) { systick(72000000); return 1; }
       RCC_CFGR &= ~3u;
     }
 #else
@@ -480,6 +492,7 @@ static int fl_wait(void) {
   __asm volatile ("dsb"); spin(40);               /* the busy flag may come up late */
 #endif
   for (uint32_t n = 0; n < 4000000u; n++) {
+    if ((n & 0x3FF) == 0x3FF) USB_SERVE();   /* an erase takes tens of milliseconds: the USB port is not left alone that long */
     uint32_t st = FL_STS2;
     if (!(st & 1)) {                              /* not busy */
       FL_STS2 = 0x34;                             /* clear done and error flags */
@@ -498,6 +511,7 @@ static int fl_inside(uint32_t addr, uint32_t len) {
 int flash2_erase(uint32_t addr, uint32_t len) {
   if (!fl_inside(addr, len) || (addr & (FLASH2_SECTOR - 1))) return 0;
   int ok = 1;
+  USB_HOLD();                                     /* no interrupt while the flash controller is busy: fl_wait serves the port */
   fl_unlock();
   /* whole-register writes: nothing left over from the step before can start an erase */
   for (uint32_t a = addr; a < addr + len && ok; a += FLASH2_SECTOR) {
@@ -508,6 +522,7 @@ int flash2_erase(uint32_t addr, uint32_t len) {
     FL_CTRL2 = 0;
   }
   FL_CTRL2 = 0x80;                                /* lock again */
+  USB_FREE();
   for (const uint32_t *p = (const uint32_t *)addr; ok && p < (const uint32_t *)(addr + len); p++) ok = *p == 0xFFFFFFFFu;
   return ok;
 }
@@ -515,6 +530,7 @@ int flash2_write(uint32_t addr, const void *data, uint32_t len) {
   if (!fl_inside(addr, len) || (addr & 1)) return 0;
   const uint8_t *d = (const uint8_t *)data;
   int ok = 1;
+  USB_HOLD();
   fl_unlock();
   FL_CTRL2 = 1;                                   /* program */
   for (uint32_t i = 0; i < len && ok; i += 2) {
@@ -524,6 +540,7 @@ int flash2_write(uint32_t addr, const void *data, uint32_t len) {
   }
   FL_CTRL2 = 0;
   FL_CTRL2 = 0x80;
+  USB_FREE();
   for (uint32_t i = 0; ok && i < len; i++) ok = ((const uint8_t *)addr)[i] == d[i];
   return ok;
 }

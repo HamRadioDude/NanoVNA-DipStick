@@ -764,6 +764,27 @@ static void qr_block(int x, int y, const dt_qr_t *q, int scale, const char *labe
   dt_text(x + side / 2, y + side + 4, &dt_font_small, T->muted, DT_CENTER, label);
 }
 
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1)   // the boards with the USB console
+// PC CONNECTED: the screen steps aside while a program on the computer drives the VNA
+static void build_pc(const dt_model_t *m) {
+  char b[48];
+  int y = DT_STATUS_H + 40;
+  dt_text(DT_W / 2, y, &dt_font_big, T->accent_text, DT_CENTER, "PC CONNECTED");
+  y += 50;
+  y += wrap(18, y, DT_W - 36, &dt_font_body, T->para, "A program on the computer is using the VNA.", 18) + 18;
+  dt_text(18, y, &dt_font_small, T->muted, DT_LEFT, "LAST COMMAND");
+  dt_text(18, y + 16, &dt_font_body, T->strong, DT_LEFT, m->pc_cmd ? m->pc_cmd : "");
+  y += 48;
+  dt_text(18, y, &dt_font_small, T->muted, DT_LEFT, "SWEEPS");
+  { char *p = b; uint32_t v = m->pc_sweeps, d = 10000; int any = 0;
+    for (; d; d /= 10) { int c = (int)(v / d % 10); if (c || any || d == 1) { *p++ = (char)('0' + c); any = 1; } }
+    *p = 0; }
+  dt_text(18, y + 16, &dt_font_body, T->strong, DT_LEFT, dt_strdup(b));
+  y += 56;
+  wrap(18, y, DT_W - 36, &dt_font_small, T->muted, "Stop the sweep on the computer to use DipStick again: this screen goes 3 s after its last command.", 15);
+}
+#endif
+
 static void build_about(const dt_model_t *m) {
   status_bar(m);
   dt_rect(18, 44, 60, 60, T->accent);
@@ -1331,5 +1352,8 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_CABLE:    status_bar(m); build_cable(m); break;
     case DT_SCR_HELP:     status_bar(m); build_help(m); break;
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1)
+    case DT_SCR_PC:       status_bar(m); build_pc(m); break;
+#endif
   }
 }

@@ -41,7 +41,7 @@
 #define C_BAD    RGB(255, 70, 70)
 #define C_KEY    RGB(45, 45, 45)
 
-extern uint32_t cpu_hz;          /* on the crystal 168000000 (Rev.C: 84000000), 64000000 on the fallback */
+extern uint32_t cpu_hz;          /* on the crystal 168000000 (Rev.C: 72000000), 64000000 on the fallback */
 int  hw_clock_init(void);        /* 1 = running from the crystal, 0 = internal oscillator fallback */
 void hw_gpio_init(void);
 void pin_mode(uint32_t port, int pin, uint32_t mode);
@@ -62,7 +62,7 @@ int  buttons(void);              /* bit mask of the keys held now */
 void time_init(void);
 uint32_t now_ms(void);
 #ifdef DT_FV2_REVC
-static inline void spin(uint32_t n) { for (n /= 2; n; n--) __asm volatile ("nop"); }   /* half the clock, half the turns */
+static inline void spin(uint32_t n) { for (n /= 2; n; n--) __asm volatile ("nop"); }   /* under half the clock (72 MHz), half the turns: waits run a little long, never short */
 #else
 static inline void spin(uint32_t n) { while (n--) __asm volatile ("nop"); }   /* about 20 ns a turn at 168 MHz */
 #endif

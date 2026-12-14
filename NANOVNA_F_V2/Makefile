@@ -15,23 +15,30 @@ DEFS   += -DDT_FV2_REVC
 BOARD   = FV2-RevC
 LD      = link_revc.ld
 endif
+# The USB console (usb.c, shell.c) on Rev.C and Rev.D, not on the V3. Rev.C keeps S11 only and a smaller queue: its RAM is 64 KB.
+USB     = usb.c
+DEFS   += -DDT_FV2_USB
+ifeq ($(REVC),1)
+DEFS   += -DSH_KEEP_S11_ONLY -DTXQ=1024u
+endif
 RF      = rf.c
 CFLAGS  = -mcpu=cortex-m3 -mthumb -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing \
           -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable -std=gnu11 $(DEFS) -I. -I.. -I../vna_modules
 LDFLAGS = -T $(LD) -nostartfiles -Wl,--gc-sections -specs=nano.specs -specs=nosys.specs
-SRCS    = dipstick.c hw.c $(RF) startup.c dt_fonts_x15.c ../vna_modules/dt_screens.c ../vna_modules/dt_gfx.c
+SRCS    = dipstick.c hw.c $(RF) $(USB) startup.c dt_fonts_x15.c ../vna_modules/dt_screens.c ../vna_modules/dt_gfx.c
 VERSION = V0.17
 OUT     = build/NanoVNA-$(BOARD)_DipStick-$(VERSION)
 V3VERSION = V0.2
 ifeq ($(V3),1)
-DEFS   += -DDT_FV3
+DEFS   := $(filter-out -DDT_FV2_USB,$(DEFS)) -DDT_FV3
+USB     =
 LD      = link_v3.ld
 RF      = rf_v3.c
 OUT     = build/NanoVNA-FV3_DipStick-$(V3VERSION)
 endif
 
 all: $(OUT).bin
-$(OUT).elf: $(SRCS) callsign.c hw.h rf.h otm8009a_init.h lcd_panels.h $(LD) ../vna_modules/dt_ui.c ../vna_modules/dt_analyzer.c
+$(OUT).elf: $(SRCS) callsign.c shell.c usb.h hw.h rf.h otm8009a_init.h lcd_panels.h $(LD) ../vna_modules/dt_ui.c ../vna_modules/dt_analyzer.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRCS) -lm
 $(OUT).bin: $(OUT).elf

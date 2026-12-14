@@ -28,6 +28,7 @@ enum {
   DT_SCR_CABLE,        // cable length, loss and far end
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
+  DT_SCR_PC,           // a program on the computer is using the VNA (F V2 USB console)
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
@@ -145,6 +146,11 @@ typedef struct {
   uint8_t cal_band_n;
   // about
   const char *version;
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1)
+  // PC connected (the F V2's USB console)
+  const char *pc_cmd;          // the last command from the computer
+  uint16_t pc_sweeps;          // sweeps it has asked for
+#endif
 } dt_model_t;
 
 // Build the display list for the model's screen (call dt_gfx_render after)

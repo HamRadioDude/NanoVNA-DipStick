@@ -13,5 +13,6 @@ run() {   # name, extra gcc args...
   echo "== test_$name"; "$T/$name" | tail -n 2
 }
 run chprintf
+run fv2_revc_sampling -DDT_FV2_REVC -INANOVNA_F_V2 -Ivna_modules
 python3 tools/check_argf.py
 python3 tools/check_argf.py SMITH=1

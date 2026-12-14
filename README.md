@@ -115,7 +115,8 @@ boards take `NanoVNA-FV2_DipStick-V0.17.bin`, Rev.C boards take
 which you have on its Hardware line). Rename the file to `update.bin` and copy it to the
 update drive. F V2 units are built with several different LCD panels: check the
 screen ID note in its README before you install. Its README has the full install steps, how to go back to the stock
-firmware, and what is known about the hardware.
+firmware, and what is known about the hardware. From the next version it talks to PC programs such as
+NanoVNA-Saver over USB (see the port's README).
 
 **User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](doc/DipStick-FV2-User-Manual.pdf).
 
@@ -481,6 +482,8 @@ Thank you to everyone who has tested, reported and built DipStick.
   simulators under sanitizers (PR #38); Lite's test and size tools (PR #58),
   smaller build (PR #59) and faster text drawing (PR #61); `touchcal` and
   `touchtest` over USB (PR #60); and the `capture` hang reports (issue #80).
+- **slagathor34**: the USB serial port and console for the NanoVNA-F V2
+  (PR #160).
 - **olibob**: the NanoVNA-F V2 build for Rev.C units (PR #47) and the call sign
   on its main menu (PR #55), both run on a Rev.C unit.
 - **tanganyika**: the UK 60m allocation for ITU Region 1 (PR #78), the main

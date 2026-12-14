@@ -341,7 +341,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "PC"};
 
 static void loop_once(void) {           // one pass of the firmware's main loop
   sim_sweep();
@@ -519,6 +519,53 @@ static void fv2_callsign(void) {
   dt_go(V_SETTINGS, 0); dt_build_model(); expect("only on the main menu", !M.owner);
   dt_owner[0] = 0;
 }
+// The PC CONNECTED screen: a program on the computer wins over the screen, and a key gives the screen back
+static void pc_mode(void) {
+  printf("PC connected screen\n");
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
+  int band = dt_band;
+  dt_pc_command("info");
+  expect("a command from the PC: PC CONNECTED, from Antenna Check", U.view == V_PC && dt_pc_active());
+  dt_build_model();
+  expect("it shows the last command", M.pc_cmd && !strcmp(M.pc_cmd, "info") && M.pc_sweeps == 0);
+  expect("no soft keys on it: the computer ends it", M.keys[0] == NULL && M.keys[1] == NULL && M.keys[2] == NULL && M.keys[3] == NULL && M.keys[4] == NULL);
+  push(); jog(1); long_push();
+  expect("keys do nothing while the computer has it", U.view == V_PC && dt_pc_active() && dt_band == band);
+  dt_pc_command("scan 1000000 2000000 101 3");
+  systime_t t0 = chVTGetSystemTimeX();
+  dt_build_model();
+  expect("a scan counts as a sweep", U.view == V_PC && dt_pc_active() && M.pc_sweeps == 1);
+  dt_pc_command("scan 1000000 2000000 101 0b001");
+  dt_build_model();
+  expect("a scan for frequencies only is not a second sweep (NanoVNA-Saver sends two scans a sweep)", M.pc_sweeps == 1);
+  dt_pc_command("scan 1000000 2000000 101 0b110");
+  dt_build_model();
+  expect("its data scan is", M.pc_sweeps == 2);
+  t0 = chVTGetSystemTimeX();
+  snap("fv2_pc_connected");
+  expect("a tick that does not end it says so", !dt_pc_tick(t0 + 2999, 1));
+  expect("2.999 s of quiet: still PC CONNECTED", U.view == V_PC && dt_pc_active());
+  expect("the tick that ends it says so (the console's pause ends with it)", dt_pc_tick(t0 + 3000, 1));
+  expect("and only that one", !dt_pc_tick(t0 + 3001, 1));
+  expect("3 s of quiet: back to Antenna Check", U.view == V_CHECK && dt_band == band && !dt_pc_active());
+  dt_pc_command("scan 1000000 2000000 1024 3"); t0 = chVTGetSystemTimeX();
+  dt_pc_done(t0 + 5000);                          // a scan that took 5 s: the quiet counts from its end
+  expect("a long scan: the 3 s count from when it finished", !dt_pc_tick(t0 + 7999, 1) && U.view == V_PC);
+  expect("3 s after it finished: back", dt_pc_tick(t0 + 8000, 1) && U.view == V_CHECK);
+  dt_pc_command("version"); t0 = chVTGetSystemTimeX();
+  dt_pc_tick(t0 + 10, 0);
+  expect("cable pulled: back at once", U.view == V_CHECK && !dt_pc_active());
+  dt_go(V_SETTINGS, 3); loop_once();
+  dt_pc_command("frequencies");
+  tap(DT_W / 2, DT_H / 2); tap(DT_W / 2, DT_H - 10);
+  expect("a touch does nothing either, even where BACK used to be", U.view == V_PC && dt_pc_active());
+  dt_pc_command("a very long command line that goes on and on");
+  dt_build_model();
+  expect("the command shown is cut to 24 characters", M.pc_cmd && strlen(M.pc_cmd) == 24);
+  t0 = chVTGetSystemTimeX(); dt_pc_tick(t0 + 3000, 1);
+  expect_view(V_SETTINGS, 3);
+}
+
 static int dt_sim_fv2(void) {
   printf("FV2. NanoVNA-F V2 build\n");
   dt_ui_start(); loop_once();
@@ -662,6 +709,7 @@ static int dt_sim_fv2(void) {
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
   fv2_callsign();
+  pc_mode();
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

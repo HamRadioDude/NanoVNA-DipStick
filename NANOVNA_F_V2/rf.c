@@ -6,7 +6,7 @@
  *   Below 135 MHz an Si5351 makes both signals: CLK1 = test signal, CLK0 = test signal + 150 kHz.
  *   From 135 MHz up two HMC830-type synthesizers do the same job (24 MHz reference). Rev.C: ADF4351 type.
  *   One receiver; switches pick what it listens to. Its 150 kHz output goes to ADC1 channel 6 (PA6),
- *   sampled at 1.5 MHz, so one cycle is exactly 10 samples. (Rev.C: 750 kHz and 5 samples.)
+ *   sampled at 1.5 MHz, so one cycle is exactly 10 samples. (Rev.C: 642.857 kHz, 7 cycles in 30 samples, see RF_ADC_HZ.)
  *
  *   Si5351 I2C        SCL PB8, SDA PB9
  *   Synth 1 (signal)  SEN PE2, SCK PE4, SDI PE3
@@ -18,6 +18,9 @@
  *   PA8               high while measuring (the original firmware does the same)
  */
 #include <math.h>
+#ifdef RF_CONSTANTS_ONLY                            /* the PC test (tools/test_fv2_revc_sampling.c): only the sampling maths */
+#include "rf.h"
+#else
 #include "hw.h"
 #include "rf.h"
 
@@ -261,11 +264,14 @@ static void sw_source(uint32_t f) {
 #endif
 }
 
+#endif /* !RF_CONSTANTS_ONLY */
+
 /* ---------------- sampling ---------------- */
 #ifdef DT_FV2_REVC
-#define CYCLE  5u                /* samples in one 150 kHz cycle */
-#define NBUF   1500u             /* multiple of CYCLE, so a buffer position also tells the phase */
-#define SETTLE 75u               /* samples to skip after moving a switch (100 us) */
+#define CYCLE  30u               /* one table: 7 cycles of 150 kHz at 642.857 kHz. No IF harmonic below the 29th */
+                                 /* folds onto the IF (at 4 samples a cycle the 3rd did, misreading mismatches) */
+#define NBUF   1200u             /* multiple of CYCLE, so a buffer position also tells the phase */
+#define SETTLE 65u               /* samples to skip after moving a switch (100 us) */
 #else
 #define CYCLE  10u
 #define NBUF   3000u
@@ -275,13 +281,16 @@ static uint16_t adc_buf[NBUF];
 static uint32_t rd;
 static int adc_dead;
 #ifdef DT_FV2_REVC
-static const int16_t tab_cos[CYCLE] = {32767, 10126, -26509, -26509, 10126};
-static const int16_t tab_sin[CYCLE] = {0, 31163, 19260, -19260, -31163};
+static const int16_t tab_cos[CYCLE] = {32767, 3425, -32051, -10126, 29934, 16384, -26509, -21925, 21925, 26509, -16383, -29934, 10126, 32051, -3425, -32767, -3425, 32051, 10126, -29934, -16384, 26509, 21925, -21925, -26509, 16383, 29934, -10126, -32051, 3425};
+static const int16_t tab_sin[CYCLE] = {0, 32587, 6813, -31163, -13328, 28377, 19260, -24351, -24351, 19260, 28377, -13328, -31163, 6813, 32587, 0, -32587, -6813, 31163, 13328, -28377, -19260, 24351, 24351, -19260, -28377, 13328, 31163, -6813, -32587};
 #else
 static const int16_t tab_cos[CYCLE] = {32767, 26509, 10126, -10126, -26509, -32767, -26509, -10126, 10126, 26509};
 static const int16_t tab_sin[CYCLE] = {0, 19260, 31163, 31163, 19260, 0, -19260, -31163, -31163, -19260};
 #endif
 
+#ifdef RF_CONSTANTS_ONLY
+static uint32_t adc_avail(void);                     /* the test supplies the samples */
+#else
 static uint32_t adc_wr(void) { uint32_t n = DMA_CNDTR1; return (n && n <= NBUF) ? NBUF - n : 0; }
 static uint32_t adc_avail(void) {
   uint32_t spins = 0;
@@ -291,6 +300,7 @@ static uint32_t adc_avail(void) {
     if (++spins > 400000u) { adc_dead = 1; return 0; }
   }
 }
+#endif
 static void adc_skip(uint32_t n) {
   while (n && !adc_dead) {
     uint32_t av = adc_avail();
@@ -322,6 +332,7 @@ static void adc_acc(uint32_t n, cf_t *z, int *lo, int *hi) {
   if (hi) *hi = mx;
 }
 
+#ifndef RF_CONSTANTS_ONLY
 static int adc_start(void) {
   RCC_AHBENR |= 1;                                   /* DMA1 */
   RCC_APB2ENR |= 1u << 9;                            /* ADC1 */
@@ -337,7 +348,11 @@ static int adc_start(void) {
   for (int i = 0; i < 200000 && (ADC1_CR2 & (1u << 3)); i++) {}
   ADC1_CR2 |= 1u << 2;
   for (int i = 0; i < 200000 && (ADC1_CR2 & (1u << 2)); i++) {}
+#ifdef DT_FV2_REVC
+  ADC1_SMPR2 = 0;                                    /* shortest sample time, 14 clocks a sample: 9 MHz / 14 = 642.857 kHz */
+#else
   ADC1_SMPR2 = 0;                                    /* shortest sample time: 14 clocks per sample */
+#endif
   ADC1_SQR1 = 0; ADC1_SQR3 = 6;
   ADC1_CR2 = 1u | (1u << 1) | (1u << 8) | (7u << 17) | (1u << 20);   /* on, continuous, DMA, software start */
   ADC1_CR2 |= 1u << 22;
@@ -439,3 +454,4 @@ float rf_level_db(const cf_t *z, uint32_t n) {
   if (pk < 0.01f) pk = 0.01f;
   return 20.0f * log10f(pk / 2048.0f);
 }
+#endif /* !RF_CONSTANTS_ONLY */

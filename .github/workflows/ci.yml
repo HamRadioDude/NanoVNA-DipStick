@@ -77,6 +77,21 @@ jobs:
           ./dt_sim_fv2_revc | tee sim_fv2_revc.log
           grep -q "ALL PASSED" sim_fv2_revc.log
 
+      - name: NanoVNA-F V2 USB port and console tests (Rev.D and Rev.C)
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          B="gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_V2 -DDT_FV2 -DDT_SCALE2=3 -DDT_HOST_TEST -I../.. -I../../vna_modules -I../../NANOVNA_F_V2"
+          for t in fv2_usb_test fv2_shell_test; do
+            $B -o ${t}_revd $t.c -lm
+            ./${t}_revd | tee ${t}_revd.log
+            grep -q "ALL PASSED" ${t}_revd.log
+            $B -DDT_FV2_REVC -DSH_KEEP_S11_ONLY -DTXQ=1024u -o ${t}_revc $t.c -lm
+            ./${t}_revc | tee ${t}_revc.log
+            grep -q "ALL PASSED" ${t}_revc.log
+          done
+
       - name: Run the DipStick Lite simulator tests
         working-directory: tools/sim
         env:
