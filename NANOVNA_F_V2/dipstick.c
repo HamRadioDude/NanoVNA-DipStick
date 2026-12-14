@@ -10,7 +10,7 @@
  * The calibration maths (cal_collect, cal_done, the error terms) follows
  * NanoVNA-D's main.c, by DiSlord, from the original NanoVNA by edy555.
  *
- * No interrupts and no RTOS: one loop sweeps, reads the keys and draws.
+ * JM32 uses SysTick for the encoder. The main loop sweeps, reads keys and draws.
  *
  * GPL v3 or later, same as NanoVNA-D.
  */
@@ -179,10 +179,21 @@ static uint32_t checksum(const void *p, uint32_t len) {
   return v;
 }
 
+#ifdef JM_HW32
+static const char *save_error;
+
+#endif
 static int config_save(void) {
   config.magic = FV2_MAGIC;
   config.checksum = checksum(&config, offsetof(config_t, checksum));
+#ifdef JM_HW32
+  if (flash2_erase(CONFIG_ADDR, FLASH2_SECTOR) &&
+      flash2_write(CONFIG_ADDR, &config, sizeof config)) return 0;
+  save_error = "Settings save failed";
+  return -1;
+#else
   return flash2_erase(CONFIG_ADDR, FLASH2_SECTOR) && flash2_write(CONFIG_ADDR, &config, sizeof config) ? 0 : -1;
+#endif
 }
 static void config_load(void) {
   const config_t *c = (const config_t *)CONFIG_ADDR;
@@ -211,7 +222,13 @@ static int load_properties(int id) {
 static int dt_import_old_cal(void) { return 0; }    // nothing from another firmware to bring in
 
 static void dt_results_write(const void *buf) {
+#ifdef JM_HW32
+  if (!flash2_erase(RESULTS_ADDR, FLASH2_SECTOR) ||
+      !flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE))
+    save_error = "Results save failed";
+#else
   if (flash2_erase(RESULTS_ADDR, FLASH2_SECTOR)) flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE);
+#endif
 }
 #define DT_SAVED_AREA ((const dt_saved_t *)RESULTS_ADDR)
 #define DT_SAVED_WRITE(buf) dt_results_write(buf)
@@ -293,16 +310,42 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
     }
 }
 
+#ifdef JM_HW32
+static void wait_for_ack(const char *message, const char *action);
+
+static bool read_reflection(cf_t *g) {
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    if (rf_measure_s11(g, sweep_nsamp) && isfinite(g->re) && isfinite(g->im))
+      return true;
+    if (attempt < 2) delay_ms(5);
+  }
+  return false;
+}
+
+#endif
 // One sweep into measured[0]. Returns false if a key or touch cut it short.
 static bool sweep(bool break_on_operation) {
   int n = sweep_points;
   bool apply = (cal_status & CALSTAT_APPLY) != 0;
   bool same_grid = cal_frequency0 == frequency0 && cal_frequency1 == frequency1 && cal_sweep_points == n;
+#ifdef JM_HW32
+  int i = 0;
+  while (i < n) {
+#else
   for (int i = 0; i < n; i++) {
+#endif
     freq_t f = getFrequency(i);
     cf_t g;
     rf_set_freq(f);
+#ifdef JM_HW32
+    if (!read_reflection(&g)) {
+      wait_for_ack("RF sample failed", "Press knob to repeat sweep");
+      i = 0;
+      continue;
+    }
+#else
     rf_measure_s11(&g, sweep_nsamp);
+#endif
     float d[2] = {g.re, g.im};
     if (apply) {
       float c[3][2];
@@ -312,6 +355,9 @@ static bool sweep(bool break_on_operation) {
       apply_error_term(d, c);
     }
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
+#ifdef JM_HW32
+    ++i;
+#endif
     if (break_on_operation) {
       input_poll();
       if (operation_requested) return false;
@@ -423,7 +469,26 @@ static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 static int adc_vbat_read(void) {
   static uint32_t next; static int mv;
   uint32_t t = now_ms();
+#ifdef JM_HW32
+  if (!mv || (int32_t)(t - next) >= 0) {
+    int pin = bat_pin_mv();
+#ifdef DT_F1
+    // Two dividers are in use. Hardware 2.2 puts half the battery on PC0 (1.5 to 2.1 V for a cell at
+    // 3.0 to 4.2 V). Hardware 3.1 and 3.2 put about one eleventh on it: owners' probe readings were
+    // 0.36 to 0.38 V on cells the stock firmware showed near 4.1 V (issue #52), which is why the gauge
+    // read 0%. The two ranges cannot overlap, so the reading itself says which board this is. The
+    // 11.3 is from those readings and may need a small trim.
+    // DipStick F V0.2-test4: initialize immediately, then smooth over about 16 s.
+    int now_mv = pin < 800 ? pin * 113 / 10 : pin * 2;
+    mv = mv ? (mv * 7 + now_mv + 4) / 8 : now_mv;
+#else
+    mv = pin * 2;                                    // PC0 sees half the battery
+#endif
+    next = t + 2000;
+  }
+#else
   if (!mv || (int32_t)(t - next) >= 0) { mv = bat_pin_mv() * 2; next = t + 2000; }   // PC0 sees half the battery
+#endif
   return mv;
 }
 
@@ -439,6 +504,27 @@ static void lcd_bulk(int x, int y, int w, int h) {
 //------------------------------------------------------------------------------
 // Keys. Left, middle and right become the jog's up, push and down.
 //------------------------------------------------------------------------------
+#ifdef JM_HW32
+#include "encoder32.h"
+static Encoder32 wheel;
+static volatile int pending_steps;
+
+// SysTick already runs at 1 kHz. Keep polling independent of RF sweeps and redraws.
+void encoder_tick(void) {
+  int step = encoder_update(&wheel, encoder_phase(G_IDR(GPIOC)));
+  int next = pending_steps + step;
+  if (step && next >= -8 && next <= 8) pending_steps = next;
+}
+
+static int take_step(void) {
+  __asm volatile ("cpsid i" ::: "memory");
+  int count = pending_steps;
+  int step = (count > 0) - (count < 0);
+  pending_steps = count - step;
+  __asm volatile ("cpsie i" ::: "memory");
+  return step;
+}
+#endif
 #define KEY_DEBOUNCE_MS 20
 #define KEY_LONG_MS     500
 static int get_buttons(void) {
@@ -447,6 +533,12 @@ static int get_buttons(void) {
 }
 // A fresh press of each key since the last call
 static uint16_t btn_check(void) {
+#ifdef JM_HW32
+  if (!get_buttons() && !last_button) {
+    int step = take_step();
+    if (step) return step > 0 ? EVT_UP : EVT_DOWN;
+  }
+#endif
   uint32_t now = now_ms();
   if (now - last_button_down_ticks < KEY_DEBOUNCE_MS) return 0;
   int cur = get_buttons(), down = cur & ~last_button;
@@ -565,6 +657,9 @@ out:
 
 static void input_poll(void) {
   int rx, ry;
+#ifdef JM_HW32
+  if (pending_steps) operation_requested |= OP_LEVER;
+#endif
   if (get_buttons() != last_button) operation_requested |= OP_LEVER;
   if (config.touch_ok && touch_raw(&rx, &ry)) operation_requested |= OP_TOUCH;
 }
@@ -579,6 +674,30 @@ void dt_ui_enter(void);
 #include "../vna_modules/dt_analyzer.c"
 #include "../vna_modules/dt_ui.c"
 #include "callsign.c"
+#ifdef JM_HW32
+
+// Only the push switch acknowledges an error. Discard queued turns during the prompt.
+static void wait_for_ack(const char *message, const char *action) {
+  fill(0, 0, LCD_W, LCD_H, C_BG);
+  text(LCD_W / 2, 320, &dt_font_big, C_BAD, C_BG, 1, message);
+  text(LCD_W / 2, 390, &dt_font_body, C_TEXT, C_BG, 1, action);
+  while (buttons()) delay_ms(10);
+  do {
+    while (!buttons()) delay_ms(10);
+    delay_ms(20);
+  } while (!buttons());
+  while (buttons()) delay_ms(10);
+  delay_ms(25);
+#ifdef JM_HW32
+  pending_steps = 0;
+#endif
+  last_button = 0;
+  last_button_down_ticks = now_ms();
+  U.dirty = true;
+  fill(0, 0, LCD_W, LCD_H, C_BG);
+  text(LCD_W / 2, 360, &dt_font_body, C_TEXT, C_BG, 1, "Resuming...");
+}
+#endif
 
 static void drive_sector(uint32_t sector, uint8_t *buf) { spi_flash_read(sector * 512u, buf, 512); }
 
@@ -665,8 +784,20 @@ int main(void) {
   callsign_read(drive_sector, (uint8_t *)spi_buffer);
 #endif
   dt_ui_start();
+#ifdef JM_HW32
+  wheel.previous = encoder_phase(G_IDR(GPIOC));
+  REG(0xE000ED04) = (1u << 25) | (1u << 27);  // clear pending SysTick and PendSV
+  SYST_CSR = 7;
+  __asm volatile ("dsb; isb; cpsie i" ::: "memory");
+#endif
   redraw_request = REDRAW_ALL;
   for (;;) {
+#ifdef JM_HW32
+    if (save_error) {
+      wait_for_ack(save_error, "Press knob to continue");
+      save_error = NULL;
+    }
+#endif
     bool completed = sweep(true);
     input_poll();
     dt_ui_input();

@@ -24,9 +24,14 @@ DS_SRCS  = ../NANOVNA_F_V2/dipstick.c ../NANOVNA_F_V2/hw.c rf_f1.c si5351_f.c ai
 DS_OUT   = build/NanoVNA-F_DipStick-$(DS_VERSION)
 DS_CFLAGS = $(filter-out $(DEFS),$(CFLAGS)) $(DS_DEFS)
 
+# DeepVNA 101 HW3.2 only. Keep the default NanoVNA-F build unchanged.
+.PHONY: jm32
+jm32:
+	$(MAKE) dipstick DS_VERSION=JM32-R2 DS_DEFS="$(DS_DEFS) -DJM_HW32"
+
 all: $(OUT).bin
 dipstick: $(DS_OUT).bin
-$(DS_OUT).elf: $(DS_SRCS) f_shim.h si5351_f.h ../NANOVNA_F_V2/hw.h ../NANOVNA_F_V2/rf.h ../NANOVNA_F_V2/link_revc.ld ../vna_modules/dt_ui.c ../vna_modules/dt_analyzer.c
+$(DS_OUT).elf: $(DS_SRCS) encoder32.h f_shim.h si5351_f.h ../NANOVNA_F_V2/hw.h ../NANOVNA_F_V2/rf.h ../NANOVNA_F_V2/link_revc.ld ../vna_modules/dt_ui.c ../vna_modules/dt_analyzer.c
 	@mkdir -p build
 	$(CC) $(DS_CFLAGS) -T ../NANOVNA_F_V2/link_revc.ld -nostartfiles -Wl,--gc-sections -specs=nano.specs -specs=nosys.specs -o $@ $(DS_SRCS) -lm
 $(DS_OUT).bin: $(DS_OUT).elf

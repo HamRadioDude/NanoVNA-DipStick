@@ -1,6 +1,9 @@
 #include <stdint.h>
 extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
 int main(void);
+#ifdef JM_HW32
+void encoder_tick(void);
+#endif
 #ifdef DT_FV2_REVC
 #define Reset_Handler start_c   /* the stack is set first, whatever the bootloader left */
 __attribute__((used))
@@ -26,5 +29,11 @@ void Default_Handler(void) { for (;;) {} }
 __attribute__((section(".isr_vector"), used))
 const void *const vectors[16 + 60] = {
   &_estack, (void *)Reset_Handler,
+#ifdef JM_HW32
+  [2 ... 14] = (void *)Default_Handler,
+  [15] = (void *)encoder_tick,
+  [16 ... 75] = (void *)Default_Handler,
+#else
   [2 ... 75] = (void *)Default_Handler,
+#endif
 };

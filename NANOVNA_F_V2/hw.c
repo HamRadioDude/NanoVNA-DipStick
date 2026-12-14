@@ -171,8 +171,12 @@ void hw_gpio_init(void) {
   /* Backlight PA10 on */
   PIN_HI(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT50);
 #endif
-  /* Keys PC7, PC8, PC9: inputs with pull-down */
+#ifdef JM_HW32
+  /* HW3.2: pull encoder phases high, keep push active high. */
+  G_BSRR(GPIOC) = (1u << 7) | (1u << (8 + 16)) | (1u << 9);
+#else
   G_BSRR(GPIOC) = (1u << (7 + 16)) | (1u << (8 + 16)) | (1u << (9 + 16));
+#endif
   pin_mode(GPIOC, 7, PM_IN_PUD); pin_mode(GPIOC, 8, PM_IN_PUD); pin_mode(GPIOC, 9, PM_IN_PUD);
   /* Touch chip select PD6 and flash chip select PE1: both idle (high) */
   PIN_HI(GPIOD, 6); pin_mode(GPIOD, 6, PM_OUT2);
@@ -181,6 +185,9 @@ void hw_gpio_init(void) {
 
 int buttons(void) {
   uint32_t idr = G_IDR(GPIOC);
+#ifdef JM_HW32
+  idr &= 1u << 8;  /* Turning must never simulate a held key. */
+#endif
   return ((idr >> 9) & 1 ? BTN_LEFT : 0) | ((idr >> 8) & 1 ? BTN_MID : 0) | ((idr >> 7) & 1 ? BTN_RIGHT : 0);
 }
 
@@ -535,6 +542,11 @@ int flash2_write(uint32_t addr, const void *data, uint32_t len) {
 #define ADC2_SQR1  REG(0x4001282C)
 #define ADC2_SQR3  REG(0x40012834)
 #define ADC2_DR    REG(0x4001284C)
+#ifdef JM_HW32
+#ifdef DT_F1
+uint16_t bat_sw_mv[2];                                 /* battery pin in mV with PA15 low, and high */
+#endif
+#endif
 void bat_init(void) {
   RCC_APB2ENR |= 1u << 10;
   pin_mode(GPIOC, 0, PM_ANALOG);
@@ -547,6 +559,22 @@ void bat_init(void) {
   wait_set(&ADC2_CR2, 1u << 3, 0, 200000);
   ADC2_CR2 |= 1u << 2;
   wait_set(&ADC2_CR2, 1u << 2, 0, 200000);
+#ifdef JM_HW32
+#ifdef DT_F1
+  /* Hardware 3.1 and later: the battery divider goes through a transistor (Q2) that PA15 switches,
+   * so it does not drain the cell while the unit is off. Traced on a 3.1 board by Flying-Pit (issue
+   * #52). Which level switches it on is not certain: V0.2 test 1 drove PA15 high and two owners
+   * still read 0%. So try both and keep the one that gives the higher reading. On hardware 2.2 the
+   * divider is wired straight through, PA15 is not connected, and both read the same. */
+  PIN_LO(GPIOA, 15); pin_mode(GPIOA, 15, PM_OUT2);
+  delay_ms(20);
+  bat_sw_mv[0] = (uint16_t)bat_pin_mv();
+  PIN_HI(GPIOA, 15);
+  delay_ms(20);
+  bat_sw_mv[1] = (uint16_t)bat_pin_mv();
+  if (bat_sw_mv[0] > bat_sw_mv[1]) PIN_LO(GPIOA, 15);
+#endif
+#endif
 }
 int bat_pin_mv(void) {
   int sum = 0;
