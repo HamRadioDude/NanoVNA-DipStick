@@ -104,6 +104,18 @@ velocity factor. Handy for odd or home-made transmission lines.
   and small tweaks. New features go to the H4 version first and come to Lite
   only if they fit. The H4 still has room to grow.
 
+## ESP32 Wi-Fi coprocessor (experimental)
+
+ESP32-C3/C5/C6 builds provide a protected Wi-Fi WebGUI with typed REST controls
+for H4 profiles, scans, Tune, calibration, Cable/Coax tests and Saved Results,
+plus authenticated STM32 BOOT0/NRST controls, the advanced command console and
+ESP32 OTA. The H4 companion firmware enables UART1 with `make TARGET=F303 ESP32=1`
+and adds an **Enable ESP32 module** toggle under **Settings**; it is enabled by
+default, and its saved state is applied at startup. Captive portal behavior, API
+routes, XIAO ESP32-C3/C5/C6 pinouts and safety notes are in
+[`esp32/README.md`](esp32/README.md). The ESP32 build matrix uses ESP-IDF 6.1.0
+for all three targets.
+
 ## Other hardware: NanoVNA-F V2 (experimental)
 
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way

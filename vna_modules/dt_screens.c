@@ -290,7 +290,7 @@ static void rating(int x_right, int y, int s, int n) {
 static void build_list(const dt_model_t *m, int row_h) {
   int y = DT_STATUS_H;
   // Lists don't scroll: if this one would run under the keys, tighten the rows
-  // (12 rows still leave 35 px each, room for the 25 px big text)
+  // (13 rows still leave 32 px each, room for the 25 px big text)
   if (m->n_items * row_h > DT_KEYS_Y - DT_STATUS_H) row_h = (DT_KEYS_Y - DT_STATUS_H) / m->n_items;
   char num[4];
   for (int i = 0; i < m->n_items; i++, y += row_h) {

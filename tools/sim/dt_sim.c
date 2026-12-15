@@ -68,7 +68,13 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define BUTTON_UP   1
 #define BUTTON_DOWN 2
 #define BUTTON_PUSH 4
+#ifdef DT_ESP32
+enum { VNA_MODE_CONNECTION = 0, VNA_MODE_TOGGLE = 2 };
+#define VNA_MODE(x) ((x) == VNA_MODE_CONNECTION ? \
+  ((config._vna_mode & (1u << VNA_MODE_CONNECTION)) != 0) : 0)
+#else
 #define VNA_MODE(x) 0
+#endif
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #ifdef DT_V2
@@ -105,8 +111,22 @@ typedef struct {
 static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } current_props;
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
+#ifdef DT_ESP32
+static int esp32_enable_calls;
+static bool esp32_enabled;
+void boardESP32SetEnabled(bool enabled) { esp32_enable_calls++; esp32_enabled = enabled; }
+#endif
 
-static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 70, 0};
+static struct { uint8_t _reserved[4]; uint16_t _vna_mode; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 0, 70, 0};
+#ifdef DT_ESP32
+static int serial_mode_reset_calls;
+static void apply_VNA_mode(uint16_t idx, int operation) {
+  if (idx == VNA_MODE_CONNECTION && operation == VNA_MODE_TOGGLE) {
+    config._vna_mode ^= (uint16_t)(1u << VNA_MODE_CONNECTION);
+    serial_mode_reset_calls++;
+  }
+}
+#endif
 static int band_mode_set = -1;
 static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
@@ -142,6 +162,12 @@ static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
 static inline void vna_sincosf(float a, float *sn, float *cs) { a *= 2 * VNA_PI; *sn = sinf(a); *cs = cosf(a); }
 #define vna_log10f_x_10(x) (10.0f * log10f(x))
 typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;   // as in nanovna.h
+#ifdef DT_ESP32
+#define DT_API_CABLE_POINTS 12
+#define DT_API_CAL_RANGE_COUNT 4
+typedef struct { uint16_t flags; uint8_t range, step, warning, complete, active; freq_t start, stop; } dt_api_calibration_t;
+typedef struct { uint16_t seq, swr100; uint8_t band, curve_n; freq_t f_dip, f0, f1; } dt_api_saved_result_t;
+#endif
 #define DT_CABLE_VALID   0x01
 #define DT_CABLE_SHORT   0x02
 #define DT_CABLE_LOADED  0x04
@@ -676,6 +702,36 @@ int main(int argc, char **argv) {
 #else
   printf("1. First power-on, nothing calibrated\n");
   dt_ui_start(); loop_once();
+#ifdef DT_ESP32
+  expect("ESP32 module is enabled by default", esp32_enabled && esp32_enable_calls == 1);
+  config._vna_mode |= 0x8000; dt_ui_start();
+  expect("saved disabled state is applied at startup", !esp32_enabled && esp32_enable_calls == 2);
+  config._vna_mode &= ~0x8000; dt_ui_start();
+  expect("saved enabled state is applied at startup", esp32_enabled && esp32_enable_calls == 3);
+  config._vna_mode &= (uint16_t)~(1u << VNA_MODE_CONNECTION);
+  dt_go(V_SETTINGS, 0); dt_build_model();
+  int link_index = -1;
+  for (int i = 0; i < M.n_items; i++)
+    if (!strcmp(M.items[i].label, "Serial")) link_index = i;
+  expect("H4 ESP32 settings expose the Serial selector", link_index >= 0);
+  if (link_index >= 0) {
+    int saved = config_saves, resets = serial_mode_reset_calls;
+    expect("Serial selector shows USB when USB mode is active",
+           !strcmp(M.items[link_index].value, "USB"));
+    dt_go(V_SETTINGS, link_index); dt_select(); dt_build_model();
+    expect("selecting Serial switches to serial and saves it",
+           VNA_MODE(VNA_MODE_CONNECTION) && config_saves == saved + 1);
+    expect("serial selection resets the shell connection",
+           serial_mode_reset_calls == resets + 1);
+    expect("Serial selector value updates to Serial",
+           !strcmp(M.items[link_index].value, "Serial"));
+    dt_go(V_SETTINGS, link_index); dt_select(); dt_build_model();
+    expect("Serial selector can be switched back to USB",
+           !VNA_MODE(VNA_MODE_CONNECTION) && !strcmp(M.items[link_index].value, "USB") &&
+           config_saves == saved + 2 && serial_mode_reset_calls == resets + 2);
+  }
+  dt_go(V_MENU, M_CAL);
+#endif
   expect("first start looks for stock-layout calibrations once", import_calls == 1 && (DT_CFG_FLAGS & DT_FLAG_IMPORTED));
   expect_view(V_MENU, M_CAL);
   expect("rotation set to portrait", rotation == DT_ROT_PORTRAIT);
@@ -1112,6 +1168,11 @@ int main(int argc, char **argv) {
   expect("Firmware update asks first", U.dfu_armed && !strcmp(M.items[S_DFU].value, "press again"));
   shot("settings_dfu_armed");
   jog(1); expect("moving away disarms it", !U.dfu_armed);
+#ifdef DT_ESP32
+  expect("Serial setting follows firmware update", U.sel == S_LINK);
+  jog(1); expect("ESP32 module setting follows Serial", U.sel == S_ESP32);
+  jog(1); expect("About follows the ESP32 setting", U.sel == S_ABOUT);
+#endif
   push(); expect_view(V_ABOUT, -1); shot("about");
   push(); expect_view(V_SETTINGS, S_ABOUT);
   long_push(); expect_view(V_MENU, M_SETTINGS);
@@ -1139,11 +1200,33 @@ int main(int argc, char **argv) {
   keyl("MENU"); expect("MENU from a chart opened on the main menu goes back there, even after CHART moved to R + jX", U.view == V_MENU && U.sel == M_SWR);
   push(); long_push(); expect_view(V_MENU, M_SWR);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
+#ifdef DT_ESP32
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 14);
+#else
   expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 12);
+#endif
 
   printf("11a. Advanced: the Smith and R + jX charts and Coax Test, one level down\n");
   dt_go(V_MENU, M_ADV); dt_build_model();
+#ifdef DT_ESP32
+  expect("main menu: 9 entries, Settings last and no ESP32 control", M.n_items == 9 && !strcmp(M.items[M_ADV].label, "Advanced") && M_ADV == M_COUNT - 2 && !strcmp(M.items[M_SETTINGS].label, "Settings") && M_SETTINGS == M_COUNT - 1 && ({ int found = 0; for (int i = 0; i < M.n_items; i++) if (strstr(M.items[i].label, "ESP32")) found++; found == 0; }));
+  { int esp32_setting = -1;
+    dt_go(V_SETTINGS, 0); dt_build_model();
+    for (int i = 0; i < M.n_items; i++) if (!strcmp(M.items[i].label, "Enable ESP32 module")) esp32_setting = i;
+    expect("Settings includes an enabled ESP32 module control", esp32_setting >= 0 && !strcmp(M.items[esp32_setting].value, "enabled"));
+    if (esp32_setting >= 0) {
+      int saves = config_saves, calls = esp32_enable_calls;
+      dt_go(V_SETTINGS, esp32_setting); dt_select(); dt_build_model();
+      expect("ESP32 setting disables and saves the module", !strcmp(M.items[esp32_setting].value, "disabled") && (config._vna_mode & 0x8000) && !esp32_enabled && config_saves > saves && esp32_enable_calls == calls + 1);
+      dt_select(); dt_build_model();
+      expect("ESP32 setting enables the module again", !strcmp(M.items[esp32_setting].value, "enabled") && !(config._vna_mode & 0x8000) && esp32_enabled);
+    }
+    dt_go(V_MENU, M_ADV);
+  }
+#else
   expect("main menu: 9 entries, Advanced 8th, Settings last", M.n_items == 9 && !strcmp(M.items[M_ADV].label, "Advanced") && M_ADV == M_COUNT - 2 && !strcmp(M.items[M_SETTINGS].label, "Settings") && M_SETTINGS == M_COUNT - 1);
+#endif
+  dt_build_model();
   expect("...the SWR Chart is on it, after Tune Mode, with the band in use", !strcmp(M.items[M_SWR].label, "SWR Chart") && M_SWR == M_TUNE + 1 && M.items[M_SWR].value && !strcmp(M.items[M_SWR].value, dt_bands[dt_band].name));
   expect("...and no other chart, and no Coax Test", ({ int bad = 0; for (int i = 0; i < M.n_items; i++) if (i != M_SWR && (strstr(M.items[i].label, "Chart") || strstr(M.items[i].label, "Coax"))) bad = 1; !bad; }));
   dt_render(); expect("menu with Advanced fits its display list", !dt_gfx_overflow()); shot("menu_advanced_row");
@@ -1431,14 +1514,30 @@ int main(int argc, char **argv) {
   sim_touch_stuck = 0; operation_requested |= OP_TOUCH; dt_ui_input(); dt_ui_input(); dt_ui_input(); dt_ui_input(); dt_ui_input();
   expect("freed: lifted, nothing else happened", U.view == V_SETTINGS && U.sel == 1 && !sim_finger_down());
   dt_go(V_MENU, 0);
+  printf("11aa. A queued console command ends UI input waits\n");
+  { systime_t before = sim_now;
+    sim_touch_stuck = 1; sim_console_waiting = 1; q_touch_phase = 2;
+    dt_touch_wait_up();
+    expect("a queued command ends the touch-calibration release wait", sim_now == before);
+    hold_mask = BUTTON_UP; hold_until = sim_now + MS2ST(5000);
+    dt_go(V_MENU, M_SETTINGS); dt_jog_hold(1);
+    expect("a queued command ends the held-jog wait", sim_now == before);
+    hold_until = 0; sim_touch_stuck = 0; sim_console_waiting = 0; q_touch_phase = 0; }
+  dt_go(V_MENU, 0);
   printf("12. Touch: menu rows and soft keys\n");
   dt_go(V_MENU, 0); loop_once();
   row(M_ADV, DT_MENU_ROW_H); expect_view(V_ADV, 0);
   keyl("MENU"); expect_view(V_MENU, M_ADV);
   row(M_SETTINGS, DT_MENU_ROW_H); expect_view(V_SETTINGS, 0);
   keyl("MENU"); expect_view(V_MENU, M_SETTINGS);
+#ifdef DT_ESP32
+  keyl("DOWN"); expect("DOWN wraps from Settings to top", U.sel == M_CHECK);
+  keyl("UP"); expect("UP wraps to Settings", U.sel == M_SETTINGS);
+#else
   keyl("DOWN"); expect("DOWN wraps to top", U.sel == M_CHECK);
-  keyl("UP"); expect("UP wraps to bottom", U.sel == M_SETTINGS);
+  keyl("UP");
+  expect("UP wraps to bottom", U.sel == M_SETTINGS);
+#endif
   tap(160, DT_STATUS_H + M_COUNT * DT_MENU_ROW_H + 20); expect("tap below the list does nothing", U.view == V_MENU);
 
   printf("13. Long-press back from every screen\n");
@@ -1565,6 +1664,36 @@ int main(int argc, char **argv) {
     }
     attached = PART_ANTENNA;
   }
+#ifdef DT_ESP32
+  printf("20. Restricted ESP32 DipStick interface\n");
+  {
+    bool used[SAVEAREA_MAX];
+    for (int i = 0; i < SAVEAREA_MAX; i++) { used[i] = slot_used[i]; slot_used[i] = false; }
+    expect("valid band selection without calibration is reported as uncalibrated",
+           dt_api_select_band(5, DT_ITU_R2, DT_MODE_BAND) == -1 && !(cal_status & CALSTAT_APPLY));
+    dt_api_calibration_t cal;
+    expect("calibration API begins at the preset range", dt_api_cal_begin(0) == 0);
+    dt_api_cal_status(&cal);
+    expect("calibration API reports active range and expected OPEN step", cal.active && cal.range == 0 && cal.step == 0 && cal.start == 1500000 && cal.stop == 31000000);
+    expect("calibration API rejects an out-of-order SHORT", dt_api_cal_collect(1, &cal) < 0 && cal.step == 0);
+    dt_api_cal_abort();
+    for (int i = 0; i < SAVEAREA_MAX; i++) slot_used[i] = used[i];
+    expect("band selection rejects unsupported modes", dt_api_select_band(5, DT_ITU_R2, DT_MODE_FM) == -2);
+    expect("band selection restores the existing calibration", dt_api_select_band(5, DT_ITU_R2, DT_MODE_BAND) >= 0 && (cal_status & CALSTAT_APPLY));
+  }
+  {
+    dt_api_saved_result_t saved;
+    uint16_t swr100;
+    int count = dt_api_saved_count();
+    expect("Saved Results API reads a record and its sequence", count > 0 &&
+           dt_api_saved_read(0, &saved) == 0 && dt_api_saved_find(saved.seq) == 0);
+    expect("Saved Results API exposes the stored curve", saved.curve_n > 0 &&
+           dt_api_saved_curve(0, 0, &swr100) == 0);
+    expect("Saved Results API rejects invalid curve indices", dt_api_saved_curve(0, saved.curve_n, &swr100) < 0);
+    expect("Saved Results API deletes by sequence", dt_api_saved_delete(saved.seq) == 0 && dt_api_saved_count() == count - 1);
+    expect("Saved Results API re-saves a live analysis", dt_api_saved_add(NULL) >= 0 && dt_api_saved_count() == count);
+  }
+#endif
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

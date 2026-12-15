@@ -9,3 +9,6 @@ python
 TAGS
 .emacs-dirvars
 *png
+esp32/sdkconfig
+esp32/sdkconfig.old
+esp32/managed_components/

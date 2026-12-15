@@ -27,6 +27,9 @@ void lcd_set_flip(bool flip);
 #define DT_FLAG_METRES   0x20      // Cable Check in metres (default feet)
 #define DT_FLAG_VF_CUSTOM 0x40     // Cable Check uses a typed velocity factor, not a coax in the list
 #define DT_FLAG_VF_B4    0x80      // custom VF hundredths, bit 4
+#ifdef DT_ESP32
+#define DT_ESP32_DISABLED 0x8000   // stored in unused config._vna_mode bit 15
+#endif
 // Custom velocity factor is 0.00-0.99 (two digits). The config has no spare byte, so the
 // hundredths are split across bits that the other settings do not use:
 //   bits 0-3  theme high nibble (that nibble is the coax index when custom is off)
@@ -122,7 +125,11 @@ enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COU
 // start at S_COUNT's own number so the last one stays inside M.items[].
 enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
 #else
-enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU,
+#ifdef DT_ESP32
+       S_LINK, S_ESP32,
+#endif
+       S_ABOUT, S_COUNT };
 #endif
 
 // ITU region code: FLAGS 0x04 = bit 0, BAND 0x80 = bit 1.
@@ -698,12 +705,22 @@ static void dt_build_model(void) {
       M.items[S_GEN].label = "Generator chip";      M.items[S_GEN].value = gen[config._band_mode < 3 ? config._band_mode : 0]; }
     M.items[S_DFU].label = "Firmware update";       M.items[S_DFU].value = U.dfu_armed ? "press again" : "DFU mode";
     M.items[S_DFU].value_warn = U.dfu_armed;
+#ifdef DT_ESP32
+    M.items[S_LINK].label = "Serial";
+    M.items[S_LINK].value = VNA_MODE(VNA_MODE_CONNECTION) ? "Serial" : "USB";
+    M.items[S_ESP32].label = "Enable ESP32 module";
+    M.items[S_ESP32].value = (config._vna_mode & DT_ESP32_DISABLED) ? "disabled" : "enabled";
+#endif
     M.items[S_ABOUT].label = "About";
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
+#ifdef DT_ESP32
+           : U.sel == S_LINK ? "ESP32 uses Serial on USART1 at 38400 baud. USB selects the H4 USB console."
+           : U.sel == S_ESP32 ? "Enable or disable the ESP32 Wi-Fi coprocessor. The change is saved."
+#endif
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
            : U.sel == S_ITU ? "IARU Region 1 Europe/Africa, 2 Americas, 3 Asia-Pacific. Sets Antenna Check MODE targets and band edges."
            : U.sel == S_TOUCH ? "Use the stylus or a fingernail, not a fingertip. A fingertip gives a rough calibration, and taps then land a little off."
@@ -1005,6 +1022,9 @@ void dt_ui_enter(void) {
 }
 
 void dt_ui_start(void) {
+#ifdef DT_ESP32
+  boardESP32SetEnabled((config._vna_mode & DT_ESP32_DISABLED) == 0);
+#endif
   DT_LOG("dt start flags %x band %d", DT_CFG_FLAGS, DT_CFG_BAND);
   dt_itu_apply(dt_itu_load());                     // band edges + MODE table for the saved region
   // Once: bring over calibrations from the stock layout (factory or DipStick 0.6)
@@ -1688,7 +1708,8 @@ static void dt_kp_enter(uint32_t unit) {
 
 // Wait until nothing touches the screen
 static void dt_touch_wait_up(void) {
-  while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10);
+  while (touch_check() != EVT_TOUCH_NONE && !dt_console_waiting())
+    chThdSleepMilliseconds(10);
 }
 // After a tap has been handled. A console command waiting for this thread ends the wait: with a
 // touch sent over USB, the `release` that lifts it may be queued behind that command (issue #93).
@@ -1773,6 +1794,15 @@ static void dt_select(void) {
         ui_enter_dfu();
 #endif
         return;
+#ifdef DT_ESP32
+      case S_LINK:
+        apply_VNA_mode(VNA_MODE_CONNECTION, VNA_MODE_TOGGLE);
+        break;
+      case S_ESP32:
+        config._vna_mode ^= DT_ESP32_DISABLED;
+        boardESP32SetEnabled(!(config._vna_mode & DT_ESP32_DISABLED));
+        break;
+#endif
       case S_BACKUP:  U.sd_armed = 0; dt_sd_result(dt_sd_backup(), " saved"); U.dirty = true; return;
       case S_RESTORE:
         if (!U.sd_armed) { U.sd_armed = 1; U.sd_msg = NULL; U.dirty = true; return; }   // first press asks
@@ -2075,7 +2105,7 @@ static void dt_jog_hold(int d) {
   systime_t t0 = chVTGetSystemTimeX(), last = t0;
   int n = 0;
   if (U.dirty) dt_render();
-  while (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) {
+  while ((get_buttons() & (BUTTON_UP | BUTTON_DOWN)) && !dt_console_waiting()) {
     chThdSleepMilliseconds(10);
     systime_t now = chVTGetSystemTimeX();
     if (now - t0 < DT_HOLD_DELAY) continue;
@@ -2119,4 +2149,153 @@ static void dt_ui_input(void) {
   }
   if (U.dirty && U.active) dt_render();
 }
+
+#ifdef DT_ESP32
+static void dt_api_cal_copy(dt_api_calibration_t *state) {
+  if (state == NULL) return;
+  state->flags = cal_status;
+  state->range = U.cal_range;
+  state->step = U.cal_step;
+  state->warning = U.cal_warn;
+  state->complete = U.view == V_CAL_DONE;
+  state->active = U.view == V_CAL_STEP;
+  state->start = cal_frequency0;
+  state->stop = cal_frequency1;
+}
+
+int dt_api_select_band(int band, int region, int mode) {
+  if (band < 0 || band >= DT_BAND_COUNT || region < DT_ITU_R1 || region > DT_ITU_R3 ||
+      mode < DT_MODE_BAND || mode >= DT_MODE_COUNT)
+    return -2;
+  int old_region = dt_itu;
+  dt_itu_apply(region);
+  if (mode != DT_MODE_BAND && dt_mode_target(band, mode) == 0) {
+    dt_itu_apply(old_region);
+    return -2;
+  }
+  dt_itu_store(region);
+  dt_mode = mode;
+  int slot = dt_select_band(band);
+  U.have = false;
+  U.cmp_seq = 0;
+  U.band_save = 0;
+  DT_SET_BAND(band + 1);
+  dt_save_config();
+  U.dirty = true;
+  return slot;
+}
+
+int dt_api_cal_begin(int range) {
+  if (range < 0 || range > DT_CAL_PRESETS || (range == DT_CAL_PRESETS && dt_band < 0))
+    return -1;
+  dt_cal_begin((uint8_t)range);
+  return 0;
+}
+
+void dt_api_cal_status(dt_api_calibration_t *state) {
+  dt_api_cal_copy(state);
+}
+
+int dt_api_cal_collect(int step, dt_api_calibration_t *state) {
+  if (step < 0 || step > 2 || step != U.cal_step || U.view != V_CAL_STEP || U.cal_busy)
+    return -1;
+  dt_cal_measure();
+  dt_api_cal_copy(state);
+  return U.cal_warn ? 1 : U.view == V_CAL_DONE ? 2 : 0;
+}
+
+void dt_api_cal_abort(void) {
+  cal_status = 0;
+  U.cal_step = U.cal_done = U.cal_warn = U.cal_busy = 0;
+  U.cal_save_bad = 0;
+  if (dt_band >= 0) dt_select_band(dt_band);
+  else { int slot = dt_any_cal_slot(); if (slot >= 0) load_properties(slot); }
+  dt_go(V_MENU, M_CAL);
+}
+
+int dt_api_cable_measure(dt_cable_t *result, freq_t frequencies[DT_API_CABLE_POINTS],
+                         float losses[DT_API_CABLE_POINTS]) {
+  if (result == NULL || frequencies == NULL || losses == NULL) return -1;
+  dt_cable_measure();
+  *result = U.cab_nocal ? (dt_cable_t){0} : U.cab;
+  int n = DT_LOSS_TBL < DT_API_CABLE_POINTS ? DT_LOSS_TBL : DT_API_CABLE_POINTS;
+  for (int i = 0; i < n; i++) {
+    frequencies[i] = dt_loss_tbl[i].f;
+    losses[i] = U.cab_tbl[i];
+  }
+  return n;
+}
+
+int dt_api_coax_open(dt_cable_t *result) {
+  if (result == NULL) return -1;
+  U.cx_step = 1;
+  U.cx_err = 0;
+  dt_cx_open();
+  *result = U.cx;
+  return U.cx_err ? -1 : 0;
+}
+
+float dt_api_coax_short(dt_cable_t *result) {
+  if (result == NULL) return -1.0f;
+  if (U.cx_step != 2) { *result = (dt_cable_t){0}; return -1.0f; }
+  dt_cx_short();
+  *result = U.cx;
+  return U.cx_err ? -1.0f : U.cx_z0;
+}
+
+int dt_api_saved_count(void) {
+  return dt_saved_count();
+}
+
+int dt_api_saved_read(int index, dt_api_saved_result_t *result) {
+  if (result == NULL || index < 0 || index >= dt_saved_count()) return -1;
+  const dt_saved_t *saved = &DT_SAVED_AREA[index];
+  result->seq = saved->seq;
+  result->swr100 = saved->swr100;
+  result->band = saved->band;
+  result->curve_n = saved->curve_n;
+  result->f_dip = saved->f_dip;
+  result->f0 = saved->f0;
+  result->f1 = saved->f1;
+  return 0;
+}
+
+int dt_api_saved_find(uint16_t seq) {
+  for (int i = 0; i < dt_saved_count(); i++)
+    if (DT_SAVED_AREA[i].seq == seq) return i;
+  return -1;
+}
+
+int dt_api_saved_curve(int index, int point, uint16_t *swr100) {
+  if (swr100 == NULL || index < 0 || index >= dt_saved_count()) return -1;
+  const dt_saved_t *saved = &DT_SAVED_AREA[index];
+  if (point < 0 || point >= saved->curve_n) return -1;
+  *swr100 = saved->curve[point];
+  return 0;
+}
+
+int dt_api_saved_add(uint16_t *seq) {
+  if (dt_band < 0 || dt_band >= DT_BAND_COUNT || sweep_points < 2) return -1;
+  dt_result_t result;
+  dt_analyze(&result);
+  if (!(result.flags & DTM_VALID) || (result.flags & DTM_OPEN)) return -1;
+  U.res = result;
+  U.have = true;
+  int index = dt_saved_add();
+  if (index < 0) return -1;
+  if (seq != NULL) *seq = DT_SAVED_AREA[index].seq;
+  U.dirty = true;
+  return index;
+}
+
+int dt_api_saved_delete(uint16_t seq) {
+  int index = dt_api_saved_find(seq);
+  if (index < 0) return -1;
+  dt_saved_delete(index);
+  U.del_armed = 0;
+  U.cmp_seq = U.cmp_seq == seq ? 0 : U.cmp_seq;
+  U.dirty = true;
+  return 0;
+}
+#endif
 #endif // __DT_UI__

@@ -259,6 +259,13 @@ ifeq ($(TARGET),F303)
 else
  UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\" 
 endif
+# ESP32 coprocessor mode uses USART1 as the H4's shell connection.
+ifeq ($(ESP32),1)
+ifneq ($(TARGET),F303)
+$(error ESP32 coprocessor mode requires TARGET=F303 (NanoVNA-H4))
+endif
+ UDEFS+= -DDT_ESP32
+endif
 # DipStick Lite with a Smith chart and no SD card support: make TARGET=F072 SMITH=1
 ifeq ($(SMITH),1)
  UDEFS+= -DDT_LITE_SMITH

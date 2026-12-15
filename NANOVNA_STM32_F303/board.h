@@ -17,6 +17,8 @@
 #ifndef _BOARD_H_
 #define _BOARD_H_
 
+#include <stdbool.h>
+
 /*
  * Setup for the Strawberry Linux STbee
  */
@@ -59,6 +61,7 @@
 #define GPIOA_MCO				8
 #define GPIOA_USART1_TX         9
 #define GPIOA_USART1_RX	        10
+#define GPIOA_ESP32_EN          GPIOA_VBUS
 #define GPIOA_USB_DM            11
 #define GPIOA_USB_DP            12
 #define GPIOA_JTMS              13
@@ -118,7 +121,7 @@
  * PA1 - button left                (input)
  * PA2 - button right               (input)
  * PA3 - button middle              (input)
- * PA4 - usb vbus (free)
+ * PA4 - usb vbus (free; repurposed for ESP32 EN in DT_ESP32 builds)
  * PA5 - lcd backlight              (analog out)
  * PA6 - touch XP                   (analog in)
  * PA7 - touch YP                   (analog in)
@@ -179,11 +182,18 @@
                                      PIN_OSPEED_100M(GPIOA_JTMS) |         \
                                      PIN_OSPEED_100M(GPIOA_JTCK) |         \
                                      PIN_OSPEED_100M(GPIOA_LCD_RESET))
+#ifdef DT_ESP32
+#define GPIOA_VBUS_PUPDR            PIN_PUPDR_PULLDOWN(GPIOA_VBUS)
+#define GPIOA_VBUS_ODR              PIN_ODR_LOW(GPIOA_VBUS)
+#else
+#define GPIOA_VBUS_PUPDR            PIN_PUPDR_PULLUP(GPIOA_VBUS)
+#define GPIOA_VBUS_ODR              PIN_ODR_HIGH(GPIOA_VBUS)
+#endif
 #define VAL_GPIOA_PUPDR             (PIN_PUPDR_PULLDOWN(0) | \
                                      PIN_PUPDR_PULLDOWN(1) | \
                                      PIN_PUPDR_PULLDOWN(2) | \
                                      PIN_PUPDR_PULLDOWN(3) | \
-                                     PIN_PUPDR_PULLUP(4) |         \
+                                     GPIOA_VBUS_PUPDR |             \
                                      PIN_PUPDR_FLOATING(GPIOA_DAC2) |         \
                                      PIN_PUPDR_FLOATING(GPIOA_XP) |         \
                                      PIN_PUPDR_FLOATING(GPIOA_YP) |         \
@@ -199,7 +209,7 @@
                                      PIN_ODR_HIGH(1) |             \
                                      PIN_ODR_HIGH(2) |         \
                                      PIN_ODR_HIGH(3) |         \
-                                     PIN_ODR_HIGH(4) |             \
+                                     GPIOA_VBUS_ODR |               \
                                      PIN_ODR_LOW(GPIOA_DAC2) |              \
                                      PIN_ODR_HIGH(GPIOA_XP) |             \
                                      PIN_ODR_HIGH(GPIOA_YP) |             \
@@ -793,6 +803,9 @@ extern "C" {
 #endif
   void boardInit(void);
   void boardDFUEnter(void);
+#ifdef DT_ESP32
+  void boardESP32SetEnabled(bool enabled);
+#endif
 #ifdef __cplusplus
 }
 #endif

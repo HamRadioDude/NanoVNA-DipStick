@@ -38,7 +38,7 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0
         run: |
-          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -I../.. -I../../vna_modules -o dt_sim dt_sim.c \
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_ESP32 -I../.. -I../../vna_modules -o dt_sim dt_sim.c \
               ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
           mkdir -p out
           ./dt_sim --check h4_golden.txt | tee sim.log
@@ -98,9 +98,57 @@ jobs:
       - name: Host unit tests (DSP, printf, analyzer) and ARG_F check
         run: tools/host_tests.sh
 
+      - name: ESP32 UART command policy tests
+        run: |
+          gcc -std=c99 -Wall -Wextra -Werror -Iesp32/main \
+            esp32/main/command_validation.c tools/esp32/command_validation_test.c \
+            -o build_command_validation_test
+          ./build_command_validation_test
+
+      - name: ESP32 DipStick service parser and contract tests
+        run: |
+          gcc -O1 -g -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -Iesp32/main \
+            esp32/main/dipstick_service.c tools/esp32/dipstick_service_test.c \
+            -o build_dipstick_service_test
+          ./build_dipstick_service_test
+
+      - name: ESP32 Wi-Fi configuration policy tests
+        run: |
+          gcc -O1 -g -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -Iesp32/main \
+            esp32/main/wifi_config.c tools/esp32/wifi_config_test.c \
+            -o build_wifi_config_test
+          ./build_wifi_config_test
+
+      - name: ESP32 WebGUI authentication gate tests
+        run: node tools/esp32/webgui_auth_test.js
+
+      - name: ESP32 WebGUI dynamic capabilities tests
+        run: node tools/esp32/webgui_capabilities_test.js
+
+      - name: ESP32 captive DNS responder tests
+        run: |
+          gcc -O1 -g -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -Iesp32/main \
+            esp32/main/captive_dns.c tools/esp32/captive_dns_test.c \
+            -o build_captive_dns_test
+          ./build_captive_dns_test
+
+      - name: ESP32 captive HTTP routing policy tests
+        run: |
+          gcc -O1 -g -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -Iesp32/main \
+            esp32/main/captive_http_policy.c tools/esp32/captive_http_policy_test.c \
+            -o build_captive_http_policy_test
+          ./build_captive_http_policy_test
+
       - name: Build DipStick Lite (NanoVNA-H)
         run: |
           cp build/H4.bin H4.bin
+          make clean
+          make -j"$(nproc)" TARGET=F303 ESP32=1
+          cp build/H4.bin H4-ESP32.bin
           make clean
           make -j"$(nproc)" TARGET=F072
           arm-none-eabi-size build/H.elf
@@ -130,7 +178,34 @@ jobs:
           name: firmware-and-screens
           path: |
             H4.bin
+            H4-ESP32.bin
             build/H.bin
             tools/sim/out/
             tools/sim/out_lite/
+          retention-days: 14
+
+  esp32:
+    name: XIAO ESP-IDF (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [esp32c3, esp32c5, esp32c6]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build ESP32 Wi-Fi coprocessor
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1.0
+          target: ${{ matrix.target }}
+          path: esp32
+          command: idf.py build
+      - name: Keep ESP32 firmware artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: dipstick-xiao-${{ matrix.target }}
+          path: |
+            esp32/build/*.bin
+            esp32/build/**/*.bin
+          if-no-files-found: error
           retention-days: 14

@@ -64,8 +64,8 @@
 #define __USE_SD_CARD__
 // Use unique serial string for USB
 #define __USB_UID__
-// If enabled serial in halconf.h, possible enable serial console control (off in the DT build: USB still works)
-#ifndef NANOVNA_F303
+// Enable the USART1 console on serial-capable profiles and the H4 ESP32 build.
+#if !defined(NANOVNA_F303) || defined(DT_ESP32)
 #define __USE_SERIAL_CONSOLE__
 #endif
 // Add show y grid line values option
@@ -973,7 +973,9 @@ enum {
   VNA_MODE_SMOOTH,       // Smooth function (0: Geom, 1: Arith)
 #endif
 #ifdef __USE_SERIAL_CONSOLE__
+#ifndef DT_ESP32
   VNA_MODE_CONNECTION,   // Connection flag (0: USB, 1: SERIAL)
+#endif
 #endif
   VNA_MODE_SEARCH,       // Marker search mode (0: max, 1: min)
   VNA_MODE_SHOW_GRID,    // Show grid values
@@ -991,7 +993,10 @@ enum {
   VNA_MODE_TIFF,         // Save screenshot format (0: bmp, 1: tiff)
 #endif
 #ifdef __USB_UID__
-  VNA_MODE_USB_UID       // Use unique serial string for USB
+  VNA_MODE_USB_UID,      // Use unique serial string for USB
+#endif
+#if defined(DT_ESP32) && defined(__USE_SERIAL_CONSOLE__)
+  VNA_MODE_CONNECTION    // Keep existing H4 config flag indices stable
 #endif
 };
 
@@ -1132,6 +1137,35 @@ void dt_ui_start(void);             // called once at boot
 void dt_ui_enter(void);             // switch from the classic screens to the DT screens
 void *plot_scratch_memory(uint32_t *size);
 void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);
+#ifdef DT_ESP32
+#define DT_API_CABLE_POINTS 12
+#define DT_API_CAL_RANGE_COUNT 4
+typedef struct {
+  uint16_t flags;
+  uint8_t range, step, warning, complete, active;
+  freq_t start, stop;
+} dt_api_calibration_t;
+typedef struct {
+  uint16_t seq, swr100;
+  uint8_t band, curve_n;
+  freq_t f_dip, f0, f1;
+} dt_api_saved_result_t;
+int dt_api_select_band(int band, int region, int mode);
+int dt_api_cal_begin(int range);
+int dt_api_cal_collect(int step, dt_api_calibration_t *state);
+void dt_api_cal_abort(void);
+void dt_api_cal_status(dt_api_calibration_t *state);
+int dt_api_cable_measure(dt_cable_t *result, freq_t frequencies[DT_API_CABLE_POINTS],
+                         float losses[DT_API_CABLE_POINTS]);
+int dt_api_coax_open(dt_cable_t *result);
+float dt_api_coax_short(dt_cable_t *result);
+int dt_api_saved_count(void);
+int dt_api_saved_read(int index, dt_api_saved_result_t *result);
+int dt_api_saved_find(uint16_t seq);
+int dt_api_saved_curve(int index, int point, uint16_t *swr100);
+int dt_api_saved_add(uint16_t *seq);
+int dt_api_saved_delete(uint16_t seq);
+#endif
 #endif
 
 #endif

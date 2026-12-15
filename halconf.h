@@ -34,7 +34,11 @@
  * @brief   Enables the PAL subsystem.
  */
 #if !defined(HAL_USE_PAL) || defined(__DOXYGEN__)
+#ifdef DT_ESP32
+#define HAL_USE_PAL                 TRUE
+#else
 #define HAL_USE_PAL                 FALSE
+#endif
 #endif
 
 /**

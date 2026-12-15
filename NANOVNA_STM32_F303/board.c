@@ -67,6 +67,14 @@ void boardDFUEnter(void) {
   ((void (*)(void))(*((uint32_t *)(STM32F303xC_SYSTEM_MEMORY + 4))))(); // jump to DFU
 }
 
+#ifdef DT_ESP32
+void boardESP32SetEnabled(bool enabled) {
+  if (enabled) palClearPad(GPIOA, GPIOA_ESP32_EN);
+  else palSetPad(GPIOA, GPIOA_ESP32_EN);
+  palSetPadMode(GPIOA, GPIOA_ESP32_EN, PAL_MODE_OUTPUT_PUSHPULL);
+}
+#endif
+
 /*
  * Early initialization code.
  * This initialization must be performed just after stack setup and before
