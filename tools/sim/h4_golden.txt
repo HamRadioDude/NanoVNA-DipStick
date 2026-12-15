@@ -36,7 +36,7 @@
 36_advanced 15e56d8bee2bf36b
 37_cable_start e978762acf3b6adc
 38_cable_10m 8340b29a0909f286
-39_cable_table def14f346758a9f1
+39_cable_table b982f4755199fbd6
 40_cable_short e485fd8586a0a30e
 41_coaxt_length b1f34238c5491e4d
 42_coaxt_length_set 00efd98472f4515b

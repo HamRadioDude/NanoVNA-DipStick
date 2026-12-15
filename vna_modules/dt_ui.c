@@ -67,10 +67,11 @@ static char *dt_cat(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; re
 // Cable Check loss table: one frequency per band
 static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
   {"160m", 1850000}, {"80m", 3650000}, {"40m", 7150000}, {"20m", 14175000}, {"15m", 21225000},
-  {"10m", 28500000}, {"6m", 50300000}, {"2m", 146000000}, {"1.25m", 223500000}, {"70cm", 440000000},
+  {"10m", 28500000}, {"6m", 50300000}, {"4m", 70200000}, {"2m", 146000000}, {"1.25m", 223500000}, {"70cm", 440000000},
   {"LoRa 868", 868000000}, {"LoRa 915", 915000000},
 };
 #define DT_LOSS_TBL ((int)(sizeof dt_loss_tbl / sizeof dt_loss_tbl[0]))
+_Static_assert(sizeof dt_loss_tbl / sizeof dt_loss_tbl[0] <= DT_LIST_MAX, "every loss table band needs a row");
 #define DT_C_MPS      299792458.0f
 
 // The main menu holds what a first-time user needs. Charts and tests that go deeper sit one

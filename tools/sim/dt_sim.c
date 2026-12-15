@@ -1168,10 +1168,12 @@ int main(int argc, char **argv) {
   dt_render(); expect("cable screen fits", !dt_gfx_overflow()); shot("cable_10m");
   dt_build_model(); expect("20m in use: LOSS ON 20m shown", M.cab_band && !strcmp(M.cab_band, "20m") && fabs(M.cab_loss_band - 0.05 * sqrt(14.175)) < 0.05);
   key(2); expect_view(V_CABLE_TBL, -1); dt_build_model();
-  expect("loss table: 12 bands, all measured, LoRa too", M.n_items == 12 && strcmp(M.items[0].value, "-") && strcmp(M.items[9].value, "-")
-         && strcmp(M.items[10].value, "-") && strcmp(M.items[11].value, "-"));
-  printf("     table: 160m %s | 20m %s | 70cm %s | LoRa 915 %s\n", M.items[0].value, M.items[3].value, M.items[9].value, M.items[11].value);
-  expect("LoRa 915 loss within 0.1 dB", fabs(atof(M.items[11].value) - 0.05 * sqrt(915.0)) < 0.1);
+  expect("loss table: 13 bands, all measured, LoRa too", M.n_items == 13 && strcmp(M.items[0].value, "-") && strcmp(M.items[10].value, "-")
+         && strcmp(M.items[11].value, "-") && strcmp(M.items[12].value, "-"));
+  expect("4m row after 6m", !strcmp(M.items[6].label, "6m") && !strcmp(M.items[7].label, "4m") && !strcmp(M.items[8].label, "2m"));
+  printf("     table: 160m %s | 20m %s | 4m %s | 70cm %s | LoRa 915 %s\n", M.items[0].value, M.items[3].value, M.items[7].value, M.items[10].value, M.items[12].value);
+  expect("4m loss within 0.05 dB", fabs(atof(M.items[7].value) - 0.05 * sqrt(70.2)) < 0.05);
+  expect("LoRa 915 loss within 0.1 dB", fabs(atof(M.items[12].value) - 0.05 * sqrt(915.0)) < 0.1);
   expect("per 100 ft from the length", strstr(M.items[3].value, "/100ft") != NULL);
   dt_render(); expect("table fits", !dt_gfx_overflow()); shot("cable_table");
   push(); expect_view(V_CABLE, -1);
