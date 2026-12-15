@@ -48,15 +48,18 @@ enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_C
 
 // Main menu entries
 // Cable types for Cable Check and stubs: velocity factor (typical; foam and solid versions differ).
-// The last three are not coax: 300 ohm twin-lead, 450 ohm window line and flat (IDC) ribbon cable.
-// The choice is saved as an index, so new ones go at the end (16 at most; the list shows DT_COAX_LIST_MAX)
+// 300 ohm twin-lead, 450 ohm window line and flat (IDC) ribbon cable are not coax.
+// The last four are Messi & Paoloni coax, VF from their datasheets (Ultraflex 10's sheet says 83% and 87%; 83% is the majority).
+// The choice is saved as an index in a 4-bit field, so new ones go at the end and the list is now full (16).
 static const struct { const char *name; float vf; } dt_coax[] = {
   {"RG-58", 0.66f}, {"RG-8X", 0.78f}, {"RG-213", 0.66f}, {"LMR-240", 0.84f},
   {"LMR-400", 0.85f}, {"RG-174", 0.66f}, {"RG-316", 0.69f}, {"RG-6", 0.85f}, {"RG-59", 0.66f},
   {"300" OHM " ribbon", 0.82f}, {"450" OHM " ladder", 0.91f}, {"Flat ribbon", 0.70f},
+  {"Airborne 5", 0.85f}, {"Ultraflex 7", 0.83f}, {"Ultraflex 10", 0.83f}, {"Extraflex Bury", 0.87f},
 };
 #define DT_COAX_COUNT ((int)(sizeof dt_coax / sizeof dt_coax[0]))
 _Static_assert(sizeof dt_coax / sizeof dt_coax[0] <= DT_COAX_LIST_MAX, "every cable needs a row in the list");
+_Static_assert(sizeof dt_coax / sizeof dt_coax[0] <= 16, "the cable is saved in 4 bits");
 #define DT_VF_MIN 30                 // custom velocity factor: 0.30 or more (real coax is about 0.60-0.95)
 static int dt_vf_on(void) { return (DT_CFG_FLAGS & DT_FLAG_VF_CUSTOM) != 0; }
 static int dt_vf_hh(void) {          // 0-99, only meaningful while dt_vf_on()

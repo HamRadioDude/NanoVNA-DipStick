@@ -92,6 +92,7 @@ static const char *const l_cal_part[3] = {"OPEN", "SHORT", "LOAD"};
 static const struct { const char *name; float vf; } l_coax[] = {
   {"RG-58", 0.66f}, {"RG-8X", 0.78f}, {"RG-213", 0.66f}, {"LMR-240", 0.84f}, {"LMR-400", 0.85f},
   {"RG-174", 0.66f}, {"RG-316", 0.69f}, {"RG-6", 0.85f}, {"RG-59", 0.66f},
+  {"Airborne 5", 0.85f}, {"Ultraflex 7", 0.83f}, {"Ultraflex 10", 0.83f}, {"Extraflex Bury", 0.87f},   // Messi & Paoloni
 };
 #define L_COAX_COUNT ((int)(sizeof l_coax / sizeof l_coax[0]))
 

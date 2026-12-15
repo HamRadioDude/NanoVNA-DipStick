@@ -76,6 +76,11 @@ ladder line straight and clear of metal, your hands and the bench while you
 measure, because they pick up whatever is near them. They are also balanced
 and PORT 1 is not, so check the result again once the stub is in place.
 
+After those come four Messi & Paoloni coax: Airborne 5 (0.85), Ultraflex 7
+(0.83), Ultraflex 10 (0.83) and Extraflex Bury (0.87), from the makers'
+datasheets. Ultraflex 10's datasheet gives 87% as well as 83%; if a stub comes
+out off, measure your own with Advanced > Coax Test and use CUSTOM.
+
 ## Setting the target
 
 - **Jog:** roll it to move the target.

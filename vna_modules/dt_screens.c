@@ -1200,6 +1200,8 @@ static int coax_box(const dt_model_t *m, int *head, int *row_h, int *bx, int *bw
   int n = m->coax_n < 1 ? 1 : m->coax_n;
   int head_h = 28, gap = 6;
   int top_min = DT_CABLE_COAX_Y + 4;             // keep the length card clear of the box
+  if (head_h + 22 * n > DT_KEYS_Y - gap - top_min)
+    top_min = DT_STATUS_H + 4;                   // too many to fit: cover the card while the list is open
   int room = DT_KEYS_Y - gap - top_min;
   int rh = (room - head_h) / n;
   if (rh > 36) rh = 36;

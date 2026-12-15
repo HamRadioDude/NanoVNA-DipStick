@@ -11,12 +11,17 @@
 - **New: ribbon in the cable list**, for stubs and for Cable Check: 300 ohm
   ribbon (0.82), 450 ohm ladder line (0.91) and flat ribbon (0.70). These are
   typical values; CUSTOM takes your own. Cable Check's COAX key is now CABLE.
+- **New: Messi & Paoloni coax in the cable list**: Airborne 5 (0.85),
+  Ultraflex 7 (0.83), Ultraflex 10 (0.83) and Extraflex Bury (0.87), from the
+  makers' datasheets. Ultraflex 10's sheet gives both 83% and 87%; 83% matches
+  their other sheets. The list is now full (16) and covers the length card
+  while it is open. DipStick Lite's Cable Check gets the same four.
 - **New: type the target in Resonance.** Tap TARGET and enter any frequency. One
   in another band moves to that band; one outside every band gets its own sweep.
   RESET on the keypad goes back to the band's normal target.
 - 712 bytes of fixed RAM are free on the H4, up from 288 in DT-1.16: fields and
   text that only one screen uses now share the same memory.
-- DipStick Lite does not have these. Simulator only: not run on a real unit yet.
+- DipStick Lite does not have these, apart from the Messi & Paoloni cables. Simulator only: not run on a real unit yet.
   Guide: `doc/Resonance-and-Stubs.md`.
 
 ## DT-1.16 (4" NanoVNA-H4)

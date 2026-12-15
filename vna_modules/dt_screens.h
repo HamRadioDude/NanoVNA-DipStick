@@ -48,7 +48,7 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
 
 #define DT_LIST_MAX   12
 extern uint8_t dt_help_clipped;      // set by the last help page drawn if any of its text did not make it
-#define DT_COAX_LIST_MAX 12          // Cable Check selector: one row per coax type
+#define DT_COAX_LIST_MAX 16          // Cable Check selector: one row per coax type
 // Glyphs outside ASCII in the DipStick fonts
 #define OHM    "\x7f"
 #define MDOT   "\x80"

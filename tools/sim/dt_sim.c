@@ -1378,8 +1378,11 @@ int main(int argc, char **argv) {
     { int miss = 0;                                // every character of every name is in the list's font
       for (int i = 0; i < DT_COAX_COUNT; i++) for (const char *c = dt_coax[i].name; *c; c++) { char one[2] = {*c, 0}; if (dt_text_width(&dt_font_body, one) <= 0) miss++; }
       expect("cable names: the font has every letter", !miss); }
-    { int yl = -1; for (int y = 0; y < DT_KEYS_Y; y++) if (dt_coax_hit(&M, 160, y) == DT_COAX_COUNT - 1) yl = y;
-      expect("the last cable has a row above the keys", yl > 0); tap(160, yl); }
+    { int yl = -1, yf = -1;
+      for (int y = 0; y < DT_KEYS_Y; y++) { int h = dt_coax_hit(&M, 160, y); if (h == DT_COAX_COUNT - 1) yl = y; if (h == 11) yf = y; }
+      expect("the last cable has a row above the keys", yl > 0);
+      expect("a full list stays below the title bar", dt_coax_hit(&M, 160, DT_STATUS_H - 1) == -2);
+      tap(160, yf); }
     dt_build_model(); expect("pick Flat ribbon: back on the stub with its VF", U.view == V_RESON && !strcmp(M.cab_coax, "Flat ribbon") && fabsf(M.cab_vf - 0.70f) < 0.001f);
     tap(160, DT_RESON_CABLE_Y + 10); keyl("CANCEL"); expect("CANCEL: back on the stub", U.view == V_RESON && DT_COAX_IDX == 11);
     tap(160, DT_RESON_CABLE_Y + 10); long_push(); expect("long press: back on the stub", U.view == V_RESON);
@@ -1507,7 +1510,8 @@ int main(int argc, char **argv) {
     tap(160, y4); }
   dt_build_model();
   expect("tap selects LMR-400 and closes the list", !U.cab_pick && DT_COAX_IDX == 4 && !strcmp(M.cab_coax, "LMR-400"));
-  keyl("CABLE"); tap(160, 70); expect("tap above the box cancels", !U.cab_pick && DT_COAX_IDX == 4);
+  keyl("CABLE"); dt_build_model(); expect("a full list covers the length card", dt_coax_hit(&M, 160, 70) >= -1);
+  tap(DT_W - 20, 10); expect("tap outside the box cancels", !U.cab_pick && DT_COAX_IDX == 4);
   keyl("CABLE"); jog(1); push(); dt_build_model();
   expect("jog push selects the highlighted cable", !U.cab_pick && DT_COAX_IDX == 5 && !strcmp(M.cab_coax, "RG-174"));
   keyl("CABLE"); long_push(); expect("long press closes the list", U.view == V_CABLE && !U.cab_pick && DT_COAX_IDX == 5);

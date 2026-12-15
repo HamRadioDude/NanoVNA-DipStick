@@ -50,7 +50,7 @@
 50_stub_off_band 103ac74f60c41534
 51_stub_70cm 5aa1b83e4e69d5f8
 52_stub_nothing 51cb144f519b10e5
-53_stub_cable_list 42faf96fa90667ee
+53_stub_cable_list f8ec073545578321
 54_cable_start 12eefb79996172d4
 55_cable_10m d855a916b374937d
 56_cable_table def14f346758a9f1
@@ -62,7 +62,7 @@
 62_coaxt_not_shorted 717dd125e9f089fb
 63_coaxt_result 95cb984d1f70ebe6
 64_coaxt_result_75 a970569d835c86a2
-65_cable_coax c57fa584a59487c2
+65_cable_coax 6599b79ba7e4801c
 66_cable_vf 99fa5c8f006da6e7
 67_cable_vf_low 6dd4d61e9dd5449d
 68_help_check 2ddcb85b0919b515
