@@ -87,10 +87,10 @@ version>; load and main reading: <...>; checked: <list>; not checked: <list>.
    with the sanitizers CI uses, are in `.github/workflows/ci.yml`.
 4. Add a simulator test for anything new (see how the existing ones in
    `tools/sim/dt_sim.c` drive the jog, keys and touch).
-5. Check the size: `tools/size_report.sh --compare` builds the H4 and
-   DipStick Lite and prints how much flash and RAM your change adds or saves
-   against [doc/SIZES.md](doc/SIZES.md), the figures for main. Paste that
-   table into the pull request description.
+5. Check the size: `tools/size_report.sh --compare` builds the H4, DipStick
+   Lite and the F V2 (Rev.D and Rev.C) and prints how much flash and RAM your
+   change adds or saves against [doc/SIZES.md](doc/SIZES.md), the figures for
+   main. Paste that table into the pull request description.
 6. Open a pull request. GitHub builds it and runs the tests automatically, and
    shows the same size table in the run summary. Say which unit you tried it
    on, or that it has only run in the simulator.

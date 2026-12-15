@@ -155,8 +155,10 @@ jobs:
 
       # Informational only: the linker and check_lite.sh enforce the limits.
       # Compares against doc/SIZES.md as it is on the base branch (main for a
-      # pull request, fork or not), else the one checked out.
-      - name: Size change against main
+      # pull request, fork or not), else the one checked out. Uses the H4 and
+      # Lite builds above; builds the F V2 (Rev.D, Rev.C) itself, with a map,
+      # into build_size_fv2*/.
+      - name: Size change against main (H4, Lite, F V2)
         continue-on-error: true
         env:
           BASE_REF: ${{ github.base_ref }}
