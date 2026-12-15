@@ -294,14 +294,24 @@ int dt_mode_cycle(int dir) {
 // Analysis of the current sweep
 //------------------------------------------------------------------------------
 static float dt_swr_at(int i) { return swr(i, measured[0][i]); }
+#ifdef NANOVNA_F303
+// H4: the FPU takes the square root per point in its stride, and the image must
+// end before stock calibration slot 0, so the scan compares the SWR itself.
+#define dt_scan_at(i)    dt_swr_at(i)
+#define DT_SCAN_OK       DT_SWR_OK
+#define DT_SCAN_FULL(v)  vna_isinff(v)
+#else
 // |G|^2 of the reflection as the SWR sees it (re-referenced to 50 or 75 ohm).
 // SWR rises with |G|, so min, max and the 2:1 crossing (|G|^2 <= 1/9) can be
-// found without a square root or divide per point.
-static float dt_g2_at(int i) {
+// found without a square root or divide per point (the M0 has no FPU).
+static float dt_scan_at(int i) {
   float g[2];
   dt_rereference(measured[0][i], g);
   return g[0] * g[0] + g[1] * g[1];
 }
+#define DT_SCAN_OK       (1.0f / 9.0f)
+#define DT_SCAN_FULL(v)  ((v) > (0.99f * 0.99f))
+#endif
 
 // Frequency where SWR crosses 'level' between points i (inside) and j (outside)
 static freq_t dt_cross(int i, int j, float level) {
@@ -315,10 +325,10 @@ static freq_t dt_cross(int i, int j, float level) {
 
 void dt_analyze(dt_result_t *out) {
   int n = sweep_points, imin = 0, imax = 0, nfull = 0;
-  float g2_min = INFINITY, g2_max = -1.0f;
+  float g2_min = INFINITY, g2_max = -1.0f;            // |G|^2 on Lite, SWR on H4
   for (int i = 0; i < n; i++) {
-    float g2 = dt_g2_at(i);
-    if (g2 > (0.99f * 0.99f)) nfull++;               // reflects everything (|G| > 0.99)
+    float g2 = dt_scan_at(i);
+    if (DT_SCAN_FULL(g2)) nfull++;                    // reflects everything (|G| > 0.99)
     if (g2 < g2_min) { g2_min = g2; imin = i; }
     if (g2 > g2_max) { g2_max = g2; imax = i; }
   }
@@ -347,11 +357,11 @@ void dt_analyze(dt_result_t *out) {
         out->f_dip = getFrequency(imin) + (int32_t)(d * (float)getFrequencyStep());
     }
   }
-  if (smin <= DT_SWR_OK) {                           // 2:1 bandwidth around the dip (|G|^2 <= 1/9)
+  if (smin <= DT_SWR_OK) {                           // 2:1 bandwidth around the dip
     int l = imin, r = imin;
     out->flags |= DT_BW_VALID;
-    while (l > 0     && dt_g2_at(l - 1) <= (1.0f / 9.0f)) l--;
-    while (r < n - 1 && dt_g2_at(r + 1) <= (1.0f / 9.0f)) r++;
+    while (l > 0     && dt_scan_at(l - 1) <= DT_SCAN_OK) l--;
+    while (r < n - 1 && dt_scan_at(r + 1) <= DT_SCAN_OK) r++;
     if (l == 0)     { out->bw_lo = getFrequency(0);     out->flags |= DT_BW_EDGE_LO; }
     else              out->bw_lo = dt_cross(l, l - 1, DT_SWR_OK);
     if (r == n - 1) { out->bw_hi = getFrequency(n - 1); out->flags |= DT_BW_EDGE_HI; }
