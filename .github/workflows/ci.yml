@@ -52,6 +52,9 @@ jobs:
             echo "$s at 0x$a"
           done
 
+      - name: Keep the H4 build for the size comparison
+        run: mkdir -p size_h4 && cp build/H4.elf build/H4.map build/H4.bin build/H4-partB.bin size_h4/
+
       - name: Run the simulator tests
         working-directory: tools/sim
         env:
@@ -149,6 +152,22 @@ jobs:
 
       - name: DipStick Lite size report and symbol contract
         run: tools/check_lite.sh build/H.elf
+
+      # Informational only: the linker and check_lite.sh enforce the limits.
+      # Compares against doc/SIZES.md as it is on the base branch (main for a
+      # pull request, fork or not), else the one checked out.
+      - name: Size change against main
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base=doc/SIZES.md label="doc/SIZES.md"
+          if [ -n "$BASE_REF" ] && git fetch -q --depth=1 origin "$BASE_REF" &&
+             git show FETCH_HEAD:doc/SIZES.md > "$RUNNER_TEMP/SIZES.md" 2>/dev/null; then
+            base=$RUNNER_TEMP/SIZES.md label="$BASE_REF's doc/SIZES.md"
+          fi
+          tools/size_report.sh --compare --file "$base" --label "$label" \
+              --h4 size_h4/H4.elf --lite build/H.elf
 
       - name: Build DipStick Lite debug image (dtlog, dtstack)
         run: make -j"$(nproc)" TARGET=F072 DT_DEBUG=1 BUILDDIR=build_dbg
