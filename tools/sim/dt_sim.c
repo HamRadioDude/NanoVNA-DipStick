@@ -330,12 +330,20 @@ static uint16_t fake_flash[DT_RESULTS_SIZE / 2];
 static int flash_writes;
 static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULTS_SIZE); flash_writes++; }
 #define DT_SAVED_AREA ((const dt_saved_t *)fake_flash)
+#ifdef JM_MENU_TEST
+static bool jm_write_failure;
+#define DT_SAVED_WRITE(buf) (jm_write_failure ? false : (sim_flash_write(buf), true))
+#else
 #define DT_SAVED_WRITE(buf) sim_flash_write(buf)
+#endif
 #define main dt_unused_main
 // Real firmware sources
 #include "../../vna_modules/dt_analyzer.c"
 #include "../../vna_modules/dt_ui.c"
 #undef main
+#ifdef JM_MENU_TEST
+#define main simulator_main
+#endif
 
 //------------------------------------------------------------------------------
 // Test driver
