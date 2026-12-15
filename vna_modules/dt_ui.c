@@ -1717,6 +1717,9 @@ static void dt_cx_use_vf(void) {
 
 static void dt_back(void) {
   switch (U.view) {
+    case V_MENU:      dt_go(V_CHECK, 0); break;
+    case V_CHECK:     dt_go(V_MENU, M_CHECK); break;
+    case V_MULTI:     dt_go(V_MENU, M_MULTI); break;
 #ifdef JM_HW32
     case V_ANTENNA:   dt_go(V_CHECK, 0); break;
     case V_GROUPS:
@@ -1725,9 +1728,6 @@ static void dt_back(void) {
 #else
     case V_GROUPS:    dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
 #endif
-    case V_MENU:      dt_go(V_CHECK, 0); break;
-    case V_CHECK:     dt_go(V_MENU, M_CHECK); break;
-    case V_MULTI:     dt_go(V_MENU, M_MULTI); break;
     case V_BANDS:     dt_go(V_GROUPS, U.group); break;
     case V_CAL_SETUP: dt_go(V_MENU, M_CAL); break;
     case V_CAL_STEP:  dt_go(V_CAL_SETUP, U.cal_range); break;
