@@ -1,5 +1,14 @@
 # Dude Tested firmware changelog
 
+## DT-1.17.1 (4" NanoVNA-H4)
+One fix.
+- **Fixed: an exFAT card stopped the unit** (issue #262). With a card
+  formatted exFAT, the usual format of cards of 64 GB and larger, Back up to
+  SD created the DIPSTICK folder and then froze, and Restore from SD froze as
+  well. It came in with DT-1.17 and affected every H4. FAT32 cards were not
+  affected. Nothing stored on the unit was changed by the freeze. Reported by
+  cbyrdmo. KJ5HST showed that a FAT32 card works on the same hardware.
+
 ## DT-1.17 (4" NanoVNA-H4)
 Fixes only, no new features. Most of them came from KJ5HST's review of the H4
 build (issues #120 to #130).
