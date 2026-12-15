@@ -476,6 +476,24 @@ static int dt_sim_v2(void) {
 #endif
 
 #ifdef DT_FV2
+static void test_quick_swr(void) {
+  keyl("FREQ");
+  dt_kp_press('1'); dt_kp_press('4');
+  keyl("SWR");
+  expect("Quick SWR keeps the entry", U.quick_swr && !strcmp(U.kp, "14"));
+  dt_kp_enter(1000000);  // keyl also completes a sweep, so check the transition directly
+  dt_build_model();
+  expect("Quick SWR waits for a new sweep", U.view == V_KEYPAD && !U.kp[0] &&
+         M.tune_f == 14000000 && !(M.flags & DTM_VALID));
+  loop_once(); dt_build_model();
+  expect("live reading on the keypad", M.flags & DTM_VALID);
+  dt_render(); expect("Quick SWR fits", !dt_gfx_overflow()); shot("quick_swr");
+  for (const char *p = "14074"; *p; p++) dt_kp_press(*p);
+  keyl("kHz");
+  expect("Quick SWR accepts kHz", U.view == V_KEYPAD && U.tune_f == 14074000);
+  keyl("BACK"); expect_view(V_TUNE, 0);
+}
+
 //------------------------------------------------------------------------------
 // NanoVNA-F V2 port: build with -DDT_V2 -DDT_FV2 -DDT_SCALE2=3 and
 // NANOVNA_F_V2/dt_fonts_x15.c in place of dt_fonts.c. Checks what differs from
@@ -630,6 +648,7 @@ static int dt_sim_fv2(void) {
   expect("number pad open with 14.074 typed", U.view == V_KEYPAD && !strcmp(U.kp, "14.074"));
   snap("fv2_keypad");
   keyl("MHz"); expect_view(V_TUNE, 0);
+  test_quick_swr();
 
   printf("Charts\n");
   dt_select_band(5); dt_band = 5;

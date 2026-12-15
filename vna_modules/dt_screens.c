@@ -1231,13 +1231,40 @@ char dt_kp_key_at(int x, int y) {
 }
 
 static void build_keypad(const dt_model_t *m) {
-  // Entry box
-  int y = DT_STATUS_H + 8, h = DT_KP_Y - y - 10;
-  highlight(y, h, T->accent);
-  const char *t = m->kp_text && *m->kp_text ? m->kp_text : NULL;
-  dt_text(DT_W - 18, y + 10, &dt_font_title, t ? T->strong : T->muted, DT_RIGHT, t ? t : "0");
-  if (m->kp_err) dt_text(18, y + h - 24, &dt_font_body, T->warn, DT_LEFT, m->kp_err);
-  else dt_text(18, y + h - 24, &dt_font_small, T->muted, DT_LEFT, "Type it, then press kHz or MHz");
+#ifdef DT_FV2
+  if (m->tune_f) {
+    // Keep the measured frequency separate from the unfinished entry.
+    char freq[24], value[16];
+    char *p = dt_fmt_uint(freq, m->tune_f / 1000000U);
+    *p++ = '.';
+    for (unsigned d = 100000; d; d /= 10) *p++ = '0' + m->tune_f / d % 10;
+    while (p[-1] == '0' && p[-4] != '.') p--;
+    cat(p, " MHz");
+    dt_text(12, 29, &dt_font_body, T->text, DT_LEFT, dt_strdup(freq));
+    dt_text(12, 60, &dt_font_small, T->muted, DT_LEFT,
+            m->uncal ? "Calibrate first" : m->cal == 2 ? "STARTER" : "SWR");
+    const char *result = "...";
+    if (m->uncal) result = "UNCAL";
+    else if (m->flags & DTM_VALID) {
+      if (m->swr >= 1 && m->swr <= 50) {
+        dt_fmt_fixed(value, m->swr, 2);
+        result = dt_strdup(value);
+      } else result = "OPEN?";
+    }
+    dt_text(306, 52, &dt_font_title, T->strong, DT_RIGHT, result);
+    dt_frame(5, 85, 310, 39, 1, T->border);
+    dt_text(16, 95, &dt_font_body, m->kp_err ? T->warn : T->text, DT_LEFT,
+            m->kp_err ? m->kp_err : *m->kp_text ? m->kp_text : "Type a frequency, then kHz or MHz");
+  } else
+#endif
+  {
+    int y = DT_STATUS_H + 8, h = DT_KP_Y - y - 10;
+    highlight(y, h, T->accent);
+    const char *t = m->kp_text && *m->kp_text ? m->kp_text : NULL;
+    dt_text(DT_W - 18, y + 10, &dt_font_title, t ? T->strong : T->muted, DT_RIGHT, t ? t : "0");
+    if (m->kp_err) dt_text(18, y + h - 24, &dt_font_body, T->warn, DT_LEFT, m->kp_err);
+    else dt_text(18, y + h - 24, &dt_font_small, T->muted, DT_LEFT, "Type it, then press kHz or MHz");
+  }
   // Keys
   for (int i = 0; i < 12; i++) {
     int c = i % 3, r = i / 3;
