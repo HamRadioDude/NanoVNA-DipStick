@@ -232,6 +232,10 @@ static void chThdSleepMilliseconds(int ms) {
 #define NSAMP_SWEEP 900u
 #define NSAMP_CAL   3000u
 #endif
+#ifdef DT_DIAG_SAMELEN                      // test build for issue #214: a reading is as long while measuring as while calibrating
+#undef NSAMP_SWEEP
+#define NSAMP_SWEEP NSAMP_CAL
+#endif
 static uint32_t sweep_nsamp = NSAMP_SWEEP;
 static void input_poll(void);
 

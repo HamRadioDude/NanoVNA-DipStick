@@ -21,6 +21,10 @@ CFLAGS  = -mcpu=cortex-m3 -mthumb -O2 -ffunction-sections -fdata-sections -fno-s
 LDFLAGS = -T $(LD) -nostartfiles -Wl,--gc-sections -specs=nano.specs -specs=nosys.specs
 SRCS    = dipstick.c hw.c $(RF) startup.c dt_fonts_x15.c ../vna_modules/dt_screens.c ../vna_modules/dt_gfx.c
 VERSION = V0.17
+ifeq ($(DIAG),1)
+DEFS   += -DDT_DIAG_SAMELEN
+VERSION = V0.17-d1
+endif
 OUT     = build/NanoVNA-$(BOARD)_DipStick-$(VERSION)
 V3VERSION = V0.2
 ifeq ($(V3),1)
