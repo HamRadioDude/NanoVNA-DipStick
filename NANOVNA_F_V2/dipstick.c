@@ -23,6 +23,9 @@
 #include "hw.h"
 #include "rf.h"
 #include "dt_gfx.h"
+#ifdef JM_HW32
+#include "jm32.h"
+#endif
 
 //------------------------------------------------------------------------------
 // The NanoVNA-D names DipStick is written against
@@ -181,6 +184,26 @@ static uint32_t checksum(const void *p, uint32_t len) {
 
 #ifdef JM_HW32
 static const char *save_error;
+// The second plane is spare on this single-port build. Assemble samples
+// there and publish to measured[0] only after a complete sweep.
+static struct {
+  int next;
+  bool valid;
+  freq_t lo, hi;
+  uint16_t points, calibration;
+} jm_scan;
+
+static void jm_invalidate(void) {
+  jm_scan.next = 0;
+  jm_scan.valid = false;
+}
+
+static bool jm_same_grid(void) {
+  return jm_scan.lo == frequency0 && jm_scan.hi == frequency1 &&
+         jm_scan.points == sweep_points && jm_scan.calibration == cal_status;
+}
+
+static bool jm_frame_ready(void) { return jm_scan.valid && jm_same_grid(); }
 
 #endif
 static int config_save(void) {
@@ -216,20 +239,28 @@ static int caldata_save(int id) {
 static int load_properties(int id) {
   const properties_t *p = get_properties(id);
   if (!p) return -1;
+#ifdef JM_HW32
+  jm_invalidate();
+#endif
   current_props = *p;
   return 0;
 }
 static int dt_import_old_cal(void) { return 0; }    // nothing from another firmware to bring in
 
-static void dt_results_write(const void *buf) {
 #ifdef JM_HW32
+static bool dt_results_write(const void *buf) {
   if (!flash2_erase(RESULTS_ADDR, FLASH2_SECTOR) ||
-      !flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE))
+      !flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE)) {
     save_error = "Results save failed";
-#else
-  if (flash2_erase(RESULTS_ADDR, FLASH2_SECTOR)) flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE);
-#endif
+    return false;
+  }
+  return true;
 }
+#else
+static void dt_results_write(const void *buf) {
+  if (flash2_erase(RESULTS_ADDR, FLASH2_SECTOR)) flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE);
+}
+#endif
 #define DT_SAVED_AREA ((const dt_saved_t *)RESULTS_ADDR)
 #define DT_SAVED_WRITE(buf) dt_results_write(buf)
 
@@ -314,10 +345,10 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
 static void wait_for_ack(const char *message, const char *action);
 
 static bool read_reflection(cf_t *g) {
-  for (int attempt = 0; attempt < 3; ++attempt) {
+  for (int attempt = 0; attempt < JM_RF_ATTEMPTS; ++attempt) {
     if (rf_measure_s11(g, sweep_nsamp) && isfinite(g->re) && isfinite(g->im))
       return true;
-    if (attempt < 2) delay_ms(5);
+    if (attempt + 1 < JM_RF_ATTEMPTS) delay_ms(JM_RF_RETRY_MS);
   }
   return false;
 }
@@ -329,7 +360,13 @@ static bool sweep(bool break_on_operation) {
   bool apply = (cal_status & CALSTAT_APPLY) != 0;
   bool same_grid = cal_frequency0 == frequency0 && cal_frequency1 == frequency1 && cal_sweep_points == n;
 #ifdef JM_HW32
-  int i = 0;
+  if (!break_on_operation || !jm_same_grid()) jm_invalidate();
+  jm_scan.lo = frequency0;
+  jm_scan.hi = frequency1;
+  jm_scan.points = n;
+  jm_scan.calibration = cal_status;
+  int i = jm_scan.next;
+  jm_scan.next = 0;
   while (i < n) {
 #else
   for (int i = 0; i < n; i++) {
@@ -354,15 +391,32 @@ static bool sweep(bool break_on_operation) {
       else cal_interpolate(f, c);
       apply_error_term(d, c);
     }
-    measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
 #ifdef JM_HW32
-    ++i;
+    if (!isfinite(d[0]) || !isfinite(d[1])) {
+      wait_for_ack("Invalid RF result", "Press knob to repeat sweep");
+      i = 0;
+      continue;
+    }
+    measured[1][i][0] = d[0];
+    measured[1][i][1] = d[1];
+    if (++i == n) break;
+#else
+    measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
 #endif
     if (break_on_operation) {
       input_poll();
-      if (operation_requested) return false;
+      if (operation_requested) {
+#ifdef JM_HW32
+        jm_scan.next = i;  // main loop retains this only for SWR turns
+#endif
+        return false;
+      }
     }
   }
+#ifdef JM_HW32
+  memcpy(measured[0], measured[1], n * sizeof measured[0][0]);
+  jm_scan.valid = break_on_operation; // calibration/scan results are private
+#endif
   return true;
 }
 static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
@@ -507,22 +561,24 @@ static void lcd_bulk(int x, int y, int w, int h) {
 #ifdef JM_HW32
 #include "encoder32.h"
 static Encoder32 wheel;
-static volatile int pending_steps;
+static JmQueue jm_queue;
 
 // SysTick already runs at 1 kHz. Keep polling independent of RF sweeps and redraws.
 void encoder_tick(void) {
   int step = encoder_update(&wheel, encoder_phase(G_IDR(GPIOC)));
-  int next = pending_steps + step;
-  if (step && next >= -8 && next <= 8) pending_steps = next;
+  jm_enqueue(&jm_queue, step);
 }
 
-static int take_step(void) {
-  __asm volatile ("cpsid i" ::: "memory");
-  int count = pending_steps;
-  int step = (count > 0) - (count < 0);
-  pending_steps = count - step;
-  __asm volatile ("cpsie i" ::: "memory");
+static int take_steps(bool all) {
+#ifdef JM_HOST_TEST
+  return jm_take(&jm_queue, all);
+#else
+  uint32_t mask;
+  __asm volatile ("mrs %0, primask\n\tcpsid i" : "=r"(mask) :: "memory");
+  int step = jm_take(&jm_queue, all);
+  __asm volatile ("msr primask, %0" :: "r"(mask) : "memory");
   return step;
+#endif
 }
 #endif
 #define KEY_DEBOUNCE_MS 20
@@ -535,7 +591,7 @@ static int get_buttons(void) {
 static uint16_t btn_check(void) {
 #ifdef JM_HW32
   if (!get_buttons() && !last_button) {
-    int step = take_step();
+    int step = take_steps(false);
     if (step) return step > 0 ? EVT_UP : EVT_DOWN;
   }
 #endif
@@ -658,7 +714,7 @@ out:
 static void input_poll(void) {
   int rx, ry;
 #ifdef JM_HW32
-  if (pending_steps) operation_requested |= OP_LEVER;
+  if (jm_queue.steps) operation_requested |= OP_LEVER;
 #endif
   if (get_buttons() != last_button) operation_requested |= OP_LEVER;
   if (config.touch_ok && touch_raw(&rx, &ry)) operation_requested |= OP_TOUCH;
@@ -688,14 +744,29 @@ static void wait_for_ack(const char *message, const char *action) {
   } while (!buttons());
   while (buttons()) delay_ms(10);
   delay_ms(25);
-#ifdef JM_HW32
-  pending_steps = 0;
-#endif
+  (void)take_steps(true);
   last_button = 0;
   last_button_down_ticks = now_ms();
   U.dirty = true;
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 360, &dt_font_body, C_TEXT, C_BG, 1, "Resuming...");
+}
+
+// Only wheel movement on the same SWR chart may resume a staged sweep.
+// Other input can change frequency, calibration or measurement mode.
+static bool jm_acquire(void) {
+  bool swr = jm_swr_active();
+  bool completed = false;
+  if (jm_defer(&jm_ui.scroll, now_ms(), swr)) {
+    if (!jm_navigation_pending()) delay_ms(1);
+  } else if (swr || !jm_navigation_pending()) {
+    completed = sweep(true);
+  }
+  if (completed) jm_ui.scroll.active = false;
+  if (!operation_requested) input_poll();
+  if (!swr || operation_requested != OP_LEVER || !jm_queue.steps ||
+      get_buttons() || last_button) jm_scan.next = 0;
+  return completed;
 }
 #endif
 
@@ -797,12 +868,24 @@ int main(void) {
       wait_for_ack(save_error, "Press knob to continue");
       save_error = NULL;
     }
-#endif
+    bool completed = jm_acquire();
+    // Analyze and display the same frame before a button can change bands
+    // or save the result. Do not analyze again after handling that input.
+    if (completed) dt_ui_draw(REDRAW_PLOT);
+#else
     bool completed = sweep(true);
     input_poll();
+#endif
     dt_ui_input();
     operation_requested = OP_NONE;
+#ifdef JM_HW32
+    if (!jm_swr_active()) {
+      jm_scan.next = 0;
+      jm_ui.scroll.active = false;
+    }
+#else
     if (completed) redraw_request |= REDRAW_PLOT;
+#endif
     redraw_request |= REDRAW_BATTERY;
     if (dt_ui_draw(redraw_request)) redraw_request = 0;
   }

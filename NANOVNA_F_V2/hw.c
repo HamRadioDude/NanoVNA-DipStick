@@ -53,6 +53,17 @@
 uint32_t cpu_hz = 8000000;
 
 void delay_ms(uint32_t ms) {
+#ifdef JM_HW32
+  // Once the encoder owns SysTick, resetting CVR would postpone its next
+  // interrupt. Count elapsed ticks without resetting the running counter.
+  if (SYST_CSR & (1u << 1)) {
+    while (ms--) {
+      udelay(1000);
+      IWDG_KR = 0xAAAA;
+    }
+    return;
+  }
+#endif
   while (ms--) {                      /* SysTick wraps once per millisecond; poll its flag */
     SYST_CVR = 0;
     while (!(SYST_CSR & (1u << 16))) {}
