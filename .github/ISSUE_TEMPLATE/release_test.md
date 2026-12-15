@@ -30,12 +30,13 @@ Have this unit? Run any of these checks and reply with a short report. "All pass
 - [ ] **8. Keys and touch.** Taps land where they should, the jog works, and MENU or BACK gets you out of every screen.
 - [ ] **9. Cable Check.** A cable of known length, far end open, reads about right.
 - [ ] **10. USB.** The unit answers a PC program, and comes back after `reset`.
+- [ ] **11. SD card (H4).** With a card in, Back up to SD says how many it saved, and Restore from SD brings them back. Run it with a FAT32 card and with an exFAT card (most cards of 64 GB and larger), and say which you used.
 
 ## New in this version
 
-<!-- One line per change that can be seen on a unit, with the issue or pull request. Number them on from 11. -->
+<!-- One line per change that can be seen on a unit, with the issue or pull request. Number them on from 12. -->
 
-- [ ] **11.**
+- [ ] **12.**
 
 ---
 
