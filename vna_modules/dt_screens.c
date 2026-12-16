@@ -147,6 +147,15 @@ static int key_index(int n, int pos) { return n > 1 ? (pos + 1) % n : pos; }   /
 
 static void key_geometry(const dt_model_t *m, int pos, int *x, int *w) {
   int n = key_count(m);
+#ifdef JM_HW32
+  // Share these bounds with hit-testing. Give the longer labels more space.
+  if (m->trim_type && n == 5) {
+    static const int edge[] = {0, 58, 130, 176, 258, DT_W};
+    *x = edge[pos];
+    *w = edge[pos+1] - *x;
+    return;
+  }
+#endif
   int wide = (m->key_wide_last && n > 1) ? n - 2 : -1;   // the main action takes double width
   int units = n + (wide >= 0 ? 1 : 0);
   int u = DT_W / (units ? units : 1);
@@ -408,6 +417,13 @@ static void build_check(const dt_model_t *m) {
     else { p = cat(p, " at "); dt_fmt_freq(p, m->f_dip); }
   }
   row(y, rh, "BEST SWR", ok ? dt_strdup(b1) : "-", bc); y += rh;
+#ifdef JM_HW32
+  if (m->trim_type) {
+    row(y, rh, "ANTENNA", m->trim_type, T->accent_text); y += rh;
+    row(y, rh, m->length_label, m->trim_length, T->accent_text); y += rh;
+    row(y, rh, "UNITS (TAP)", m->trim_units, T->accent_text); y += rh;
+  } else {
+#endif
   if (ok) {
     char *p = dt_fmt_fixed(b1, m->t_r, 1);
     p = cat(p, m->t_x < 0 ? " " MINUS " j" : " + j");
@@ -429,6 +445,9 @@ static void build_check(const dt_model_t *m) {
     row(y, rh, "BAND EDGES", dt_strdup(b1), T->text);
   } else row(y, rh, "BAND EDGES", "-", T->text);
   y += rh;
+#ifdef JM_HW32
+  }
+#endif
   dt_fmt_freq(b2, m->target);
   { // drawn as a field, so it reads as something to tap
     const char *tv = dt_strdup(b2);
@@ -440,9 +459,18 @@ static void build_check(const dt_model_t *m) {
   row_at(y, DT_CHECK_MODE_H, 32, "MODE (TAP OR PUSH)", m->mode ? m->mode : "-", T->accent_text); y += DT_CHECK_MODE_H;
   // Action row: trim hint
   int ah = 41;
-  if (m->uncal) {
+  if (m->uncal
+#ifdef JM_HW32
+      && !m->trim_type
+#endif
+  ) {
     dt_text(18, y + 5, &dt_font_bodyb, T->warn, DT_LEFT, "NOT CALIBRATED");
     dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, "Readings are rough. Press CAL to calibrate.");
+#ifdef JM_HW32
+  } else if (m->trim_action || m->trim_status) {
+    dt_text(18, y + 4, &dt_font_body, T->accent_text, DT_LEFT, m->trim_action ? m->trim_action : m->trim_status);
+    dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, m->trim_hint);
+#endif
   } else if (ok && !(m->flags & DTM_FLAT)) {
     float ratio = (float)m->f_dip / (float)m->target;
     float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
@@ -872,7 +900,11 @@ static void build_smith(const dt_model_t *m) {
 }
 
 static int chart_x(const dt_model_t *m, int i) {
+#ifdef JM_HW32
+  return jm_chart_x(i, m->chart_n);
+#else
   return DT_CHART_PX + (m->chart_n > 1 ? i * (DT_CHART_PW - 1) / (m->chart_n - 1) : 0);
+#endif
 }
 
 // Frame, band shading, band edges and frequency labels shared by SWR and R/X
@@ -894,6 +926,9 @@ static void chart_frame(const dt_model_t *m) {
 
 static void chart_marker(const dt_model_t *m) {
   if (m->chart_n < 2) return;
+#ifdef JM_HW32
+  if (m->chart == DT_CHART_SWR) jm_tag_cursor();
+#endif
   dt_vline(chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong);
 }
 
@@ -1237,6 +1272,9 @@ static void build_keypad(const dt_model_t *m) {
   const char *t = m->kp_text && *m->kp_text ? m->kp_text : NULL;
   dt_text(DT_W - 18, y + 10, &dt_font_title, t ? T->strong : T->muted, DT_RIGHT, t ? t : "0");
   if (m->kp_err) dt_text(18, y + h - 24, &dt_font_body, T->warn, DT_LEFT, m->kp_err);
+#ifdef JM_HW32
+  else if (m->kp_hint) dt_text(18, y + h - 24, &dt_font_small, T->muted, DT_LEFT, m->kp_hint);
+#endif
   else dt_text(18, y + h - 24, &dt_font_small, T->muted, DT_LEFT, "Type it, then press kHz or MHz");
   // Keys
   for (int i = 0; i < 12; i++) {

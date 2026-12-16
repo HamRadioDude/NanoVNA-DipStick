@@ -79,6 +79,10 @@ typedef struct {
   uint8_t flags;
   float swr, r, x, swr_edge_lo, swr_edge_hi;   // swr: best (at the dip); r, x: at the dip
   float t_swr, t_r, t_x;       // at the target frequency (the big number and the impedance row)
+#ifdef JM_HW32
+  const char *trim_status, *trim_type, *length_label, *trim_length, *trim_units;
+  const char *trim_action, *trim_hint, *kp_hint;
+#endif
   uint32_t f_dip, bw, target, f0, f1, band_lo, band_hi;
   const char *mode;            // operating mode under TARGET (CW / SSB / ...), or NULL
   float curve[DT_CURVE_MAX];   // SWR across the sweep
@@ -176,6 +180,11 @@ int dt_coax_hit(const dt_model_t *m, int x, int y);
 #define DT_CHART_PW   296
 #define DT_CHART_PH   270
 // Sample nearest a touch on the chart, or -1
+#ifdef JM_HW32
+static inline int jm_chart_x(int i, int n) {
+  return DT_CHART_PX + (n > 1 ? i * (DT_CHART_PW - 1) / (n - 1) : 0);
+}
+#endif
 int dt_chart_hit(const dt_model_t *m, int x, int y);
 
 // Frequency keypad: 3 x 4 grid of 1-9, ".", 0, backspace

@@ -44,7 +44,11 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
-enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV };
+enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV
+#ifdef JM_HW32
+  , V_ANTENNA
+#endif
+};
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -75,7 +79,11 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 
 // The main menu holds what a first-time user needs. Charts and tests that go deeper sit one
 // level down, under Advanced, so new ones never crowd the first screen.
-enum { M_CHECK, M_MULTI, M_TUNE, M_SWR, M_CABLE, M_SAVED, M_CAL, M_ADV, M_SETTINGS, M_COUNT };
+enum { M_CHECK, M_MULTI, M_TUNE,
+#ifdef JM_HW32
+       M_TRIM,
+#endif
+       M_SWR, M_CABLE, M_SAVED, M_CAL, M_ADV, M_SETTINGS, M_COUNT };
 enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
 #define DT_VERSION "DT-1.17"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.17"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
@@ -86,7 +94,11 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
 #define DT_FV2_NAME "NanoVNA-F V3 port "
 #elif defined(DT_F1)              // original NanoVNA-F: its own version number (the same number is in NANOVNA_F/Makefile)
 #undef DT_FV2_VERSION
+#ifdef JM_HW32
+#define DT_FV2_VERSION "JM32-R10"
+#else
 #define DT_FV2_VERSION "V0.1"
+#endif
 #define DT_FV2_NAME "NanoVNA-F port "
 #elif defined(DT_FV2_REVC)
 #define DT_FV2_NAME "NanoVNA-F V2 Rev.C "
@@ -115,7 +127,11 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 // U-disk bootloader, and the screen has one way up. Entries past S_COUNT are never
 // listed (their code stays as is); they reuse S_COUNT's number on, so every index
 // stays inside M.items[].
-enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_SCREEN, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
+enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU,
+#ifdef JM_HW32
+       S_UNITS,
+#endif
+       S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_SCREEN, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
 #elif defined(DT_V2)
 // V2_2: no dimmable backlight, no SD card, no H4 generator chip: those entries
 // sit past S_COUNT, so they are never listed (their code stays as is). They
@@ -194,6 +210,11 @@ static struct {
   uint8_t cab_busy, cab_nocal, cab_pick, cab_pick_sel;   // cab_pick: coax selector box is up
   // coax test: step 0 length, 1 open, 2 short, 3 results
   uint8_t cx_step, cx_lstep, cx_err, cx_busy;
+#ifdef JM_HW32
+  bool trim_page; // Keep the live sweep and target controls of Antenna Check.
+  uint8_t antenna;
+  float wire_m; // Total radiator length, zero for automatic. Session only.
+#endif
   int16_t cx_len10;                    // real length in tenths of a foot or metre, 0 = not given
   float cx_z0;
   dt_cable_t cx;
@@ -210,7 +231,7 @@ static struct {
   float tune_swr, tune_r, tune_x, tune_best;
   // frequency keypad (Tune Mode, and Antenna Check's TARGET)
   char kp[DT_KP_LEN + 1];
-  uint8_t kp_target;                   // the keypad was opened from Antenna Check, to type the TARGET (issue #68)
+  uint8_t kp_target;                   // 0 frequency, 1 target, 2 total wire length (JM32)
   const char *kp_err;
 } U;
 static char dt_cal_warn[64];                       // what dt_cal_start() found ("Replaces what " + band + " and others use. START again.")
@@ -219,6 +240,19 @@ static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
 #define DT_TUNE_STEPS (int)(sizeof dt_tune_steps / sizeof dt_tune_steps[0])
 
 static dt_model_t M;
+#ifdef JM_HW32
+// Values belonging to the displayed SWR frame. M.cb holds R in SWR mode.
+static struct {
+  float x[DT_CHART_MAX];
+  int strip_x, strip_w;
+  bool valid, readout_due;
+  systime_t readout_since;
+  JmScroll scroll;
+} jm_ui;
+#ifdef JM_MENU_TEST
+static unsigned jm_partial_frames;
+#endif
+#endif
 static char dt_cal_name[12];
 static char dt_multi_txt[DT_MULTI_MAX][20];
 
@@ -284,6 +318,12 @@ static int dt_sd_restore(uint8_t mark);
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
 static void dt_go(uint8_t view, uint8_t sel) {
+#ifdef JM_HW32
+  if (view == V_MENU) {
+    if (U.trim_page && U.view == V_CHECK) sel = M_TRIM;
+    U.trim_page = false;
+  }
+#endif
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
   U.cab_pick = 0;
@@ -392,6 +432,9 @@ static void dt_saved_delete(int i) {
 
 // Save the current Antenna Check result; returns its list position or -1
 static int dt_saved_add(void) {
+#ifdef JM_HW32
+  if (!jm_frame_ready()) return -1;
+#endif
   if (!U.have || !(U.res.flags & DTM_VALID) || (U.res.flags & DTM_OPEN) || dt_band < 0) return -1;
   int n = dt_saved_count();
   uint16_t seq = 0;
@@ -409,7 +452,11 @@ static int dt_saved_add(void) {
   }
   r->curve_n = pts;
   r->check = dt_saved_sum(r);
+#ifdef JM_HW32
+  if (!DT_SAVED_WRITE(spi_buffer)) return -1;
+#else
   DT_SAVED_WRITE(spi_buffer);
+#endif
   return k;
 }
 
@@ -428,6 +475,9 @@ static const char *const dt_menu_notes[] = {
   "Big SWR at your target, best SWR, 2:1 width and a trim hint for the chosen band.",
   "Best SWR in every band of a group, one sweep each. Good for multiband antennas.",
   "One frequency, live: SWR, impedance and L or C. For adjusting a tuner, a whip or a match.",
+#ifdef JM_HW32
+  "Choose a radiator and enter its full length or use Auto. Estimate how much to shorten or lengthen.",
+#endif
   "SWR across the band with a marker. Jog moves it, tap the chart to jump.",
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
@@ -445,6 +495,12 @@ _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one not
 
 // Help pages: '#' starts a heading line, '\n' a new paragraph
 static const char *dt_help_text(uint8_t view) {
+#ifdef JM_HW32
+  if (view == V_CHECK && U.trim_page)
+    return "#ANTENNA TRIM\nSelect BAND and ANTENNA. Use one clear dip on an unloaded antenna at its fundamental. Avoid coils, traps and tuners.\n"
+           "#LENGTH\nAUTO estimates length. For a known length enter the whole radiator, including both legs. M or FT changes global units.\n"
+           "#TARGET\nTap to type or turn the knob. Dipole and V show each leg. Loop totals include all sides. Retest before cutting.";
+#endif
   switch (view) {
   case V_ADV:      return "#ADVANCED\nThe screens here go further than SWR: the Smith chart and R + jX across the band, each with a marker, and Coax Test for a cable's impedance.\n"
                           "Nothing here is needed to check an antenna. Antenna Check does that. Hold the push, or press MENU, to return to the main menu.";
@@ -464,7 +520,11 @@ static const char *dt_help_text(uint8_t view) {
   case V_CHECK:    return "#ANTENNA CHECK\nThe big number is the SWR at your TARGET, rated GOOD / OK / HIGH and with up to five squares. BEST SWR is the lowest point of the sweep and where it is.\n"
                           "#TARGET AND MODE\nMODE is what you'll use the band for (CW, DIGITAL, SSB, AM, FM). TARGET moves to the middle of that part of the band plan for your ITU region (Settings).\n"
                           "Push the jog or tap MODE for the next mode. Roll the jog to nudge the TARGET, or tap it to type an exact frequency; RESET there puts it back.\n"
+#ifdef JM_HW32
+                          "#TRIMMING\nMain menu > Antenna Trim estimates a change for a simple wire at its fundamental. Fold back a little and retest before cutting.\n"
+#else
                           "#TRIMMING\nSHORTEN: the dip is below your target, so the antenna is too long. LENGTHEN: it is too short.\n"
+#endif
                           "#KEYS\nThe arrows step bands, BAND opens the list, SAVE keeps the result to compare later.";
   case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
   case V_COAXT:    return "#COAX TEST\nMeasures a cable's impedance (Z0) and, if you know its real length, its velocity factor (VF). Handy for unmarked coax and home-made lines.\n"
@@ -490,7 +550,72 @@ static const char *dt_help_text(uint8_t view) {
   return NULL;
 }
 
+#ifdef JM_HW32
+enum { JM_OFF, JM_DIPOLE, JM_VERTICAL, JM_EFHW, JM_V, JM_LOOP, JM_DELTA, JM_QUAD, JM_TYPES };
+static const char *const jm_types[JM_TYPES] = {
+  "Off", "Dipole", "Vertical 1/4", "End-fed 1/2", "Inverted V",
+  "Full-wave loop", "Delta loop", "Quad loop"
+};
+static bool jm_pair(void) { return U.antenna == JM_DIPOLE || U.antenna == JM_V; }
+static bool jm_loop(void) { return U.antenna >= JM_LOOP && U.antenna < JM_TYPES; }
+
+static const char *jm_length_label(void) {
+  if (jm_pair()) return "BOTH LEGS";
+  if (jm_loop()) return "PERIMETER";
+  if (U.antenna == JM_VERTICAL) return "RADIATOR";
+  return "WIRE LENGTH";
+}
+
+static bool jm_metric(void) { return (DT_CFG_FLAGS & DT_FLAG_METRES) != 0; }
+
+// Estimate a small correction around one fundamental dip. No RF data changes.
+static void jm_trim(void) {
+  static char action[48], hint[56];
+  if (dt_band < 0 || !U.antenna || dt_cal_state()!=1 || !(M.flags & DTM_VALID) ||
+      (M.flags & (DTM_OPEN|DTM_FLAT|DTM_DIP_BELOW|DTM_DIP_ABOVE)) ||
+      !M.f_dip || M.f_dip <= M.f0 || M.f_dip >= M.f1 ||
+      !M.target || M.target < M.f0 || M.target > M.f1) return;
+  float delta = 1.0f - (float)M.f_dip / M.target;
+  float change = delta < 0 ? -delta : delta;
+  if (change < 0.003f || change > 0.100001f) return;
+  // Feet times MHz. All single full-wave loops use their full perimeter.
+  float factor = jm_loop() ? 1005.0f : U.antenna == JM_VERTICAL ? 234.0f : 468.0f;
+  float nominal = factor * 304800.0f / M.f_dip;
+  float length = U.wire_m ? U.wire_m : nominal;
+  if (length < 0.75f*nominal || length > 1.25f*nominal || length > 500.0f) return;
+  float amount = length * change * (jm_pair() ? 0.5f : 1.0f) / (jm_metric() ? 0.01f : 0.0254f);
+  if (amount < 0.05f) return;
+  char *p = dt_cat(action, delta > 0 ? "SHORTEN " : "LENGTHEN ");
+  p = dt_fmt_fixed(p, amount, 1);
+  p = dt_cat(p, jm_metric() ? " cm" : " in");
+  dt_cat(p, jm_pair() ? " per leg" : U.antenna == JM_VERTICAL ? " on radiator" :
+            jm_loop() ? " loop total" : " wire total");
+
+  // Equal-side figures are an alternative breakdown of the same total.
+  int sides = U.antenna == JM_DELTA ? 3 : U.antenna == JM_QUAD ? 4 : 0;
+  if (sides && amount / sides >= 0.05f) {
+    p = dt_cat(hint, "Est. ");
+    p = dt_fmt_fixed(p, amount / sides, 1);
+    dt_cat(p, jm_metric() ? " cm per side if equal" : " in per side if equal");
+  } else if (jm_loop()) {
+    dt_cat(hint, "Est. Keep loop closed and retest");
+  } else if (U.antenna == JM_VERTICAL) {
+    dt_cat(hint, "Est. Leave radials unchanged. Retest.");
+  } else {
+    p = dt_cat(hint, U.wire_m ? "Est. Manual " : "Est. Auto ");
+    p = dt_cat(p, jm_types[U.antenna]);
+    dt_cat(p, delta > 0 ? " - fold back and retest" : " - extend and retest");
+  }
+  M.trim_action = action;
+  M.trim_hint = hint;
+}
+#endif
+
 static void dt_build_model(void) {
+#ifdef JM_HW32
+  jm_ui.valid = false;
+  if (!jm_frame_ready()) U.have = false;
+#endif
   memset(&M, 0, sizeof M);
   M.theme = DT_THEME_IDX;
   M.battery = dt_battery_pct();
@@ -506,7 +631,11 @@ static void dt_build_model(void) {
     dt_set_keys("BACK", NULL, NULL, NULL);
     break;
   case V_MENU: {
-    static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode", "SWR Chart", "Cable Check",
+    static const char *const labels[M_COUNT] = {"Antenna Check", "Multi-band Scan", "Tune Mode",
+#ifdef JM_HW32
+                                                "Antenna Trim",
+#endif
+                                                "SWR Chart", "Cable Check",
                                                 "Saved Results", "Calibrate", "Advanced", "Settings"};
     bool any_cal = dt_own_cal();                   // starters alone still say START HERE
     M.screen = DT_SCR_MENU; M.title = "MAIN MENU"; M.numbered = 1;
@@ -514,6 +643,9 @@ static void dt_build_model(void) {
     for (int i = 0; i < M_COUNT; i++) M.items[i].label = labels[i];
     M.items[M_CHECK].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_MULTI].value = dt_groups[U.multi_group].name;
+#ifdef JM_HW32
+    M.items[M_TRIM].value = U.antenna ? jm_types[U.antenna] : "Set type";
+#endif
     M.items[M_TUNE].value = "one freq";
     M.items[M_CABLE].value = dt_vf_on() ? "Custom" : dt_coax[DT_COAX_IDX].name;
     { static char cnt[10]; int n = dt_saved_count();
@@ -547,6 +679,27 @@ static void dt_build_model(void) {
     dt_set_keys("MENU", "UP", "DOWN", "OPEN");
     break;
   }
+#ifdef JM_HW32
+  case V_ANTENNA: {
+    static const char *const notes[JM_TYPES] = {
+      "Disable physical trim estimates. Antenna Check still shows percentage guidance.",
+      "Half-wave dipole. Enter both legs combined. Adjust each end equally.",
+      "Quarter-wave vertical. Enter only the radiator length, excluding radials.",
+      "End-fed half-wave at its fundamental. Exclude the feed line and counterpoise.",
+      "Inverted V. Enter both legs combined. Keep the angle and height unchanged.",
+      "One full-wave loop. Enter the complete perimeter. Keep it closed and retest.",
+      "Enter all three sides combined. Per-side estimates assume an equilateral triangle.",
+      "One full-wave square loop. Enter all four sides combined. Use the total for unequal sides."
+    };
+    M.screen = DT_SCR_LIST; M.title = "ANTENNA TYPE";
+    M.n_items = JM_TYPES;
+    for (int i=0; i<JM_TYPES; ++i) M.items[i].label = jm_types[i];
+    M.items[U.antenna].value = "Current";
+    M.note = notes[U.sel];
+    dt_set_keys("BACK", "UP", "DOWN", "SELECT");
+    break;
+  }
+#endif
   case V_CHECK: {
     M.screen = DT_SCR_CHECK; M.title = "ANTENNA CHECK";
     M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
@@ -563,6 +716,22 @@ static void dt_build_model(void) {
       strcpy(lbl, "was "); dt_saved_text(lbl + 4, ref);
       M.ref_curve = ref->curve; M.ref_n = ref->curve_n; M.ref_f0 = ref->f0; M.ref_f1 = ref->f1; M.ref_label = lbl;
     }
+#ifdef JM_HW32
+    if (U.trim_page) {
+      static char wire[20];
+      M.title = "ANTENNA TRIM";
+      M.trim_type = U.antenna ? jm_types[U.antenna] : "Choose antenna";
+      M.trim_units = jm_metric() ? "Metres / cm" : "Feet / inches";
+      if (U.wire_m) {
+        char *p = dt_fmt_fixed(wire, U.wire_m / (jm_metric() ? 1.0f : 0.3048f), 3);
+        dt_cat(p, jm_metric() ? " m" : " ft");
+      }
+      M.length_label = jm_length_label();
+      M.trim_length = U.wire_m ? wire : "Auto";
+      dt_set_keys("MENU", "BAND", "LENGTH", jm_metric() ? "FT" : "M");
+      M.keys[4] = "ANTENNA";
+    }
+#endif
     M.f0 = frequency0; M.f1 = frequency1;
     M.target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
     M.mode = dt_band >= 0 ? dt_mode_name(dt_mode) : NULL;
@@ -570,6 +739,9 @@ static void dt_build_model(void) {
     if (U.have) {
       M.flags = U.res.flags; M.swr = U.res.swr; M.r = U.res.r; M.x = U.res.x;
       M.f_dip = U.res.f_dip; M.bw = U.res.bw_hi - U.res.bw_lo;
+#ifdef JM_HW32
+      jm_trim();
+#endif
       dt_at_freq(M.target, &M.t_swr, &M.t_r, &M.t_x);
       // Stars rate the SWR at the target: that's where you'll operate
       if ((U.res.flags & DTM_VALID) && !(U.res.flags & DTM_OPEN) && !M.uncal && M.cal != 2) M.stars = dt_stars(M.t_swr);   // no stars for rough readings (none or a starter)
@@ -578,6 +750,22 @@ static void dt_build_model(void) {
       for (int i = 0; i < n; i++) M.curve[i] = dt_swr_point(i * (sweep_points - 1) / (n - 1));
       M.curve_n = n;
     }
+#ifdef JM_HW32
+    if (U.trim_page && !M.trim_action) {
+      M.trim_status = !U.antenna ? "Select ANTENNA below" :
+          dt_band < 0 ? "Choose BAND below" :
+          M.cal != 1 ? "Calibrate this band first" :
+          !(M.flags & DTM_VALID) ? "Waiting for sweep" :
+          (M.flags & DTM_OPEN) ? "Check antenna connection" :
+          (M.flags & DTM_FLAT) ? "No clear dip" :
+          (M.flags & (DTM_DIP_BELOW|DTM_DIP_ABOVE)) || M.f_dip <= M.f0 || M.f_dip >= M.f1 ? "Dip outside sweep" :
+          M.target && fabsf(1.0f - (float)M.f_dip/M.target) < 0.003f ? "On target" :
+          "Check band, target and length";
+      M.trim_hint = !U.antenna ? "Single band only. No coils or traps." :
+                    M.cal != 1 ? "Use Calibrate in the main menu." :
+                    "Use one clear dip at the fundamental.";
+    }
+#endif
     break;
   }
   case V_MULTI: {
@@ -685,10 +873,13 @@ static void dt_build_model(void) {
     break;
   }
   case V_SETTINGS: {
+#ifndef JM_HW32
     static char bright[8];
     char *p = dt_fmt_uint(bright, config._brightness); p[0] = '%'; p[1] = 0;
+#endif
     M.screen = DT_SCR_LIST; M.title = "SETTINGS";
     M.items[S_THEME].label = "Theme";               M.items[S_THEME].value = dt_themes[M.theme].name;
+#ifndef JM_HW32
     M.items[S_BRIGHT].label = "Brightness";         M.items[S_BRIGHT].value = bright;
 #ifdef DT_V2
     // The SAA-2N's panel sits the other way round from the H4's: its upright
@@ -697,25 +888,39 @@ static void dt_build_model(void) {
 #else
     M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Flipped" : "Ports on top";
 #endif
+#endif
     M.items[S_JOG].label = "Jog direction";         M.items[S_JOG].value = (DT_CFG_FLAGS & DT_FLAG_JOG_REV) ? "Reversed" : "Normal";
 #ifdef DT_FV2
     M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "3 crosses";
 #else
     M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "landscape";
 #endif
+#ifndef JM_HW32
     M.items[S_BACKUP].label = "Back up to SD";       M.items[S_BACKUP].value = U.sel == S_BACKUP && U.sd_msg ? U.sd_msg : "calibrations";
     M.items[S_RESTORE].label = "Restore from SD";    M.items[S_RESTORE].value = U.sd_armed ? "press again" :
                                                      U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
     M.items[S_RESTORE].value_warn = U.sd_armed;
+#endif
     M.items[S_REF].label = "Reference";             M.items[S_REF].value = (DT_CFG_FLAGS & DT_FLAG_Z75) ? "75 " OHM : "50 " OHM;
     M.items[S_ITU].label = "ITU region";            M.items[S_ITU].value = dt_itu_name(dt_itu);
+#ifndef JM_HW32
     { static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
       M.items[S_GEN].label = "Generator chip";      M.items[S_GEN].value = gen[config._band_mode < 3 ? config._band_mode : 0]; }
     M.items[S_DFU].label = "Firmware update";       M.items[S_DFU].value = U.dfu_armed ? "press again" : "DFU mode";
     M.items[S_DFU].value_warn = U.dfu_armed;
+#endif
+#ifdef JM_HW32
+    M.items[S_UNITS].label = "Units";
+    M.items[S_UNITS].value = jm_metric() ? "Metres" : "Feet";
+#endif
     M.items[S_ABOUT].label = "About";
     M.n_items = S_COUNT;
-    M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
+    M.note =
+#ifdef JM_HW32
+             U.sel == S_UNITS ? "Feet and inches or metres and cm for cable, coax and antenna trim."
+           :
+#endif
+             U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
@@ -777,7 +982,11 @@ static void dt_build_model(void) {
         dt_point(k, &gr, &gi, &r, &x);
         float s = dt_swr_point(k);
         if (s < bs) { bs = s; best = i; }
-        if (U.chart == DT_CHART_SWR)        { M.ca[i] = s; M.cb[i] = 0; }
+        if (U.chart == DT_CHART_SWR)        { M.ca[i] = s; M.cb[i] = 0;
+#ifdef JM_HW32
+          M.cb[i] = r; jm_ui.x[i] = x;
+#endif
+        }
         else if (U.chart == DT_CHART_SMITH) { M.ca[i] = gr; M.cb[i] = gi; }
         else                                { M.ca[i] = r; M.cb[i] = x; }
       }
@@ -880,6 +1089,19 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_KEYPAD; M.title = U.kp_target ? "ENTER TARGET" : "ENTER FREQUENCY";
     M.kp_text = U.kp;
     M.kp_err = U.kp_err;
+#ifdef JM_HW32
+    if (U.kp_target == 2) {
+      M.title = jm_length_label();
+      M.kp_hint = jm_pair() ? "Enter both legs combined or press AUTO." :
+                  U.antenna == JM_VERTICAL ? "Radiator only. Exclude the radials." :
+                  U.antenna == JM_DELTA ? "Enter all three sides combined or AUTO." :
+                  U.antenna == JM_QUAD ? "Enter all four sides combined or AUTO." :
+                  jm_loop() ? "Enter the entire closed loop or AUTO." :
+                  "Wire only. Exclude the counterpoise.";
+      dt_set_keys("BACK", "AUTO", jm_metric() ? "CM" : "IN", jm_metric() ? "M" : "FT");
+      break;
+    }
+#endif
     if (U.kp_target) dt_set_keys("BACK", "RESET", "kHz", "MHz");      // RESET: the target back to the MODE's frequency
     else             dt_set_keys("BACK", "kHz", "MHz", NULL);
     break;
@@ -929,6 +1151,63 @@ static void dt_flush(int y, int h, const uint16_t *buf) {
   lcd_bulk(0, y, DT_DW, h);   // real pixels (the same as DT_W on the H4)
 }
 
+#ifdef JM_HW32
+static bool jm_swr_active(void) {
+  return U.active && U.view == V_CHART && U.chart == DT_CHART_SWR;
+}
+
+static void jm_strip_flush(int y, int h, const uint16_t *buf) {
+  (void)buf;
+  lcd_bulk(jm_ui.strip_x, y, jm_ui.strip_w, h);
+}
+
+// During a burst, reuse the trace and cursor geometry. Refresh the numbers
+// after a brief quiet interval or periodically while the wheel is moving.
+static void jm_service_readout(void) {
+  if (!jm_ui.readout_due) return;
+  if (!jm_ui.valid || !jm_frame_ready() || !jm_swr_active() || U.dirty) {
+    jm_ui.readout_due = false;
+    return;
+  }
+  systime_t now = chVTGetSystemTimeX();
+  if (now - jm_ui.scroll.last < MS2ST(JM_READOUT_IDLE_MS) && now - jm_ui.readout_since < MS2ST(JM_READOUT_MAX_MS)) return;
+  jm_ui.readout_due = false;
+  dt_screen_build(&M);
+  if (dt_gfx_overflow()) { U.dirty = true; jm_ui.valid = false; return; }
+  dt_gfx_render(DT_STATUS_H + 20, DT_CHART_Y, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+}
+
+static int jm_marker_x(int index) {
+  return DT_PX(jm_chart_x(index, DT_CHART_MAX));
+}
+
+static bool jm_draw_marker(void) {
+  if (!jm_ui.valid || !jm_frame_ready() || !jm_swr_active() ||
+      !U.have || sweep_points < 2 || M.f0 != frequency0 || M.f1 != frequency1 ||
+      U.mk >= DT_CHART_MAX || M.mk >= DT_CHART_MAX) return false;
+  int old = jm_marker_x(M.mk), next = jm_marker_x(U.mk);
+  U.dirty = false;
+  if (old == next) return true;
+  M.mk = U.mk;
+  M.mk_f = getFrequency(U.mk * (sweep_points - 1) / (DT_CHART_MAX - 1));
+  M.r = M.cb[U.mk]; M.x = jm_ui.x[U.mk]; M.swr = M.ca[U.mk];
+  if (!jm_slide_cursor(old, next)) { U.dirty = true; jm_ui.valid = false; return false; }
+  jm_ui.strip_x = old < next ? old : next;
+  jm_ui.strip_w = (old < next ? next : old) - jm_ui.strip_x + (DT_SCALE2 + 1) / 2;
+  jm_render_strip(DT_CHART_PY, DT_CHART_PY + DT_CHART_PH, jm_ui.strip_x,
+                  jm_ui.strip_x + jm_ui.strip_w, spi_buffer, SPI_BUFFER_SIZE, jm_strip_flush);
+  if (!jm_ui.readout_due) jm_ui.readout_since = chVTGetSystemTimeX();
+  jm_ui.readout_due = true;
+#ifdef JM_MENU_TEST
+  ++jm_partial_frames;
+#endif
+#ifdef DT_DEBUG
+  ++dt_dbg_renders;
+#endif
+  return true;
+}
+#endif
+
 static void dt_render(void) {
   // DipStick's own drawing memory. (It used to borrow the classic plot's
   // trace_index, but that shrinks with the point count: about 4 KB at 201.)
@@ -942,6 +1221,11 @@ static void dt_render(void) {
   dt_screen_build(&M);
   DT_STEP(" built %d prims ovf%d", dt_gfx_prim_count(), dt_gfx_overflow());
   dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+#ifdef JM_HW32
+  jm_ui.readout_due = false;
+  jm_ui.valid = jm_swr_active() &&
+                 M.chart_n == DT_CHART_MAX && !dt_gfx_overflow();
+#endif
   DT_STEP(" rendered");
 #ifdef DT_DEBUG
   dt_dbg_renders++;
@@ -1438,6 +1722,9 @@ static void dt_multi_scan(void) {
 //------------------------------------------------------------------------------
 static int dt_list_len(void) {
   switch (U.view) {
+#ifdef JM_HW32
+    case V_ANTENNA:   return JM_TYPES;
+#endif
     case V_MENU:      return M_COUNT;
     case V_ADV:       return A_COUNT;
     case V_MULTI:     return U.multi_n;
@@ -1464,6 +1751,15 @@ static float dt_cx_len_m(void) {
   float v = U.cx_len10 / 10.0f;
   return (DT_CFG_FLAGS & DT_FLAG_METRES) ? v : v / 3.28084f;
 }
+#ifdef JM_HW32
+static void jm_toggle_units(void) {
+  float metres = dt_cx_len_m();
+  DT_CFG_FLAGS ^= DT_FLAG_METRES;
+  U.cx_len10 = (int16_t)(metres * (jm_metric() ? 10.0f : 32.8084f) + 0.5f);
+  dt_save_config();
+  U.dirty = true;
+}
+#endif
 static void dt_cx_restore(void) {
   U.cx_busy = 0;
   last_button = 0;
@@ -1514,7 +1810,14 @@ static void dt_back(void) {
     case V_MENU:      if (dt_band >= 0) dt_open_check(); break;
     case V_CHECK:     dt_go(V_MENU, M_CHECK); break;
     case V_MULTI:     dt_go(V_MENU, M_MULTI); break;
+#ifdef JM_HW32
+    case V_ANTENNA:   dt_go(V_CHECK, 0); break;
+    case V_GROUPS:
+      if (U.trim_page) { dt_go(V_CHECK, 0); break; }
+      dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
+#else
     case V_GROUPS:    dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
+#endif
     case V_BANDS:     dt_go(V_GROUPS, U.group); break;
     case V_CAL_SETUP: dt_go(V_MENU, M_CAL); break;
     // An abandoned calibration: dt_cal_begin() cleared the one in use, so load the saved one
@@ -1529,7 +1832,11 @@ static void dt_back(void) {
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
-    case V_KEYPAD:    dt_go(U.kp_target ? V_CHECK : V_TUNE, 0); break;
+    case V_KEYPAD:
+#ifdef JM_HW32
+      if (U.kp_target == 2) { dt_go(V_CHECK, 0); break; }
+#endif
+      dt_go(U.kp_target ? V_CHECK : V_TUNE, 0); break;
     case V_CHART:                                  // back to the menu it was opened from
       if (U.chart_adv) dt_go(V_ADV, U.chart == DT_CHART_RX ? A_RX : A_SMITH);
       else             dt_go(V_MENU, M_SWR);
@@ -1757,7 +2064,28 @@ static freq_t dt_kp_value(uint32_t unit) {
   return hz > 0xFFFFFFFFULL ? 0 : (freq_t)hz;
 }
 
+#ifdef JM_HW32
+static void jm_set_length(int k) {
+  if (k == 1) U.wire_m = 0;
+  else if (k == 2 || k == 3) {
+    // Reuse the decimal parser with units of one micrometre.
+    uint32_t um = dt_kp_value(jm_metric() ? (k == 2 ? 10000 : 1000000)
+                                           : (k == 2 ? 25400 : 304800));
+    if (um < 50000 || um > 500000000) {
+      U.kp_err = jm_metric() ? "Use 0.05 to 500 m" : "Use 0.17 to 1640 ft";
+      U.dirty = true;
+      return;
+    }
+    U.wire_m = um / 1000000.0f;
+  } else return;
+  dt_go(V_CHECK, 0);
+}
+#endif
+
 static void dt_kp_enter(uint32_t unit) {
+#ifdef JM_HW32
+  if (U.kp_target == 2) { jm_set_length(3); return; }
+#endif
   freq_t f = dt_kp_value(unit);
   if (U.kp_target) {                               // Antenna Check's TARGET: anywhere in the sweep on screen
     if (!U.kp[0]) { dt_go(V_CHECK, 0); return; }   // nothing typed: back unchanged
@@ -1812,6 +2140,17 @@ static void dt_select(void) {
   case V_CABLE_TBL: dt_back(); break;
   case V_MENU:
     switch (U.sel) {
+#ifdef JM_HW32
+      case M_TRIM: {
+        freq_t target = dt_target_freq;
+        U.trim_page = true;
+        U.cmp_seq = 0;
+        U.have = false;
+        dt_open_check();
+        if (dt_band >= 0 && target >= frequency0 && target <= frequency1) dt_target_freq = target;
+        break;
+      }
+#endif
       case M_CHECK:    if (dt_band >= 0) dt_open_check(); else dt_go(V_GROUPS, 0); break;
       case M_MULTI:    dt_multi_reset(); dt_go(V_MULTI, 0); dt_multi_scan(); break;
       case M_TUNE:     dt_tune_open(); break;
@@ -1842,8 +2181,18 @@ static void dt_select(void) {
   case V_CAL_SETUP: dt_cal_start(U.sel); break;
   case V_CAL_STEP:  if (!U.cal_busy) dt_cal_measure(); break;
   case V_CAL_DONE:  dt_open_check(); break;
+#ifdef JM_HW32
+  case V_ANTENNA:
+    if (U.antenna != U.sel) U.wire_m = 0;
+    U.antenna = U.sel;
+    dt_go(V_CHECK, 0);
+    break;
+#endif
   case V_SETTINGS:
     switch (U.sel) {
+#ifdef JM_HW32
+      case S_UNITS: jm_toggle_units(); return;
+#endif
       case S_THEME:  DT_CFG_THEME = (DT_CFG_THEME & 0xF0) | ((DT_THEME_IDX + 1) % DT_THEME_COUNT); break;
       case S_BRIGHT: config._brightness = config._brightness >= 100 ? 25 : config._brightness + 25 - config._brightness % 25;
 #ifdef __LCD_BRIGHTNESS__
@@ -1952,6 +2301,19 @@ static void dt_move(int dir) {
 static void dt_key(int k) {
   switch (U.view) {
   case V_CHECK:                                    // MENU, down, BAND or CLEAR, up, SAVE or CAL
+#ifdef JM_HW32
+    if (U.trim_page) {
+      if (k == 0) dt_back();
+      else if (k == 1) dt_go(V_GROUPS, 0);
+      else if (k == 3) jm_toggle_units();
+      else if (k == 4 || (k == 2 && !U.antenna)) dt_go(V_ANTENNA, U.antenna);
+      else if (k == 2) {
+        U.kp[0] = 0; U.kp_err = NULL; U.kp_target = 2;
+        dt_go(V_KEYPAD, 0);
+      }
+      break;
+    }
+#endif
     if (k == 0) dt_go(V_MENU, M_CHECK);
     if (k == 1) dt_band_step(-1);
     if (k == 2) {
@@ -2036,7 +2398,11 @@ static void dt_key(int k) {
     }
     if (k == 0) dt_go(V_MENU, M_CABLE);
     if (k == 1) dt_coax_open();
+#ifdef JM_HW32
+    if (k == 2) jm_toggle_units();
+#else
     if (k == 2) { DT_CFG_FLAGS ^= DT_FLAG_METRES; dt_save_config(); U.dirty = true; }
+#endif
     if (k == 3) dt_go(V_CABLE_TBL, 0);
     if (k == 4) dt_cable_measure();
     break;
@@ -2045,6 +2411,11 @@ static void dt_key(int k) {
     break;
   case V_KEYPAD:
     if (k == 0) dt_back();
+#ifdef JM_HW32
+    else if (U.kp_target == 2) {
+      jm_set_length(k);
+    }
+#endif
     else if (U.kp_target) {                        // BACK, RESET, kHz, MHz
       if (k == 1) { dt_mode_apply(); dt_go(V_CHECK, 0); }
       if (k == 2) dt_kp_enter(1000);
@@ -2073,11 +2444,15 @@ static void dt_key(int k) {
       if (k == 0) dt_go(V_ADV, A_COAXT);
       if (k == 2) { U.cx_step = 0; U.dirty = true; }
       if (k == 1) {                                // units: keep the length the same
+#ifdef JM_HW32
+        jm_toggle_units();
+#else
         float lm = dt_cx_len_m();
         DT_CFG_FLAGS ^= DT_FLAG_METRES; dt_save_config();
         float v = (DT_CFG_FLAGS & DT_FLAG_METRES) ? lm : lm * 3.28084f;
         U.cx_len10 = (int16_t)(v * 10.0f + 0.5f);
         U.dirty = true;
+#endif
       }
       if (k == 3 && use) dt_cx_use_vf();
     }
@@ -2129,6 +2504,14 @@ static void dt_touch(int lx, int ly) {
     if (U.about_taps < 5 && ++U.about_taps == 5) U.dirty = true;
     return;
   }
+#ifdef JM_HW32
+  if (U.view == V_CHECK && U.trim_page && y >= DT_CHECK_TARGET_Y - 3*DT_CHECK_ROW_H && y < DT_CHECK_TARGET_Y) {
+    int row = (DT_CHECK_TARGET_Y - 1 - y) / DT_CHECK_ROW_H;
+    if (!row) jm_toggle_units();
+    else dt_key(row == 2 ? 4 : 2);
+    return;
+  }
+#endif
   if (U.view == V_CHECK && y < DT_STATUS_H + 100) dt_go(V_MENU, M_CHECK);   // tap the SWR to open the menu
   if (U.view == V_CHECK && y >= DT_CHECK_TARGET_Y && y < DT_CHECK_TARGET_Y + DT_CHECK_ROW_H) {   // tap TARGET: type it
     dt_kp_open_target();
@@ -2187,8 +2570,35 @@ static void dt_jog_hold(int d) {
   last_button_down_ticks = chVTGetSystemTimeX();
 }
 
+#ifdef JM_HW32
+static bool jm_navigation_pending(void) {
+  return jm_queue.steps && !last_button && U.active && (U.view == V_CHART || dt_list_len() > 0);
+}
+
+// Snapshot once so new turns during rendering wait for the next frame.
+// dt_move preserves menu wrapping, confirmation resets and chart endpoint limits.
+static bool jm_navigation_turn(void) {
+  if (!jm_navigation_pending()) return false;
+  int steps = take_steps(true);
+  if (!steps) return false;
+  int dir = steps > 0 ? 1 : -1;
+  if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) dir = -dir;
+  if (DT_CFG_FLAGS & DT_FLAG_JOG_REV) dir = -dir;
+  bool swr = jm_swr_active();
+  bool partial = swr && !U.dirty && !(operation_requested & OP_TOUCH);
+  for (int n = steps > 0 ? steps : -steps; n; --n) dt_move(dir);
+  if (partial) jm_draw_marker();
+  if (swr) jm_turn(&jm_ui.scroll, chVTGetSystemTimeX());
+  return true;
+}
+#endif
+
 static void dt_ui_input(void) {
-  if (operation_requested & OP_LEVER) {
+  if ((operation_requested & OP_LEVER)
+#ifdef JM_HW32
+      && !jm_navigation_turn()
+#endif
+     ) {
     uint16_t status = btn_check();
     if (status & EVT_BUTTON_SINGLE_CLICK) {
       if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) dt_back();
@@ -2214,6 +2624,9 @@ static void dt_ui_input(void) {
       dt_touch_wait_up_or_cmd();   // (not "until RELEASED": a routine run by the tap may have seen the release already)
     }
   }
+#ifdef JM_HW32
+  jm_service_readout();
+#endif
   if (U.dirty && U.active) dt_render();
 }
 #endif // __DT_UI__

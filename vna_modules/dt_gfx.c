@@ -41,6 +41,9 @@ void dt_gfx_set_memory(void *mem, uint32_t size) {
   max_text = size - pr - pt;
   if (max_text > DT_TEXT_POOL) max_text = DT_TEXT_POOL;
 }
+#ifdef JM_HW32
+static int jm_cursor_index = -1;
+#endif
 static dt_color_t bg_color;
 
 static dt_prim_t *add(uint8_t type, dt_color_t c) {
@@ -53,6 +56,9 @@ static dt_prim_t *add(uint8_t type, dt_color_t c) {
 
 void dt_gfx_begin(dt_color_t background) {
   n_prims = n_points = n_text = overflow = 0;
+#ifdef JM_HW32
+  jm_cursor_index = -1;
+#endif
   bg_color = background;
 }
 
@@ -188,35 +194,58 @@ void dt_text(int x, int y, const dt_font_t *f, dt_color_t c, int align, const ch
 //------------------------------------------------------------------------------
 static uint16_t *band;          // current band buffer
 static int band_y, band_h;
+#ifdef JM_HW32
+static int jm_left, jm_right = DT_DW;
+#define JM_STRIDE (jm_right - jm_left)
+#define JM_COL(x) ((x) - jm_left)
+
+void jm_tag_cursor(void) { jm_cursor_index = n_prims; }
+int jm_slide_cursor(int old_x, int new_x) {
+  if (jm_cursor_index < 0 || jm_cursor_index >= n_prims) return 0;
+  dt_prim_t *p = &prims[jm_cursor_index];
+  if (p->type != P_RECT || p->x != old_x || new_x < 0 || new_x + p->w > DT_DW) return 0;
+  p->x = new_x;
+  return 1;
+}
+#else
+#define JM_STRIDE DT_DW
+#define JM_COL(x) (x)
+#endif
 
 #define SWAP16(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
 
 static inline void put(int x, int y, dt_color_t c) {
-  if ((unsigned)x >= DT_DW) return;
+  if ((unsigned)JM_COL(x) >= (unsigned)JM_STRIDE) return;
   y -= band_y;
   if ((unsigned)y >= (unsigned)band_h) return;
-  band[y * DT_DW + x] = SWAP16(c);
+  band[y * JM_STRIDE + JM_COL(x)] = SWAP16(c);
 }
 
 static void fill(int x, int y, int w, int h, dt_color_t c) {
   int x1 = x + w, y1 = y + h;
+#ifdef JM_HW32
+  if (x >= jm_right || x1 <= jm_left) return;
+  if (x < jm_left) x = jm_left;
+  if (x1 > jm_right) x1 = jm_right;
+#else
   if (x < 0) x = 0;
   if (x1 > DT_DW) x1 = DT_DW;
+#endif
   if (y < band_y) y = band_y;
   if (y1 > band_y + band_h) y1 = band_y + band_h;
   uint16_t v = SWAP16(c);
   for (; y < y1; y++) {
-    uint16_t *row = &band[(y - band_y) * DT_DW];
-    for (int i = x; i < x1; i++) row[i] = v;
+    uint16_t *row = &band[(y - band_y) * JM_STRIDE];
+    for (int i = x; i < x1; i++) row[JM_COL(i)] = v;
   }
 }
 
 // Blend color c over the band pixel with alpha a (0..15)
 static inline void blend(int x, int y, dt_color_t c, int a) {
-  if (a <= 0 || (unsigned)x >= DT_DW) return;
+  if (a <= 0 || (unsigned)JM_COL(x) >= (unsigned)JM_STRIDE) return;
   y -= band_y;
   if ((unsigned)y >= (unsigned)band_h) return;
-  uint16_t *d = &band[y * DT_DW + x];
+  uint16_t *d = &band[y * JM_STRIDE + JM_COL(x)];
   if (a >= 15) { *d = SWAP16(c); return; }
   uint16_t b = SWAP16(*d);
   int br = b >> 11, bg = (b >> 5) & 63, bb = b & 31;
@@ -300,6 +329,10 @@ static void draw_line(const dt_prim_t *p) {
   int t = p->a, h0 = t / 2;
   for (int i = 0; i + 1 < p->u.p.n; i++) {
     int x0 = xy[2 * i], y0 = xy[2 * i + 1], x1 = xy[2 * i + 2], y1 = xy[2 * i + 3];
+#ifdef JM_HW32
+    if ((x0 + t < jm_left && x1 + t < jm_left) ||
+        (x0 - t >= jm_right && x1 - t >= jm_right)) continue;
+#endif
     int ymin = (y0 < y1 ? y0 : y1) - t, ymax = (y0 > y1 ? y0 : y1) + t;
     if (ymax < band_y || ymin >= band_y + band_h) continue;
     int dx = x1 - x0, dy = y1 - y0;
@@ -344,7 +377,7 @@ static void draw_bits(const dt_prim_t *p) {
 }
 
 void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush) {
-  int bh = buf_pixels / DT_DW;
+  int bh = buf_pixels / JM_STRIDE;
   if (bh < 1 || !prims) return;
   if (y0 < 0) y0 = 0;
   if (y1 > DT_H) y1 = DT_H;
@@ -369,3 +402,12 @@ void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flu
     flush(band_y, band_h, buf);
   }
 }
+
+#ifdef JM_HW32
+void jm_render_strip(int y0, int y1, int left, int right, uint16_t *buf, int pixels, dt_flush_t flush) {
+  if (left < 0 || right > DT_DW || left >= right) return;
+  jm_left = left; jm_right = right;
+  dt_gfx_render(y0, y1, buf, pixels, flush);
+  jm_left = 0; jm_right = DT_DW;
+}
+#endif

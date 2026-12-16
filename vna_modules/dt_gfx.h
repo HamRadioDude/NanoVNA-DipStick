@@ -68,6 +68,14 @@ const char *dt_strdup(const char *s);
 typedef void (*dt_flush_t)(int y, int h, const uint16_t *buf);
 void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush);
 
+#ifdef JM_HW32
+// Render only physical columns [left,right). The flush callback must consume
+// just those columns, packed with stride right-left.
+void jm_tag_cursor(void);
+int jm_slide_cursor(int old_x, int new_x);
+void jm_render_strip(int y0, int y1, int left, int right, uint16_t *buf, int pixels, dt_flush_t flush);
+#endif
+
 // Frame statistics (for tests)
 int dt_gfx_prim_count(void);
 int dt_gfx_overflow(void);
