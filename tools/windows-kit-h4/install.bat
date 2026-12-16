@@ -64,7 +64,9 @@ if errorlevel 1 (
   echo.
   goto :connect
 )
-findstr /i /c:"Cannot open" /c:"LIBUSB_ERROR" "%TEMP%\dipstick_list.txt" >nul
+rem Only the lines about this unit count: another USB device with an update mode of its
+rem own (an audio interface, say) can be listed as "Cannot open" while the H4 is fine.
+findstr /c:"0483:df11" "%TEMP%\dipstick_list.txt" | findstr /i /c:"Cannot open" /c:"LIBUSB_ERROR" >nul
 if not errorlevel 1 (
   echo.
   echo   The H4 was found, but Windows won't let this program talk to it.
@@ -175,13 +177,15 @@ echo.
 echo   The H4 restarts by itself. If the screen stays dark, unplug it and
 echo   switch it off and on.
 echo.
-echo   Next:
+echo   Updating from an earlier DipStick? You are done: your settings,
+echo   calibrations and saved results are kept.
+echo.
+echo   First time on DipStick? Three things to do once:
 echo     1. Settings ^> Generator chip: check it matches your H4
 echo        ^(the back label ends in MS for MS5351; the FAQ explains^).
 echo     2. Settings ^> Touch cal, with the stylus or a fingernail.
-echo     3. First time on DipStick? Menu ^> Calibrate: do HF ALL and VHF/UHF
-echo        with the parts that came with the H4. If you are updating
-echo        DipStick, your calibrations are kept.
+echo     3. Menu ^> Calibrate: do HF ALL and VHF/UHF with the parts that
+echo        came with the H4.
 echo.
 echo   Your backup is %BACKUP% in this folder.
 echo   To go back to what was on the H4 before, run restore.bat.
