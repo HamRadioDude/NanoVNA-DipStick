@@ -2,6 +2,7 @@
 extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
 int main(void);
 void fault_show(const uint32_t *frame);
+__attribute__((weak, noreturn)) void fault_show(const uint32_t *frame) { (void)frame; for (;;) {} }
 
 __attribute__((used, noreturn))
 void start_c(void) {
