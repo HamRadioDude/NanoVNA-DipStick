@@ -37,7 +37,11 @@ typedef uint32_t systime_t;
 #define __LCD_BRIGHTNESS__
 enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
 #define SWEEP_POINTS_MIN 21
+#ifdef DT_FV2
+#define FREQUENCY_MIN 50000U
+#else
 #define FREQUENCY_MIN 600
+#endif
 #define FREQUENCY_MAX 2700000000U
 enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define MEASURE_NONE 0
@@ -684,6 +688,8 @@ static int dt_sim_fv2(void) {
   { int runs = touch_cal_runs; row(S_TOUCH, list_row_h());
     expect("touch calibration by a tap starts only once the finger is up", touch_cal_runs == runs + 1 && touch_cal_finger_down == 0); }
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_tune_open(); loop_once(); keyl("FREQ");
+  strcpy(U.kp, "25"); keyl("kHz"); dt_build_model();
+  expect("25 kHz refused on F V2 (50 kHz min)", U.view == V_KEYPAD && U.kp_err && strstr(U.kp_err, "50 kHz"));
   strcpy(U.kp, "9000"); keyl("MHz"); dt_build_model();
   expect("too high a frequency: the message does not name the H4", U.view == V_KEYPAD && U.kp_err && !strstr(U.kp_err, "H4"));
   keyl("BACK");
@@ -1011,7 +1017,7 @@ int main(int argc, char **argv) {
   shot("tune_capacitive");
   keyl("STEP"); keyl("STEP"); keyl("STEP"); keyl("STEP"); expect("STEP wraps round to 10 kHz", dt_tune_steps[U.tune_step] == 10000);
   U.tune_f = 600000000; dt_tune_apply(); loop_once(); dt_build_model();
-  expect("no calibration at 600 MHz: warned", U.tune_cal < 0 && M.uncal);
+  expect("no calibration at 600 MHz: warned and stale cal cleared", U.tune_cal < 0 && M.uncal && !(cal_status & CALSTAT_APPLY));
   shot("tune_uncal");
   U.tune_f = 14050000; dt_tune_apply(); loop_once();
   expect("back at 14.050 MHz: SWR 1.20", U.tune_have && fabsf(U.tune_swr - 1.20f) < 0.03f);
@@ -1034,7 +1040,7 @@ int main(int argc, char **argv) {
   tap(20, DT_KP_Y + 3 * DT_KP_ROW_H + 30); expect("only one decimal point", !strcmp(U.kp, "14.074"));
   dt_build_model(); shot("keypad");
   keyl("MHz"); expect_view(V_TUNE, 0);
-  expect("MHz: 14.074 MHz", U.tune_f == 14074000 && frequency0 == 14074000);
+  expect("MHz: 14.074 MHz", U.tune_f == 14074000 && frequency0 == 14074000 && (cal_status & CALSTAT_APPLY));
   expect("step kept at 10 kHz", dt_tune_steps[U.tune_step] == 10000);
   loop_once(); expect("measures there", U.tune_have && U.tune_cal >= 0);
   tap(160, DT_STATUS_H + 100 + 10); expect_view(V_KEYPAD, 0);
