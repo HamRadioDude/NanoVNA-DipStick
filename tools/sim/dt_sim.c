@@ -686,6 +686,8 @@ static int dt_sim_fv2(void) {
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_tune_open(); loop_once(); keyl("FREQ");
   strcpy(U.kp, "9000"); keyl("MHz"); dt_build_model();
   expect("too high a frequency: the message does not name the H4", U.view == V_KEYPAD && U.kp_err && !strstr(U.kp_err, "H4"));
+  strcpy(U.kp, "20"); keyl("kHz"); dt_build_model();
+  expect("20 kHz is refused with the 50 kHz F V2 minimum", U.view == V_KEYPAD && U.kp_err && strstr(U.kp_err, "50 kHz"));
   keyl("BACK");
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");

@@ -1566,7 +1566,7 @@ static void dt_open_band(int b) {
   U.cmp_seq = 0;
   if (dt_band_cal_slot(b) < 0) {                   // no calibration covers it: calibrate first
     dt_band = b;
-    int sel = 3;
+    int sel = DT_CAL_PRESETS;
     for (int i = 0; i < DT_CAL_PRESETS; i++)
       if (dt_band_lo(b) >= dt_cal_ranges[i].lo && dt_band_hi(b) <= dt_cal_ranges[i].hi) { sel = i; break; }
     dt_go(V_CAL_SETUP, sel);
@@ -1768,7 +1768,9 @@ static void dt_kp_enter(uint32_t unit) {
   }
   if (!U.kp[0]) { dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
   if (f < DT_KP_MIN || f > FREQUENCY_MAX) {
-#ifdef DT_V2
+#ifdef DT_FV2
+    U.kp_err = f && f < DT_KP_MIN ? "Too low: 50 kHz or more" : "Too high for this unit";
+#elif defined(DT_V2)
     U.kp_err = f && f < DT_KP_MIN ? "Too low: 10 kHz or more" : "Too high for this unit";
 #else
     U.kp_err = f && f < DT_KP_MIN ? "Too low: 10 kHz or more" : "Too high for the H4";
@@ -1961,7 +1963,7 @@ static void dt_key(int k) {
     if (k == 3) dt_band_step(1);
     if (k == 4) {
       if (!dt_cal_ok()) {                           // CAL: calibrate this band's range
-        int sel = dt_band >= 0 ? 3 : 0;
+        int sel = dt_band >= 0 ? DT_CAL_PRESETS : 0;
         for (int i = 0; dt_band >= 0 && i < DT_CAL_PRESETS; i++)
           if (dt_band_lo(dt_band) >= dt_cal_ranges[i].lo && dt_band_hi(dt_band) <= dt_cal_ranges[i].hi) { sel = i; break; }
         dt_go(V_CAL_SETUP, sel);
