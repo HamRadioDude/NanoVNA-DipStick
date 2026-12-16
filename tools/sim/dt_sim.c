@@ -661,10 +661,22 @@ static int dt_sim_fv2(void) {
   dt_go(V_SETTINGS, 0); dt_build_model();
   { int other = 0;
     for (int i = 0; i < M.n_items; i++)
-      if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip") ||
-          !strcmp(M.items[i].label, "Screen") || !strcmp(M.items[i].label, "Firmware update")) other++;
-    expect("six settings, none for hardware the F V2 lacks", M.n_items == 6 && other == 0); }
+      if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Generator chip") ||
+          !strcmp(M.items[i].label, "Firmware update")) other++;
+    expect("eight settings, none for hardware the F V2 lacks", M.n_items == 8 && other == 0); }
   expect("touch calibration is the F V2's own", !strcmp(M.items[S_TOUCH].value, "3 crosses"));
+  expect("screen starts Ports on top", !strcmp(M.items[S_SCREEN].value, "Ports on top"));
+  dt_go(V_SETTINGS, S_BRIGHT); push();
+  expect("brightness 70 -> 75", config._brightness == 75 && brightness_set == 75);
+  push(); push(); expect("brightness 100 -> 25 wraps", config._brightness == 25); push(); push();
+  dt_go(V_SETTINGS, S_SCREEN); push(); dt_build_model();
+  expect("screen flipped", rotation == DT_ROT_PORTRAIT_ALT && !strcmp(M.items[S_SCREEN].value, "Flipped"));
+  { q_touch_x = DT_H - 1 - (DT_KEYS_Y + 16); q_touch_y = 280; q_touch_phase = 1;
+    operation_requested |= OP_TOUCH; dt_ui_input(); loop_once();
+    expect_view(V_MENU, M_SETTINGS); }
+  dt_go(V_SETTINGS, S_SCREEN); push(); dt_build_model();
+  expect("screen back", rotation == DT_ROT_PORTRAIT && !strcmp(M.items[S_SCREEN].value, "Ports on top"));
+  dt_go(V_SETTINGS, 0); dt_build_model();
   snap("fv2_settings");
   dt_go(V_ABOUT, 0); dt_build_model();
 #ifdef DT_FV2_REVC

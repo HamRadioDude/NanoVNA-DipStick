@@ -40,10 +40,10 @@ screen before installing: the Hardware line says `Rev.C` or `Rev.D`. See
 | ![Main menu](../doc/dt-fv2/menu.png) | ![Antenna Check](../doc/dt-fv2/antenna-check.png) | ![Charts](../doc/dt-fv2/charts.png) |
 
 Working: Antenna Check, Multi-band Scan, Tune Mode, Cable Check, Coax Test, the
-charts, the open / short / load calibration wizard, saved results, settings.
+charts, the open / short / load calibration wizard, saved results, settings
+(including backlight brightness and 180-degree screen flip).
 
-Not yet: brightness control (the backlight is full on), USB, PORT 2 (S21),
-turning the screen over.
+Not yet: USB, PORT 2 (S21).
 
 ## Installing, and going back
 
@@ -185,7 +185,7 @@ Before you try it:
 - Range is 50 kHz to 3 GHz for now, reflection (port 1) only, like the F V2 port.
 - The start screen says which synthesizers it found (`LMX type` or `MAX type`).
   On MAX-type boards frequencies are rounded to 10 kHz, as those chips step.
-- The backlight runs at full brightness, and the buzzer is not used.
+- Backlight brightness is adjustable in Settings, and the buzzer is kept off.
 - The picture fills the panel: 480 x 798 of its 480 x 800 pixels.
 - Calibrate before you judge a reading: nothing is calibrated out of the box.
 
@@ -237,7 +237,7 @@ firmware's settings `0x08048000` to `0x0807FFFF`, second bank `0x08080000` (512 
 |---|---|
 | Keys left / middle / right (pressed = high) | PC9 / PC8 / PC7 |
 | LCD data, control | FSMC: PD0, 1, 4, 5, 7, 8, 9, 10, 11, 14, 15 and PE7 to PE15 |
-| LCD reset / backlight (timer 1 channel 3) | PD13 / PA10 |
+| LCD reset / backlight (timer 2 channel 3) / buzzer (timer 1 channel 3) | PD13 / PA2 / PA10 |
 | Touch SCK / MISO / MOSI / select | PB3 / PB4 / PB5 / PD6 |
 | SPI flash select | PE1 |
 | Battery, half its voltage (ADC channel 10) | PC0 |

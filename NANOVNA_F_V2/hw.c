@@ -12,7 +12,10 @@
  *   Flash    1 MB in two banks; the second bank (0x08080000) is free for us
  *
  * Rev.C (DT_FV2_REVC): GigaDevice Cortex-M3 (very likely a GD32F103VE) at 84 MHz, 512 KB flash,
- * 64 KB RAM, another screen (ID 008000). The Artery-only register bits must not be used there.
+ * 64 KB RAM, seen with screen IDs 008000 and 004000. Artery-only register bits must not be used.
+ *
+ * Backlight & buzzer across F V2 and F V3: PA2 (TIM2_CH3) drives backlight PWM, and PA10 (TIM1_CH3)
+ * is the passive buzzer (kept low).
  *
  * Original NanoVNA-F (DT_F1, built with DT_FV2_REVC from ../NANOVNA_F): NEVER RUN ON A REAL UNIT. From
  * the maker's public source (github.com/flyoob/NanoVNA-F, GPL v3): STM32F103VE, 12.288 MHz crystal,
@@ -20,10 +23,9 @@
  * timer 2, buzzer PA10. The screen is left as the bootloader set it up, as on Rev.C.
  *
  * NanoVNA-F V3 (DT_FV3): NEVER RUN ON A REAL UNIT. From the maker's stock firmware (App v0.6.0): the
- * same processor family, clock, screen bus, panels, keys, touch pins and battery pin as the F V2.
- * Different: the backlight is on PA2 and PA10 is the buzzer; the screen is always reset (PD13)
- * before its ID is read; settings go in the space after the program, as on Rev.C, because
- * the size of this unit's flash is not known.
+ * same processor family, clock, screen bus, panels, keys, touch pins and battery pin as the F V2;
+ * the screen is always reset (PD13) before its ID is read; settings go in the space after the
+ * program, as on Rev.C, because the size of this unit's flash is not known.
  */
 #include <string.h>
 #include "hw.h"
@@ -37,6 +39,7 @@
 #define RCC_CIR     REG(0x40021008)
 #define RCC_AHBENR  REG(0x40021014)
 #define RCC_APB2ENR REG(0x40021018)
+#define RCC_APB1ENR REG(0x4002101C)
 #define RCC_MISC2   REG(0x40021054)   /* Artery: bits 5:4 = smooth clock switching */
 #define FLASH_ACR   REG(0x40022000)
 #define AFIO_MAPR   REG(0x40010004)
@@ -47,6 +50,13 @@
 #define FSMC_BCR1   REG(0xA0000000)
 #define FSMC_BTR1   REG(0xA0000004)
 #define FSMC_BWTR1  REG(0xA0000104)
+#define TIM2_CR1    REG(0x40000000)
+#define TIM2_EGR    REG(0x40000014)
+#define TIM2_CCMR2  REG(0x4000001C)
+#define TIM2_CCER   REG(0x40000020)
+#define TIM2_PSC    REG(0x40000028)
+#define TIM2_ARR    REG(0x4000002C)
+#define TIM2_CCR3   REG(0x4000003C)
 #define LCD_CMD (*(volatile uint16_t *)0x60000000)
 #define LCD_DAT (*(volatile uint16_t *)0x60020000)
 
@@ -151,7 +161,7 @@ int hw_clock_init(void) {
 void hw_gpio_init(void) {
   RCC_APB2ENR |= 1 | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6);  /* AFIO, GPIOA-E */
   RCC_AHBENR |= 1 << 8;                                                    /* FSMC */
-  AFIO_MAPR = (AFIO_MAPR & ~(7u << 24)) | (2u << 24);   /* SWD on, JTAG off: frees PB3, PB4 */
+  AFIO_MAPR = (AFIO_MAPR & ~((7u << 24) | (3u << 8))) | (2u << 24);   /* SWD on, JTAG off (PB3/4), TIM2 on PA0-3 */
   /* Screen bus: D0-D15, NOE, NWE, NE1, A16 (RS) */
   static const uint8_t pd[] = {0, 1, 4, 5, 7, 8, 9, 10, 11, 14, 15};
   for (unsigned i = 0; i < sizeof pd; i++) pin_mode(GPIOD, pd[i], PM_AF50);
@@ -163,13 +173,19 @@ void hw_gpio_init(void) {
   /* Original NanoVNA-F: the backlight (PA2, dimmed by timer 2 in the stock firmware) is left exactly as
      the bootloader set it. PA10 is the buzzer: kept low. */
   PIN_LO(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT2);
-#elif defined(DT_FV3)
-  /* Backlight PA2 on (the stock firmware dims it with a timer; full on here). PA10 is the buzzer: kept low */
-  PIN_LO(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT2);
-  PIN_HI(GPIOA, 2); pin_mode(GPIOA, 2, PM_OUT2);
 #else
-  /* Backlight PA10 on */
-  PIN_HI(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT50);
+  /* Backlight PA2 on TIM2_CH3 (10 kHz PWM). PA10 is the buzzer: kept low */
+  PIN_LO(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT2);
+  RCC_APB1ENR |= 1u;
+  pin_mode(GPIOA, 2, PM_AF50);
+  TIM2_CR1 = 0;
+  TIM2_PSC = cpu_hz / 1000000u - 1;
+  TIM2_ARR = 99;
+  TIM2_CCMR2 = 0x0068;
+  TIM2_CCER = 0x0100;
+  TIM2_CCR3 = 100;
+  TIM2_EGR = 1;
+  TIM2_CR1 = 0x81;
 #endif
   /* Keys PC7, PC8, PC9: inputs with pull-down */
   G_BSRR(GPIOC) = (1u << (7 + 16)) | (1u << (8 + 16)) | (1u << (9 + 16));
@@ -271,6 +287,20 @@ void lcd_init(void) {
   lcd_reg(0x3600, 0x00);
   lcd_reg(0x3A00, 0x55);                              /* 16-bit colour */
   delay_ms(10);
+}
+
+void lcd_brightness(int pct) {
+#ifdef DT_F1
+  (void)pct;
+#else
+  if (pct < 10) pct = 10;
+  if (pct > 100) pct = 100;
+  TIM2_CCR3 = (uint32_t)pct;
+#endif
+}
+
+void lcd_set_orient(int flipped) {
+  lcd_reg(0x3600, flipped ? 0xC0 : 0x00);
 }
 
 static void lcd_window(int x, int y, int w, int h) {
@@ -379,7 +409,6 @@ void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px) {
 }
 
 /* ---- clock: timer 6 counts tenths of a millisecond, we add up the steps ---- */
-#define RCC_APB1ENR REG(0x4002101C)
 #define TIM6_CR1    REG(0x40001000)
 #define TIM6_EGR    REG(0x40001014)
 #define TIM6_CNT    REG(0x40001024)

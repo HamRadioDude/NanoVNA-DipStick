@@ -51,6 +51,7 @@ typedef uint32_t systime_t;
 #define MS2ST(ms) ((systime_t)(ms))
 #define __DT_ANALYZER__
 #define __DT_UI__
+#define __LCD_BRIGHTNESS__
 #define VNA_MODE(x) 0
 #define DT_LOG(...) do {} while (0)
 
@@ -246,6 +247,7 @@ static void chThdSleepMilliseconds(int ms) {
 #endif
 static uint32_t sweep_nsamp = NSAMP_SWEEP;
 static void input_poll(void);
+static void dt_apply_rotation(void);
 
 static freq_t getFrequency(int i) {
   int n = sweep_points > 1 ? sweep_points - 1 : 1;
@@ -419,9 +421,9 @@ static void set_trace_enable(int t, bool e) { trace[t].enabled = e; }
 static void plot_set_measure_mode(int m) { (void)m; }
 static void request_to_redraw(int f) { redraw_request |= (uint16_t)f; }
 static void si5351_set_band_mode(uint16_t t) { (void)t; }
-static void lcd_set_rotation(uint8_t r) { (void)r; }
+static void lcd_set_rotation(uint8_t r) { lcd_set_orient(r == 1); }
 static void lcd_set_flip(bool f) { (void)f; }
-static void lcd_setBrightness(int b) { (void)b; }        // backlight is simply on for now
+static void lcd_setBrightness(int b) { lcd_brightness(b); }
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 
 //------------------------------------------------------------------------------
@@ -521,6 +523,7 @@ static void cross(int x, int y, uint16_t c) { fill(x - 24, y - 2, 49, 5, c); fil
 static void ui_touch_cal_exec(void) {
   static const int16_t tx[3] = {TC_X0, TC_X1, TC_X0}, ty[3] = {TC_Y0, TC_Y0, TC_Y1};
   int raw[3][2];
+  lcd_set_orient(0);
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 300, &dt_font_big, C_ACCENT, C_BG, 1, "Touch calibration");
   text(LCD_W / 2, 350, &dt_font_body, C_TEXT, C_BG, 1, "Touch the centre of each yellow cross");
@@ -565,6 +568,7 @@ static void ui_touch_cal_exec(void) {
     }
   }
 out:
+  dt_apply_rotation();
   last_button = (uint16_t)get_buttons();
   last_button_down_ticks = now_ms();
   request_to_redraw(REDRAW_ALL);
@@ -662,6 +666,7 @@ int main(void) {
 #endif
 
   config_load();
+  lcd_setBrightness(config._brightness);
   if (load_properties(0)) {                 // like NanoVNA-D: start on the first saved calibration, if there is one
     set_sweep_points(101);
     frequency0 = 13825000; frequency1 = 14525000;
