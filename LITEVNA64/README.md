@@ -67,8 +67,9 @@ This port drives exactly the same pins, so the same limit applies.
 
 The file goes in through Zeenko's own bootloader, exactly like a stock
 firmware update, and lands in the same place (0x08004000). The bootloader
-itself is never written. Putting the stock firmware back the same way did
-not work on the test unit: read *Going back to the stock firmware* first.
+itself is never written. Putting the stock firmware back the same way
+worked on one unit and failed on another: read *Going back to the stock
+firmware* first.
 
 1. **Get the stock firmware file for your unit first** and keep it.
    Optional, from Linux or macOS: to keep a copy of the stock firmware's own
