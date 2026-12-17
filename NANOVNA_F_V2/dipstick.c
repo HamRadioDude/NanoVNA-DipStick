@@ -317,6 +317,16 @@ static bool sweep(bool break_on_operation) {
                                              {cal_data[2][i][0], cal_data[2][i][1]}}, sizeof c);
       else cal_interpolate(f, c);
       apply_error_term(d, c);
+#ifdef DT_FV3
+      // NanoVNA-F V3: the raw reading comes out with its phase mirrored (issue #53: inductive and
+      // capacitive read swapped against a NanoVNA-H on the same antenna, and an open cable read
+      // +j110). The first mixer's signal is always above the test signal, in every range, so the
+      // mirror is the same at all frequencies. The three calibration parts are all on the real
+      // axis, so a calibration taken from mirrored readings gives the mirror image of the true
+      // reflection: turn it back here. Raw and saved calibration data are left as they are, so
+      // calibrations taken with V0.2 stay good. The F V2 Rev.C has the same fault (issue #116).
+      d[1] = -d[1];
+#endif
     }
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
     if (break_on_operation) {
