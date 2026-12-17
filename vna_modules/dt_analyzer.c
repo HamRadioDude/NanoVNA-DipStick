@@ -14,6 +14,17 @@
  * any later version.
  */
 #ifdef __DT_ANALYZER__
+#include "dt_rl.h"
+
+// SWR already includes the selected reference impedance. The analyzer maps
+// |gamma| > 0.99 to infinity. Avoid inf/inf even with fast-math enabled.
+float dt_rl_db(float swr) {
+  if (!(swr >= 1.0f && swr < 200.0f)) return 0.0f;
+  float g = (swr - 1.0f) / (swr + 1.0f);
+  if (g <= 0.0001f) return 80.0f;
+  return -2.0f * vna_log10f_x_10(g);
+}
+
 
 //------------------------------------------------------------------------------
 // Band presets (ITU Region 2 / US base edges). Menu groups: see DT_BAND_* in

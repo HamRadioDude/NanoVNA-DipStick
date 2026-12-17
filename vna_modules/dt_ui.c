@@ -40,7 +40,14 @@ void lcd_set_flip(bool flip);
 #define DT_BAND_NUM      (DT_CFG_BAND & DT_BAND_MASK)
 #define DT_SET_BAND(n)   (DT_CFG_BAND = (uint8_t)((DT_CFG_BAND & ~DT_BAND_MASK) | ((n) & DT_BAND_MASK)))
 #define DT_FLAG_CLASSIC  DT_FLAG_ITU0   // old name kept for the sim's legacy-flag test
-// Theme byte: low nibble theme, high nibble Cable Check coax type
+// Low nibble 0..4 = SWR, 5..9 = return loss with the same five themes.
+// Keep the original modulo decoding for older firmware and reserved values.
+_Static_assert(DT_THEME_COUNT == 5, "check stored display encoding before adding themes");
+#define DT_DISPLAY_CODE (DT_CFG_THEME & 0x0F)
+#define DT_SHOW_RL      (DT_DISPLAY_CODE >= 5 && DT_DISPLAY_CODE < 10)
+static void dt_set_display(int theme, bool rl) {
+  DT_CFG_THEME = (DT_CFG_THEME & 0xF0) | (theme + (rl ? 5 : 0));
+}
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
@@ -115,14 +122,14 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 // U-disk bootloader, and the screen has one way up. Entries past S_COUNT are never
 // listed (their code stays as is); they reuse S_COUNT's number on, so every index
 // stays inside M.items[].
-enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_SCREEN, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
+enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_DISPLAY, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_SCREEN, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
 #elif defined(DT_V2)
 // V2_2: no dimmable backlight, no SD card, no H4 generator chip: those entries
 // sit past S_COUNT, so they are never listed (their code stays as is). They
 // start at S_COUNT's own number so the last one stays inside M.items[].
-enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
+enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_DISPLAY, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
 #else
-enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_DISPLAY, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 #endif
 
 // ITU region code: FLAGS 0x04 = bit 0, BAND 0x80 = bit 1.
@@ -415,8 +422,11 @@ static int dt_saved_add(void) {
 
 // "1.20 · 14.050" for a record (MHz, like the multi-band scan)
 static void dt_saved_text(char *t, const dt_saved_t *r) {
-  if (r->swr100 >= 999) { strcpy(t, "HIGH"); return; }
-  char *p = dt_fmt_fixed(t, r->swr100 / 100.0f, 2);
+  if (r->swr100 >= 999 && !DT_SHOW_RL) { strcpy(t, "HIGH"); return; }
+  // 1.00 was rounded to hundredths, so only a lower bound is known.
+  char *p;
+  if (DT_SHOW_RL && r->swr100 == 100) { strcpy(t, ">52"); p = t + 3; }
+  else p = dt_fmt_match(t, r->swr100 / 100.0f, DT_SHOW_RL);
   *p++ = ' '; *p++ = '\x80'; *p++ = ' ';
   dt_fmt_fixed(p, r->f_dip / 1e6f, r->f_dip >= 100000000 ? 2 : 3);
 }
@@ -425,14 +435,14 @@ static void dt_saved_text(char *t, const dt_saved_t *r) {
 // Model building
 //------------------------------------------------------------------------------
 static const char *const dt_menu_notes[] = {
-  "Big SWR at your target, best SWR, 2:1 width and a trim hint for the chosen band.",
-  "Best SWR in every band of a group, one sweep each. Good for multiband antennas.",
-  "One frequency, live: SWR, impedance and L or C. For adjusting a tuner, a whip or a match.",
+  "Match at your target, best match, bandwidth and a trim hint for the chosen band.",
+  "Best match in every band of a group, one sweep each. Good for multiband antennas.",
+  "One frequency, live: match, impedance and L or C. For adjusting a tuner, a whip or a match.",
   "SWR across the band with a marker. Jog moves it, tap the chart to jump.",
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "Step-by-step open, short and load calibration on PORT 1.",
-  "The Smith and R + jX charts and Coax Test, for when you want more than SWR.",
+  "The Smith and R + jX charts and Coax Test, for more detail.",
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
 };
 _Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one note per main menu entry");
@@ -446,7 +456,7 @@ _Static_assert(sizeof dt_adv_notes / sizeof dt_adv_notes[0] == A_COUNT, "one not
 // Help pages: '#' starts a heading line, '\n' a new paragraph
 static const char *dt_help_text(uint8_t view) {
   switch (view) {
-  case V_ADV:      return "#ADVANCED\nThe screens here go further than SWR: the Smith chart and R + jX across the band, each with a marker, and Coax Test for a cable's impedance.\n"
+  case V_ADV:      return "#ADVANCED\nMore measurements: the Smith chart and R + jX across the band, each with a marker, and Coax Test for a cable's impedance.\n"
                           "Nothing here is needed to check an antenna. Antenna Check does that. Hold the push, or press MENU, to return to the main menu.";
   case V_MENU:     return
 #ifdef DT_FV2
@@ -461,25 +471,25 @@ static const char *dt_help_text(uint8_t view) {
                           "#FIRST TIME\nCalibrate once per range with the OPEN, SHORT and LOAD from the box. Until then the built-in STARTER calibrations give rough readings.";
 #endif
   // (a paragraph must stay under 200 characters, and a page must fit above the keys: the simulator checks both)
-  case V_CHECK:    return "#ANTENNA CHECK\nThe big number is the SWR at your TARGET, rated GOOD / OK / HIGH and with up to five squares. BEST SWR is the lowest point of the sweep and where it is.\n"
+  case V_CHECK:    return "#ANTENNA CHECK\nThe big number rates the match at TARGET. Aim for low SWR or high return loss (RL). Width uses 2:1 SWR or 9.54 dB.\n"
                           "#TARGET AND MODE\nMODE is what you'll use the band for (CW, DIGITAL, SSB, AM, FM). TARGET moves to the middle of that part of the band plan for your ITU region (Settings).\n"
                           "Push the jog or tap MODE for the next mode. Roll the jog to nudge the TARGET, or tap it to type an exact frequency; RESET there puts it back.\n"
-                          "#TRIMMING\nSHORTEN: the dip is below your target, so the antenna is too long. LENGTHEN: it is too short.\n"
+                          "#TRIMMING\nSHORTEN: the best match is below your target, so the antenna is too long. LENGTHEN: it is too short.\n"
                           "#KEYS\nThe arrows step bands, BAND opens the list, SAVE keeps the result to compare later.";
-  case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
+  case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best match and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
   case V_COAXT:    return "#COAX TEST\nMeasures a cable's impedance (Z0) and, if you know its real length, its velocity factor (VF). Handy for unmarked coax and home-made lines.\n"
                           "Measure with the far end open, then shorted: Z0 = square root of (Z open x Z short), so it needs no length or VF. Needs the HF calibration (and VHF/UHF for short cables).\n"
                           "USE VF saves the measured VF as Cable Check's custom VF.";
   case V_TUNE:     return "#TUNE MODE\nOne frequency, measured live: for adjusting a tuner, a matching network or a whip while you watch.\n"
-                          "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
+                          "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best match seen since you arrived.";
   case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it). Press COAX, tap a cable or press CUSTOM, then press MEASURE.\n"
                           "Length comes from the coax's velocity factor, so the right type matters.\n"
                           "Loss is one way through the whole run: on the band you last used, and for every band under TABLE. The LoRa rows need a LoRa / 33cm calibration.\n"
                           "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
-  case V_CHART:    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
+  case V_CHART:    return "#CHARTS\nSWR or RL, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
                           "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
   case V_SAVED:    return "#SAVED RESULTS\nResults you saved in Antenna Check. Select one to lay its curve under a live sweep and see what your last change did.";
-  case V_SETTINGS: return "#SETTINGS\nReference 75 " OHM " is for TV coax and 75 " OHM " antennas: SWR and the Smith chart are worked out against 75 " OHM ". Calibrate with your normal 50 " OHM " LOAD as usual.\n"
+  case V_SETTINGS: return "#SETTINGS\nDisplay value selects SWR or return loss (dB). Higher return loss is better. For 75 " OHM " antennas select Reference 75 " OHM ". Calibrate with the usual 50 " OHM " LOAD.\n"
                           "#ITU REGION\nPicks the IARU band plan for Antenna Check MODE targets and for band edges that differ by region (40m, 80m, 160m, 2m, 70cm). Region 2 is the Americas default.\n"
                           "#TOUCH CALIBRATION\nUse the stylus or a fingernail, not a fingertip, or taps land a little off.\n"
 #ifndef DT_V2
@@ -493,6 +503,7 @@ static const char *dt_help_text(uint8_t view) {
 static void dt_build_model(void) {
   memset(&M, 0, sizeof M);
   M.theme = DT_THEME_IDX;
+  M.rl = DT_SHOW_RL;
   M.battery = dt_battery_pct();
   M.cal = -1;
   M.sel = U.sel;
@@ -528,6 +539,7 @@ static void dt_build_model(void) {
     { static char cnt[10]; int n = dt_saved_count();
       if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
       else M.items[M_SAVED].value = "none"; }
+    if (M.rl) M.items[M_SWR].label = "RL Chart";
     M.items[M_SWR].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_ADV].value = "charts, coax";
     M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_state() == 1 ? "OK" : "NEEDED";
@@ -540,6 +552,7 @@ static void dt_build_model(void) {
     M.note = !any_cal ? (dt_any_cal_slot() >= 0
                           ? "Starter calibrations let you measure now, roughly. Calibrate with your kit for real accuracy: about a minute per range."
                           : "No calibration saved yet. Start with Calibrate: it takes about a minute and you only do it once.")
+                      : M.rl && U.sel == M_SWR ? "Return loss in dB. Higher is better. Jog or tap to move the marker."
                       : dt_menu_notes[U.sel < M_COUNT ? U.sel : 0];
     dt_set_keys("BACK", "UP", "DOWN", "OPEN");
     break;
@@ -591,17 +604,17 @@ static void dt_build_model(void) {
   }
   case V_MULTI: {
     int first = dt_groups[U.multi_group].first;
-    M.screen = DT_SCR_LIST; M.title = "MULTI-BAND SCAN";
+    M.screen = DT_SCR_LIST; M.title = M.rl ? "MULTI-BAND (dB)" : "MULTI-BAND SCAN";
     for (int i = 0; i < U.multi_n; i++) {
       M.items[i].label = dt_bands[first + i].name;
       char *t = dt_multi_txt[i];
       switch (U.multi_state[i]) {
         case 1: {
           if (!(U.multi_swr[i] < 5.0f)) {                  // no usable dip in this band
-            M.items[i].value = "HIGH"; M.items[i].value_warn = 1;
+            M.items[i].value = M.rl ? "LOW" : "HIGH"; M.items[i].value_warn = 1;
             break;
           }
-          char *p = dt_fmt_fixed(t, U.multi_swr[i], 2);
+          char *p = dt_fmt_match(t, U.multi_swr[i], M.rl);
           *p++ = ' '; *p++ = '\x80'; *p++ = ' ';
           dt_fmt_fixed(p, U.multi_f[i] / 1e6f, U.multi_f[i] >= 100000000 ? 2 : 3);
           M.items[i].value = t;
@@ -617,7 +630,7 @@ static void dt_build_model(void) {
     }
     M.n_items = U.multi_n;
     M.note = U.multi_busy ? "Scanning, one band at a time..." :
-             "Best SWR and its frequency in MHz. Select a band to tune it. GROUP picks HF, VHF/UHF, LoRa or other.";
+             "Best match and its frequency in MHz. Select a band to tune it. GROUP picks HF, VHF/UHF, LoRa or other.";
     dt_set_keys("MENU", "GROUP", "SCAN", "OPEN");
     break;
   }
@@ -719,6 +732,7 @@ static void dt_build_model(void) {
     M.items[S_RESTORE].label = "Restore from SD";    M.items[S_RESTORE].value = U.sd_armed ? "press again" :
                                                      U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
     M.items[S_RESTORE].value_warn = U.sd_armed;
+    M.items[S_DISPLAY].label = "Display value";     M.items[S_DISPLAY].value = M.rl ? "Return loss" : "SWR";
     M.items[S_REF].label = "Reference";             M.items[S_REF].value = (DT_CFG_FLAGS & DT_FLAG_Z75) ? "75 " OHM : "50 " OHM;
     M.items[S_ITU].label = "ITU region";            M.items[S_ITU].value = dt_itu_name(dt_itu);
     { static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
@@ -731,6 +745,7 @@ static void dt_build_model(void) {
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
+           : U.sel == S_DISPLAY ? "SWR is best near 1. Return loss (RL) is in dB. Higher is better. 9.54 dB equals 2:1 SWR."
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
            : U.sel == S_ITU ? "IARU Region 1 Europe/Africa, 2 Americas, 3 Asia-Pacific. Sets Antenna Check MODE targets and band edges."
            : U.sel == S_TOUCH ? "Use the stylus or a fingernail, not a fingertip. A fingertip gives a rough calibration, and taps then land a little off."
@@ -778,7 +793,7 @@ static void dt_build_model(void) {
     break;
   case V_CHART: {
     static const char *const titles[DT_CHART_COUNT] = {"SWR CHART", "SMITH CHART", "R + jX CHART"};
-    M.screen = DT_SCR_CHART; M.title = titles[U.chart];
+    M.screen = DT_SCR_CHART; M.title = M.rl && U.chart == DT_CHART_SWR ? "RL CHART" : titles[U.chart];
     M.chart = U.chart;
     M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.cal = dt_cal_state();
@@ -902,7 +917,7 @@ static void dt_build_model(void) {
   case V_SAVED: {
     static char lbl[DT_SAVED_MAX][20];      // "#65535  GMRS/FRS": 16 and the end
     int n = dt_saved_count();
-    M.screen = DT_SCR_LIST; M.title = "SAVED RESULTS";
+    M.screen = DT_SCR_LIST; M.title = M.rl ? "SAVED RL (dB)" : "SAVED RESULTS";
     for (int i = 0; i < n; i++) {
       const dt_saved_t *r = &DT_SAVED_AREA[i];
       char *p = lbl[i]; *p++ = '#'; p = dt_fmt_uint(p, r->seq); *p++ = ' '; *p++ = ' ';
@@ -1866,7 +1881,8 @@ static void dt_select(void) {
   case V_CAL_DONE:  dt_open_check(); break;
   case V_SETTINGS:
     switch (U.sel) {
-      case S_THEME:  DT_CFG_THEME = (DT_CFG_THEME & 0xF0) | ((DT_THEME_IDX + 1) % DT_THEME_COUNT); break;
+      case S_THEME:  dt_set_display((DT_THEME_IDX + 1) % DT_THEME_COUNT, DT_SHOW_RL); break;
+      case S_DISPLAY: dt_set_display(DT_THEME_IDX, !DT_SHOW_RL); break;
       case S_BRIGHT: config._brightness = config._brightness >= 100 ? 25 : config._brightness + 25 - config._brightness % 25;
 #ifdef __LCD_BRIGHTNESS__
                      lcd_setBrightness(config._brightness);

@@ -510,7 +510,7 @@ static int dt_sim_v2(void) {
   int h4_only = 0;
   for (int i = 0; i < M.n_items; i++)
     if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip")) h4_only++;
-  expect("eight settings (ITU region added), none for H4-only hardware", M.n_items == 8 && h4_only == 0);
+  expect("nine settings including display value, none for H4-only hardware", M.n_items == 9 && h4_only == 0);
 #ifdef DT_V2_28
   expect("2.8\": the default rotation is upright: Normal", !(DT_CFG_FLAGS & DT_FLAG_ROT_ALT) && !strcmp(M.items[S_SCREEN].value, "Normal"));
   DT_CFG_FLAGS |= DT_FLAG_ROT_ALT; dt_build_model();
@@ -536,6 +536,11 @@ static int dt_sim_v2(void) {
   dt_go(V_SETTINGS, S_DFU); U.dfu_armed = 1; dt_render(); shot("v2_28_press_again"); U.dfu_armed = 0;
   dt_go(V_ABOUT, 0);
 #endif
+  dt_go(V_SETTINGS, S_DISPLAY); push(); shot("v2_rl_settings");
+  dt_select_band(5); dt_go(V_CHECK, 0); loop_once(); loop_once(); shot("v2_rl_check");
+  dt_go(V_MENU, M_SWR); push(); loop_once(); shot("v2_rl_chart");
+  expect("V2 RL chart fits", DT_SHOW_RL && !dt_gfx_overflow());
+  dt_go(V_SETTINGS, S_DISPLAY); push();
   help_pages();
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
@@ -731,7 +736,7 @@ static int dt_sim_fv2(void) {
     for (int i = 0; i < M.n_items; i++)
       if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip") ||
           !strcmp(M.items[i].label, "Screen") || !strcmp(M.items[i].label, "Firmware update")) other++;
-    expect("six settings, none for hardware the F V2 lacks", M.n_items == 6 && other == 0); }
+    expect("seven settings, none for hardware the F V2 lacks", M.n_items == 7 && other == 0); }
   expect("touch calibration is the F V2's own", !strcmp(M.items[S_TOUCH].value, "3 crosses"));
   snap("fv2_settings");
   dt_go(V_ABOUT, 0); dt_build_model();
@@ -1250,6 +1255,11 @@ int main(int argc, char **argv) {
   jog(1); expect_view(V_SETTINGS, S_REF); dt_build_model(); expect("Reference 50 ohm", !strcmp(M.items[S_REF].value, "50 " OHM));
   push(); dt_build_model(); expect("Reference 75 ohm", (DT_CFG_FLAGS & DT_FLAG_Z75) && !strcmp(M.items[S_REF].value, "75 " OHM) && M.z75);
   push(); expect("back to 50 ohm", !(DT_CFG_FLAGS & DT_FLAG_Z75));
+  jog(1); expect_view(V_SETTINGS, S_DISPLAY);
+  expect("SWR is the default", !DT_SHOW_RL);
+  saves = config_saves; push(); dt_build_model();
+  expect("RL saved and displayed", M.rl && config_saves > saves && !strcmp(M.items[S_DISPLAY].value, "Return loss"));
+  push(); expect("SWR restored", !DT_SHOW_RL);
   jog(1); expect_view(V_SETTINGS, S_ITU); dt_build_model(); expect("ITU starts Region 2", dt_itu == DT_ITU_R2 && !strcmp(M.items[S_ITU].value, "Region 2"));
   push(); dt_build_model(); expect("ITU -> Region 3", dt_itu == DT_ITU_R3 && dt_band_hi(3) == 7200000 && !strcmp(M.items[S_ITU].value, "Region 3"));
   push(); dt_build_model(); expect("ITU -> Region 1", dt_itu == DT_ITU_R1 && dt_band_hi(1) == 3800000 && dt_band_lo(0) == 1810000);
@@ -1304,7 +1314,7 @@ int main(int argc, char **argv) {
   keyl("MENU"); expect("MENU from a chart opened on the main menu goes back there, even after CHART moved to R + jX", U.view == V_MENU && U.sel == M_SWR);
   push(); long_push(); expect_view(V_MENU, M_SWR);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 12);
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 13);
 
   printf("11a. Advanced: the Smith and R + jX charts and Coax Test, one level down\n");
   dt_go(V_MENU, M_ADV); dt_build_model();
@@ -1928,6 +1938,50 @@ int main(int argc, char **argv) {
     #undef BAND_ONLY
     #undef OWN_SLOTS
     memcpy(slots, keep, sizeof keep); memcpy(slot_used, used, sizeof used); attached = PART_ANTENNA; }
+  {
+    char b[24];
+    expect("2:1 equals 9.54 dB", fabsf(dt_rl_db(2) - 9.542425f) < 0.001f);
+    expect("RL graph peaks at the best match", dt_rl_height(1, 300) == 300 &&
+           dt_rl_height(1.5f, 300) > dt_rl_height(2, 300) && dt_rl_height(INFINITY, 300) == 0);
+    dt_fmt_match(b, 1, true); expect("perfect match capped", !strcmp(b, ">80"));
+    dt_fmt_match(b, INFINITY, true); expect("off-scale reflection bounded", !strcmp(b, "<0.1"));
+    dt_fmt_match(b, NAN, true); expect("invalid reading", !strcmp(b, "-"));
+    float load50[] = {0, 0};
+    DT_CFG_FLAGS &= ~DT_FLAG_Z75;
+    expect("50 ohm load, 50 ohm reference", dt_rl_db(swr(0, load50)) == 80);
+    DT_CFG_FLAGS |= DT_FLAG_Z75;
+    expect("50 ohm load, 75 ohm reference", fabsf(dt_rl_db(swr(0, load50)) - 13.9794f) < 0.001f);
+    DT_CFG_FLAGS &= ~DT_FLAG_Z75;
+    DT_CFG_THEME = 0x34;
+    dt_go(V_SETTINGS, S_DISPLAY); push(); shot("rl_setting");
+    dt_go(V_SETTINGS, S_THEME); push();
+    expect("theme wraps without changing RL or coax", DT_SHOW_RL && DT_THEME_IDX == 0 && DT_COAX_IDX == 3);
+    dt_saved_t rec = {.swr100 = 100};
+    dt_saved_text(b, &rec); expect("rounded saved match is bounded", !strncmp(b, ">52 ", 4));
+    rec.swr100 = 200; dt_saved_text(b, &rec); expect("saved match in dB", !strncmp(b, "9.5 ", 4));
+    dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); loop_once();
+    shot("rl_check"); expect("RL check fits", !dt_gfx_overflow());
+    int saved = dt_saved_add();
+    expect("RL still stores SWR hundredths", saved >= 0 &&
+           DT_SAVED_AREA[saved].swr100 == (uint16_t)(U.res.swr * 100 + 0.5f));
+    if (saved >= 0) {
+      dt_go(V_SAVED, saved); dt_render(); shot("rl_saved");
+      push(); loop_once(); dt_build_model(); shot("rl_compare");
+      expect("RL comparison uses saved curve", M.rl && M.ref_curve && M.ref_n > 1 && !dt_gfx_overflow());
+    }
+    dt_go(V_MULTI, 0); U.multi_group = 0; U.multi_busy = 0; U.multi_n = 1;
+    U.multi_state[0] = 1; U.multi_swr[0] = 1.5f; U.multi_f[0] = 1900000;
+    dt_build_model();
+    expect("RL scan reads dB and retains SWR rating", !strncmp(M.items[0].value, "14.0 ", 5) && M.items[0].value_good);
+    dt_go(V_MENU, M_SWR); push(); loop_once(); dt_build_model();
+    expect("RL chart still uses SWR samples", M.rl && !strcmp(M.title, "RL CHART") && M.chart_n == DT_CHART_MAX && M.swr == M.ca[M.mk]);
+    shot("rl_chart"); expect("RL chart fits", !dt_gfx_overflow());
+    push(); loop_once(); dt_build_model();
+    expect("RL Smith marker", M.rl && M.chart == DT_CHART_SMITH && !dt_gfx_overflow());
+    push(); loop_once(); dt_build_model();
+    expect("RL impedance marker", M.rl && M.chart == DT_CHART_RX && !dt_gfx_overflow());
+    dt_tune_open(); loop_once(); loop_once(); shot("rl_tune"); expect("RL Tune fits", !dt_gfx_overflow());
+  }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
