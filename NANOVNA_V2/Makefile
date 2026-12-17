@@ -47,7 +47,7 @@ SRCS    = $(BOARD)/board.cpp usb_serial.cpp Font5x7.c Font7x13b.c command_parser
           $(DTDIR)/dt_gfx.c $(DTDIR)/dt_fonts.c $(DTDIR)/dt_screens.c \
           dt/dt_core.c dt/dt_host.cpp dt/dt_v2stubs.cpp \
           $(MCULIB)/dma_adc.cpp $(MCULIB)/dma_driver.cpp \
-          $(MCULIB)/message_log.cpp $(MCULIB)/printf.cpp $(MCULIB)/si5351.cpp
+          hal/message_log.cpp $(MCULIB)/si5351.cpp
 # Objects stay in build/, also those of DipStick's shared files
 OBJS    = $(patsubst %,$(BUILD)/%.o,$(subst $(DTDIR)/,vna_modules/,$(SRCS)))
 
