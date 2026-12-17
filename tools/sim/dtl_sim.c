@@ -1203,6 +1203,25 @@ int main(int argc, char **argv) {
     char m[96]; snprintf(m, sizeof m, "%s is inside a calibration range", dt_bands[i].name);
     expect(m, in);
   }
+  printf("17b. CAL on a band with no calibration opens the range that covers it (issue #281)\n");
+  {
+    bool keep[SAVEAREA_MAX]; for (int i = 0; i < SAVEAREA_MAX; i++) { keep[i] = slot_used[i]; slot_used[i] = false; }
+    int b23 = -1; for (int b = 0; b < DT_BAND_COUNT; b++) if (!strcmp(dt_bands[b].name, "23cm")) b23 = b;
+    static const struct { const char *band; uint8_t row; } want[] = {{"20m", 0}, {"2m", 1}, {"33cm", 2}, {"23cm", 3}, {"ADS-B 1090", 3}};
+    attached = PART_ANTENNA;
+    for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
+      int b = -1; for (int k = 0; k < DT_BAND_COUNT; k++) if (!strcmp(dt_bands[k].name, want[i].band)) b = k;
+      l_open_band(b); l_go(LV_CHECK, 0); loop_once();
+      char m[96]; snprintf(m, sizeof m, "%s, not calibrated: CAL opens %s", want[i].band, l_cal_ranges[want[i].row].name);
+      bool nc = !l_cal_ok();
+      keyl("CAL"); expect(m, b >= 0 && nc && L.view == LV_CAL_SETUP && L.sel == want[i].row);
+    }
+    expect("23cm found", b23 >= 0);
+    expect("the custom range opens the Custom row", l_cal_range_for(DT_BAND_CUSTOM) == L_CAL_PRESETS);
+    expect("no band: HF ALL, as before", l_cal_range_for(-1) == 0);
+    for (int i = 0; i < SAVEAREA_MAX; i++) slot_used[i] = keep[i];
+    l_go(LV_MENU, 0);
+  }
   printf("18. Custom range: type a start and an end, measure it, calibrate it (4m and the like)\n");
   {
     for (int i = 0; i < SAVEAREA_MAX; i++) slot_used[i] = false;

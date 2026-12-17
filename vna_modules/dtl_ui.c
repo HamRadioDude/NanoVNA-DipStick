@@ -633,6 +633,15 @@ static uint8_t l_cal_check(uint8_t step) {
 
 static void l_render(void);
 
+// The Calibrate row for CAL on band b when it has no calibration: Custom for the custom range,
+// else the first range that covers b, else HF ALL (issue #281: 23cm opened HF ALL)
+static uint8_t l_cal_range_for(int b) {
+  if (b == DT_BAND_CUSTOM) return L_CAL_PRESETS;
+  for (uint8_t r = 0; r < L_CAL_PRESETS; r++)
+    if (l_cal_ranges[r].lo <= dt_band_lo(b) && dt_band_hi(b) <= l_cal_ranges[r].hi) return r;
+  return 0;
+}
+
 static void l_cal_begin(uint8_t r) {
   L.cal_range = r;
   set_sweep_points(SWEEP_POINTS_MAX);
@@ -1531,7 +1540,7 @@ static void l_key(int k) {
       if (k == 0) l_back();
       if (k == 1) l_band_step(-1);
       if (k == 2) l_band_step(1);
-      if (k == 3) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
+      if (k == 3) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, l_cal_range_for(dt_band)); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
       break;
     case LV_TUNE:                                   // MENU, STEP, -, +
       if (k == 0) l_back();
