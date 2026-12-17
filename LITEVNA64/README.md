@@ -12,21 +12,22 @@ sources, sampling and screen driver are used here unchanged (`aether/`), and
 DipStick takes the place of AetherVNA's own screens. See
 [issue #25](https://github.com/HamRadioDude/NanoVNA-DipStick/issues/25).
 
-**Status: V0.1 has run on one real unit** (2026-12-12: a LiteVNA 64 labelled
-HW version 64-0.3.1, whose USB identity reports hardware revision 2, coming
-from stock firmware v1.4.10).
-It was flashed through Zeenko's bootloader with `lv_flash.py`, started, showed
-the DipStick menu, and its owner went through the checks under *What to test
-first* and reported that it works. No measurements were compared against
-another instrument. Expect rough edges, and please report what you see, with
-the hardware version printed on the back of your unit.
+**Status: V0.1 has run on three real units**, labelled HW version 64-0.3.1
+(the port's own test unit, 2026-12-12), 64-0.3.2 and 64-0.3 (2026-12-13). All
+three report hardware revision 2 over USB. Each was flashed through Zeenko's
+bootloader with `lv_flash.py`, started, showed the DipStick menu, and passed
+the checks under *What to test first* that its owner ran. No measurements were
+compared against another instrument. Expect rough edges, and please report
+what you see, with the hardware version printed on the back of your unit.
 
-**Going back to the stock firmware failed on the one unit tried.** That unit
-is labelled HW version 64-0.3.1. Stock v1.4.10 (`liteVNA64-260713.bin`) was
-written in full through the bootloader, twice, and the screen stayed blank
-with nothing on USB. The bootloader still worked and DipStick went back on.
-The cause is not known. Until it is, flash this only if you can live without
-the stock firmware. See *Going back to the stock firmware* below.
+**Going back to the stock firmware worked on one unit and failed on another.**
+On the unit labelled HW version 64-0.3 it worked (2026-12-17), after DipStick
+and AetherVNA had both saved calibrations. On the unit labelled 64-0.3.1, stock
+v1.4.10 (`liteVNA64-260713.bin`) was written in full through the bootloader,
+twice, and the screen stayed blank with nothing on USB; the bootloader still
+worked and DipStick went back on. The cause of that failure is not known.
+Until it is, flash this only if you can live without the stock firmware. See
+*Going back to the stock firmware* below.
 
 **Known problem:** the USB console does not open from Windows 11 (the port
 is listed, but setting it up fails with "A device attached to the system is
@@ -70,19 +71,24 @@ itself is never written. Putting the stock firmware back the same way did
 not work on the test unit: read *Going back to the stock firmware* first.
 
 1. **Get the stock firmware file for your unit first** and keep it.
+   Optional, from Linux or macOS: to keep a copy of the stock firmware's own
+   calibration and settings, which the update file does not contain, send
+   `LiteVNA64_Info.bin` first (it writes nothing), save what its console's
+   `dump 08000000 100000` prints with a terminal that logs to a file, then
+   carry on with step 2.
 2. Put the unit in its bootloader: switch it on with the jog pressed in (the
    screen stays blank), or from a running DipStick use Settings > Firmware
    update, or the `bootloader` console command.
-3. Send `LiteVNA64_DipStick-V0.1.bin` (on the
-   [Releases page](https://github.com/eriksalo/LiteVNA64-DipStick/releases), or build it, below). `lv_flash.py` here does it from
+3. Send `LiteVNA64_DipStick-V0.1-test1.bin` (on the
+   [Releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases), or build it, below). `lv_flash.py` here does it from
    Windows, Linux or macOS (Python 3 with pyserial); it sends the same bytes
    as the open NanoVNA V2 project's `bootload_firmware.py`, checks that the
    file is built for the right address, and writes only to a unit that is in
    its bootloader:
    ```
    python LITEVNA64/lv_flash.py info  --port COM12
-   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1.bin --dry-run
-   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1.bin
+   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1-test1.bin --dry-run
+   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1-test1.bin
    ```
    Any other tool that speaks the NanoVNA V2 update protocol should do as well.
 4. The unit restarts by itself into DipStick.
@@ -99,8 +105,18 @@ anything to that loader: it can erase Zeenko's bootloader.
 
 ### Going back to the stock firmware
 
-**This failed on the test unit, and the cause is not known.** What was done
-(2026-12-12, unit labelled HW version 64-0.3.1):
+**This worked on one unit and failed on another.** What worked (2026-12-17,
+unit labelled HW version 64-0.3, hardware revision 2, which had run DipStick
+and AetherVNA and saved calibrations with both):
+
+1. `bootloader` from the DipStick console.
+2. Stock v1.4.10 (`liteVNA64-260713.bin`) sent with `lv_flash.py`.
+3. It restarted into stock by itself. No eraser file and no power cycle were
+   needed, and DipStick's and AetherVNA's saved data were still in place when
+   stock started.
+
+What was done where it failed, and the cause is not known (2026-12-12, unit
+labelled HW version 64-0.3.1):
 
 1. Stock v1.4.10 (`liteVNA64-260713.bin`) sent through the bootloader with
    `lv_flash.py`, every block acknowledged: blank screen, nothing on USB.
@@ -154,8 +170,8 @@ Needs only `arm-none-eabi-gcc`.
 sh LITEVNA64/compile.sh        # or: make -C LITEVNA64
 ```
 
-gives `LITEVNA64/build/LiteVNA64_DipStick-V0.1.bin` (about 118 KB; 74 KB of
-the 96 KB of RAM). If the compiler is not on the PATH, set `CROSS` to its
+gives `LITEVNA64/build/LiteVNA64_DipStick-V0.1-test1.bin` (about 126 KB; 74 KB
+of the 96 KB of RAM). If the compiler is not on the PATH, set `CROSS` to its
 prefix, for example `CROSS=~/.platformio/packages/toolchain-gccarmnoneeabi/bin/arm-none-eabi-`.
 
 ## How it is put together
