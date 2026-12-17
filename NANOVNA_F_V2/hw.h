@@ -61,7 +61,7 @@ int  buttons(void);              /* bit mask of the keys held now */
 /* Free-running clock in milliseconds (no interrupts: call it at least every 6 seconds) */
 void time_init(void);
 uint32_t now_ms(void);
-#ifdef DT_FV2_REVC
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
 static inline void spin(uint32_t n) { for (n /= 2; n; n--) __asm volatile ("nop"); }   /* half the clock, half the turns */
 #else
 static inline void spin(uint32_t n) { while (n--) __asm volatile ("nop"); }   /* about 20 ns a turn at 168 MHz */
@@ -74,7 +74,10 @@ void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len);
 /* One band of screen pixels, w x h at (x, y); each pixel has its two bytes swapped (as the SPI screens want) */
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px);
 /* Where settings and calibrations live, 2 KB sectors. Both return 1 when the flash reads back right. */
-#if defined(DT_FV2_REVC) || defined(DT_FV3)
+#if defined(DT_DEEPVNA)
+#define FLASH2_BASE   0x08070000u       /* 512 KB part: past the program space, clear of the stock settings at 0x08060000 */
+#define FLASH2_SIZE   0xB000u           /* just what dipstick.c uses */
+#elif defined(DT_FV2_REVC) || defined(DT_FV3)
 #define FLASH2_BASE   0x0803C000u       /* no second bank: the space after the program (see link_revc.ld) */
 #define FLASH2_SIZE   0xB000u           /* just what dipstick.c uses; the stock settings start at 0x08048000 */
 #else
@@ -84,6 +87,12 @@ void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px);
 #define FLASH2_SECTOR 0x800u
 int  flash2_erase(uint32_t addr, uint32_t len);
 int  flash2_write(uint32_t addr, const void *data, uint32_t len);
+#ifdef DT_DEEPVNA
+void lcd_set_flipped(int on);    /* 1 = picture turned 180 degrees; touch follows */
+extern uint8_t lcd_flipped;
+void backlight_set(int pct);     /* 0..100 */
+void encoder_init(void);         /* rotary encoder on PC7 / PC9 (interrupt), push on PC8 */
+#endif
 void bat_init(void);
 int  bat_pin_mv(void);           /* voltage at PC0 in mV */
 char *fmt_int(char *b, int32_t v);

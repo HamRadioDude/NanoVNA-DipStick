@@ -128,7 +128,7 @@ jobs:
       - name: Build DipStick Lite debug image (dtlog, dtstack)
         run: make -j"$(nproc)" TARGET=F072 DT_DEBUG=1 BUILDDIR=build_dbg
 
-      - name: Build NanoVNA-F V2 (Rev.D, Rev.C), F V3, and NanoVNA-F firmware
+      - name: Build NanoVNA-F V2 (Rev.D, Rev.C), F V3, DeepVNA 101, and NanoVNA-F firmware
         run: |
           make -C NANOVNA_F_V2 clean all
           echo "- F V2 Rev.D: $(stat -c %s NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
@@ -136,6 +136,8 @@ jobs:
           echo "- F V2 Rev.C: $(stat -c %s NANOVNA_F_V2/build/NanoVNA-FV2-RevC_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
           make -C NANOVNA_F_V2 clean all V3=1
           echo "- F V3: $(stat -c %s NANOVNA_F_V2/build/NanoVNA-FV3_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+          make -C NANOVNA_F_V2 clean all DEEPVNA=1
+          echo "- DeepVNA 101: $(stat -c %s NANOVNA_F_V2/build/DeepVNA-101_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
           make -C NANOVNA_F clean all dipstick
           echo "- F check: $(stat -c %s NANOVNA_F/build/NanoVNA-F_DipStick-check-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
           echo "- F DipStick: $(stat -c %s NANOVNA_F/build/NanoVNA-F_DipStick-V*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"

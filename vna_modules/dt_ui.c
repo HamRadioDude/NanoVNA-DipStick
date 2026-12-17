@@ -80,7 +80,11 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
 #define DT_VERSION "DT-1.17"      // shown on the About screen (H4 and V2 builds)
 #define DT_FV2_VERSION "V0.17"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
-#ifdef DT_FV3                     // NanoVNA-F V3: its own version number (the same number is in NANOVNA_F_V2/Makefile)
+#if defined(DT_DEEPVNA)           // DeepVNA 101: its own version number (the same number is in NANOVNA_F_V2/Makefile)
+#undef DT_FV2_VERSION
+#define DT_FV2_VERSION "V0.2.1"
+#define DT_FV2_NAME "DeepVNA 101 port "
+#elif defined(DT_FV3)             // NanoVNA-F V3: its own version number (the same number is in NANOVNA_F_V2/Makefile)
 #undef DT_FV2_VERSION
 #define DT_FV2_VERSION "V0.2"
 #define DT_FV2_NAME "NanoVNA-F V3 port "
@@ -110,7 +114,11 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 }
 #endif
 // Settings entries
-#if defined(DT_FV2)
+#if defined(DT_DEEPVNA)
+// DeepVNA 101: like the F V2 (no SD card, no H4 generator chip, its own U-disk bootloader), but
+// with a dimmable backlight and a screen that can be turned over. Entries past S_COUNT are never listed.
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_GEN = S_COUNT, S_BACKUP, S_RESTORE, S_DFU };
+#elif defined(DT_FV2)
 // NanoVNA-F V2: no SD card, no H4 generator chip, firmware goes in through its own
 // U-disk bootloader, and the screen has one way up. Entries past S_COUNT are never
 // listed (their code stays as is); they reuse S_COUNT's number on, so every index
@@ -148,7 +156,11 @@ static const dt_calrange_t dt_cal_ranges[] = {
 #ifdef DT_F1
   {"1-1.3 GHz", "1\x83" "1.3 GHz",     1000000000U, 1300000000U, 3},   // original NanoVNA-F: 23cm and ADS-B 1090
 #else
+#ifdef DT_DEEPVNA
+  {"1-1.5 GHz", "1\x83" "1.5 GHz",     1000000000U, 1500000000U, 3},   // 23cm, ADS-B (the DeepVNA stops at 1.5 GHz)
+#else
   {"1-3 GHz",   "1\x83" "3 GHz",       1000000000U, 3000000000U, 3},   // 23cm, ADS-B, 2.4 GHz
+#endif
 #endif
 };
 #define DT_CAL_PRESETS 4
@@ -449,7 +461,7 @@ static const char *dt_help_text(uint8_t view) {
   case V_ADV:      return "#ADVANCED\nThe screens here go further than SWR: the Smith chart and R + jX across the band, each with a marker, and Coax Test for a cable's impedance.\n"
                           "Nothing here is needed to check an antenna. Antenna Check does that. Hold the push, or press MENU, to return to the main menu.";
   case V_MENU:     return
-#ifdef DT_FV2
+#if defined(DT_FV2) && !defined(DT_DEEPVNA)
                           "#GETTING AROUND\nThe left and right keys move (hold one to keep going), the middle key opens. Hold the middle key to go back. Where a screen says jog, it means those keys.\n"
                           "You can also tap rows and the keys along the bottom. Tap a title with a ? for its help page.\n"
 #else
@@ -640,7 +652,11 @@ static void dt_build_model(void) {
 #ifdef DT_F1
     M.items[3].label = "1 to 1.3 GHz";
 #else
+#ifdef DT_DEEPVNA
+    M.items[3].label = "1 to 1.5 GHz";
+#else
     M.items[3].label = "1 to 3 GHz";
+#endif
 #endif
 #endif
     M.n_items = DT_CAL_PRESETS;
@@ -690,7 +706,7 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_LIST; M.title = "SETTINGS";
     M.items[S_THEME].label = "Theme";               M.items[S_THEME].value = dt_themes[M.theme].name;
     M.items[S_BRIGHT].label = "Brightness";         M.items[S_BRIGHT].value = bright;
-#ifdef DT_V2
+#if defined(DT_V2) && !defined(DT_DEEPVNA)
     // The SAA-2N's panel sits the other way round from the H4's: its upright
     // view is the alternative rotation, which the V2 host sets as its default
     M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Normal" : "Flipped";
@@ -722,7 +738,10 @@ static void dt_build_model(void) {
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
            : U.sel == S_ITU ? "IARU Region 1 Europe/Africa, 2 Americas, 3 Asia-Pacific. Sets Antenna Check MODE targets and band edges."
            : U.sel == S_TOUCH ? "Use the stylus or a fingernail, not a fingertip. A fingertip gives a rough calibration, and taps then land a little off."
-#if defined(DT_FV2)
+#if defined(DT_DEEPVNA)
+           : U.sel == S_SCREEN ? "Pick Flipped if the picture is upside down with the ports on top. Touch and the knob follow."
+           : "CHANGE steps through each setting. Jog direction: if turning the knob moves the wrong way.";
+#elif defined(DT_FV2)
            : "CHANGE steps through each setting. Jog direction swaps what the left and right keys do.";
 #elif defined(DT_V2)
            : "CHANGE steps through each setting. Screen: change it if the picture is upside down.";

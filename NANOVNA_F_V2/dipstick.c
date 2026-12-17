@@ -40,7 +40,11 @@ typedef uint32_t systime_t;
 #ifdef DT_F1
 #define FREQUENCY_MAX 1300000000U   // original NanoVNA-F: Si5351 harmonics
 #else
+#ifdef DT_DEEPVNA
+#define FREQUENCY_MAX 1500000000U           // the DeepVNA 101's top end (Si5351 harmonics)
+#else
 #define FREQUENCY_MAX 3000000000U
+#endif
 #endif
 #define INFINITY_F INFINITY
 #define vna_isinff(x) isinf(x)
@@ -234,7 +238,10 @@ static void chThdSleepMilliseconds(int ms) {
 //------------------------------------------------------------------------------
 // Sweep and calibration
 //------------------------------------------------------------------------------
-#ifdef DT_F1                                // original NanoVNA-F: codec frames at 48 kHz, whole milliseconds
+#if defined(DT_DEEPVNA)                     // codec frames at 48 kHz; whole 6 kHz cycles come in 8s
+#define NSAMP_SWEEP 128u                    // 2.7 ms a reading
+#define NSAMP_CAL   512u                    // 10.7 ms a reading while calibrating
+#elif defined(DT_F1)                        // original NanoVNA-F: codec frames at 48 kHz, whole milliseconds
 #define NSAMP_SWEEP 96u                     // 2 ms a reading
 #define NSAMP_CAL   384u                    // 8 ms a reading while calibrating
 #elif defined(DT_FV2_REVC)                  // half the sample rate
@@ -419,9 +426,15 @@ static void set_trace_enable(int t, bool e) { trace[t].enabled = e; }
 static void plot_set_measure_mode(int m) { (void)m; }
 static void request_to_redraw(int f) { redraw_request |= (uint16_t)f; }
 static void si5351_set_band_mode(uint16_t t) { (void)t; }
+#ifdef DT_DEEPVNA
+static void lcd_set_rotation(uint8_t r) { lcd_set_flipped(r == 1); }   // 1 = DT_ROT_PORTRAIT_ALT: turned over
+static void lcd_set_flip(bool f) { (void)f; }
+static void lcd_setBrightness(int b) { backlight_set(b); }
+#else
 static void lcd_set_rotation(uint8_t r) { (void)r; }
 static void lcd_set_flip(bool f) { (void)f; }
 static void lcd_setBrightness(int b) { (void)b; }        // backlight is simply on for now
+#endif
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 
 //------------------------------------------------------------------------------
@@ -430,7 +443,13 @@ static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 static int adc_vbat_read(void) {
   static uint32_t next; static int mv;
   uint32_t t = now_ms();
+#ifdef DT_DEEPVNA
+  // The DeepVNA's divider is about 1/11.1: the stock firmware turns the PC0 reading into
+  // millivolts as counts x 10 x 3663 / 4095, i.e. pin millivolts x 11.1
+  if (!mv || (int32_t)(t - next) >= 0) { mv = bat_pin_mv() * 111 / 10; next = t + 2000; }
+#else
   if (!mv || (int32_t)(t - next) >= 0) { mv = bat_pin_mv() * 2; next = t + 2000; }   // PC0 sees half the battery
+#endif
   return mv;
 }
 
@@ -599,12 +618,37 @@ static void stop(const char *a, const char *b) {
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 320, &dt_font_big, C_BAD, C_BG, 1, a);
   text(LCD_W / 2, 370, &dt_font_body, C_TEXT, C_BG, 1, b);
+#ifdef DT_DEEPVNA
+  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "To go back to stock: power on holding the knob pressed");
+#else
   text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "To go back to stock: power on holding the middle button");
+#endif
   text(LCD_W / 2, 466, &dt_font_body, C_MUTED, C_BG, 1, "and copy the stock update.bin to the drive.");
   for (;;) delay_ms(100);
 }
 
-#ifdef DT_FV2_REVC
+#ifdef DT_DEEPVNA
+#define SCB_ICSR     REG(0xE000ED04)
+#define EXTI_IMR_    REG(0x40010400)
+#define EXTI_EMR_    REG(0x40010404)
+#define EXTI_PR_     REG(0x40010414)
+// Called from Default_Handler (startup.c) for an interrupt with no handler: switch its source off
+uint32_t spurious_count;
+void spurious_irq(uint32_t n) {
+  n &= 0x1FF;
+  spurious_count++;
+  if (n == 15) { SYST_CSR &= ~2u; SCB_ICSR = 1u << 25; }        // SysTick: no tick interrupt, clear pending
+  else if (n == 14) SCB_ICSR = 1u << 27;                       // PendSV
+  else if (n >= 16) {
+    uint32_t irq = n - 16;
+    NVIC_ICER(irq / 32) = 1u << (irq % 32);
+    NVIC_ICPR(irq / 32) = 1u << (irq % 32);
+    if (irq == 23) EXTI_PR_ = 0xFFFFF;                         // EXTI 9..5 storm: clear and carry on
+  }
+}
+#endif
+
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
 // The processor hit a fault (startup.c comes here on a fresh stack): show where, to be photographed
 __attribute__((noreturn)) void fault_show(const uint32_t *frame) {
   char b[32] = "at ", *p = b + 3;
@@ -620,6 +664,12 @@ int main(void) {
   __asm volatile ("cpsid i");
   for (int n = 0; n < 3; n++) { NVIC_ICER(n) = 0xFFFFFFFF; NVIC_ICPR(n) = 0xFFFFFFFF; }
   SYST_CSR = 0;
+#ifdef DT_DEEPVNA
+  // the bootloader may leave interrupts pending that a plain NVIC clear does not reach
+  for (int n = 3; n < 8; n++) { NVIC_ICER(n) = 0xFFFFFFFF; NVIC_ICPR(n) = 0xFFFFFFFF; }
+  SCB_ICSR = (1u << 25) | (1u << 27);       // clear pending SysTick and PendSV
+  EXTI_IMR_ = 0; EXTI_EMR_ = 0; EXTI_PR_ = 0xFFFFF;
+#endif
   SCB_VTOR = 0x08010000;
   int xtal = hw_clock_init();
   hw_gpio_init();
@@ -629,7 +679,18 @@ int main(void) {
   bat_init();
   touch_init();
   fill(0, 0, LCD_W, LCD_H, C_BG);
+#ifdef DT_DEEPVNA
+  if (!xtal) {
+    extern int hw_xtal_khz;
+    char b[56] = "Crystal measured at ", *q = fmt_int(b + 20, hw_xtal_khz);
+    memcpy(q, " kHz (12288 expected)", 22);
+    stop(hw_xtal_khz ? "Unexpected clock crystal" : "Clock crystal not running", hw_xtal_khz ? b : "DipStick cannot measure without it.");
+  }
+  encoder_init();
+  __asm volatile ("cpsie i");               // only the encoder's interrupt is switched on
+#else
   if (!xtal) stop("Clock crystal not running", "DipStick cannot measure without it.");
+#endif
   text(LCD_W / 2, 380, &dt_font_big, C_ACCENT, C_BG, 1, "DipStick");
   int rf = rf_init();
   if (!(rf & RF_ADC_RUNNING)) stop("Receiver sampling did not start", "Please report this.");
@@ -654,6 +715,12 @@ int main(void) {
   }
   delay_ms(4000);
 #endif
+#ifdef DT_DEEPVNA                           // never run on a real unit: say what was found, for reports
+  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "Experimental build for the DeepVNA 101");
+  if (!(rf & RF_SI5351_FOUND)) text(LCD_W / 2, 470, &dt_font_body, C_BAD, C_BG, 1, "Signal source (Si5351) does not answer");
+  if (rf & RF_CODEC_MISSING) text(LCD_W / 2, 500, &dt_font_body, C_BAD, C_BG, 1, "Receiver codec does not answer");
+  delay_ms((rf & (RF_CODEC_MISSING)) || !(rf & RF_SI5351_FOUND) ? 4000 : 1500);
+#endif
 #ifdef DT_FV2_REVC
   if (!(rf & RF_SI5351_FOUND)) {            // carry on: the screens can still be tried
     text(LCD_W / 2, 440, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
@@ -662,6 +729,9 @@ int main(void) {
 #endif
 
   config_load();
+#ifdef DT_DEEPVNA
+  backlight_set(config._brightness ? config._brightness : 70);
+#endif
   if (load_properties(0)) {                 // like NanoVNA-D: start on the first saved calibration, if there is one
     set_sweep_points(101);
     frequency0 = 13825000; frequency1 = 14525000;

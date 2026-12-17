@@ -2,6 +2,7 @@
 #   make            -> build/NanoVNA-FV2_DipStick-$(VERSION).bin         (Rev.D)
 #   make REVC=1     -> build/NanoVNA-FV2-RevC_DipStick-$(VERSION).bin    (Rev.C)
 #   make V3=1       -> build/NanoVNA-FV3_DipStick-$(V3VERSION).bin        (NanoVNA-F V3: has run on one real unit so far)
+#   make DEEPVNA=1  -> build/DeepVNA-101_DipStick-$(DVVERSION).bin       (Deepelec DeepVNA 101 HW3.2: never run on a real unit)
 # To install: rename the file to update.bin, power on holding the middle key, copy it to the drive
 # that appears, power off and on. (The unit's bootloader only looks for a file called update.bin.)
 CC      = arm-none-eabi-gcc
@@ -30,8 +31,16 @@ RF      = rf_v3.c
 OUT     = build/NanoVNA-FV3_DipStick-$(V3VERSION)
 endif
 
+DVVERSION = V0.2.1
+ifeq ($(DEEPVNA),1)
+DEFS   += -DDT_DEEPVNA
+LD      = link_deepvna.ld
+RF      = rf_deepvna.c
+OUT     = build/DeepVNA-101_DipStick-$(DVVERSION)
+endif
+
 all: $(OUT).bin
-$(OUT).elf: $(SRCS) callsign.c hw.h rf.h otm8009a_init.h lcd_panels.h $(LD) ../vna_modules/dt_ui.c ../vna_modules/dt_analyzer.c
+$(OUT).elf: $(SRCS) callsign.c hw.h rf.h otm8009a_init.h lcd_panels.h deepvna_lcd.h $(LD) ../vna_modules/dt_ui.c ../vna_modules/dt_analyzer.c
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRCS) -lm
 $(OUT).bin: $(OUT).elf
