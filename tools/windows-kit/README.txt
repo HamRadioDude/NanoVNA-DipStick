@@ -37,7 +37,8 @@ On some computers the H is found, but the transfer then stops partway: the
 window shows no change for several minutes, or says the backup or the install
 did not finish. That does not harm the H: it can normally be flashed again.
 1. Unplug the H and switch it off and on. If DipStick Lite comes up, it is
-   installed. If not, put the H back in update mode.
+   installed. If the screen stays white or dark, the install did not
+   finish. That can be fixed: put the H back in update mode.
 2. Plug it in through a USB hub and run install.bat again. ST, which makes
    the H's processor, lists this as a known problem with some newer
    computers, and a hub between the computer and the H is its fix.
@@ -50,6 +51,9 @@ did not finish. That does not harm the H: it can normally be flashed again.
    where this kit stopped.
    Either one also works if your antivirus removed dfu-util.exe from this
    folder.
+4. Or run restore.bat to go back to what the H had before. Choose your
+   oldest backup: running install.bat again after an install stopped backs
+   up the unfinished H, so the later backups are no good.
 What dfu-util said is in %TEMP%\dipstick_backup.txt and
 %TEMP%\dipstick_flash.txt: paste it into your issue if you need help.
 

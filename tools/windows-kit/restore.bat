@@ -27,6 +27,11 @@ if "%N%"=="0" (
   goto :end
 )
 echo.
+if not "%N%"=="1" (
+  echo   Number 1 is the oldest. If an install was ever left unfinished, the
+  echo   backups made after it are of the unfinished H: pick the oldest one.
+  echo.
+)
 set "PICK=1"
 if not "%N%"=="1" set /p "PICK=  Which backup? Type its number and press Enter: "
 set "BACKUP=!B%PICK%!"
