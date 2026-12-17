@@ -41,13 +41,13 @@ LDFLAGS = $(ARCH) -T$(LD) -static -nostartfiles -Wl,--exclude-libs,libssp -Wl,--
           -Wl,--print-memory-usage -L$(OCM3)/lib
 LDLIBS  = -Wl,--start-group -lgcc -lnosys -Wl,--end-group -lm -lopencm3_gd32f3_nofpu
 
-SRCS    = $(BOARD)/board.cpp Font5x7.c Font7x13b.c command_parser.cpp common.cpp fft.cpp flash.cpp \
+SRCS    = $(BOARD)/board.cpp usb_serial.cpp Font5x7.c Font7x13b.c command_parser.cpp common.cpp fft.cpp flash.cpp \
           gain_cal.cpp globals.cpp ili9341.cpp main2.cpp numfont20x22.c sin_rom.cpp stream_fifo.cpp \
           synthesizers.cpp uihw.cpp vna_measurement.cpp xpt2046.cpp \
           $(DTDIR)/dt_gfx.c $(DTDIR)/dt_fonts.c $(DTDIR)/dt_screens.c \
           dt/dt_core.c dt/dt_host.cpp dt/dt_v2stubs.cpp \
           $(MCULIB)/dma_adc.cpp $(MCULIB)/dma_driver.cpp $(MCULIB)/fastwiring.cpp \
-          $(MCULIB)/message_log.cpp $(MCULIB)/printf.cpp $(MCULIB)/si5351.cpp $(MCULIB)/usbserial.cpp
+          $(MCULIB)/message_log.cpp $(MCULIB)/printf.cpp $(MCULIB)/si5351.cpp
 # Objects stay in build/, also those of DipStick's shared files
 OBJS    = $(patsubst %,$(BUILD)/%.o,$(subst $(DTDIR)/,vna_modules/,$(SRCS)))
 
