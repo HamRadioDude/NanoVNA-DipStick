@@ -29,7 +29,7 @@ ARCH    = -mcpu=cortex-m4 -mthumb -msoft-float
 # Built for size throughout. Timed on a real SAA-2N, a sweep takes the same time as with -O2:
 # the hardware sets the pace, not the CPU. OPT=-O2 builds it the old way.
 OPT     ?= -Os
-INC     = -Idt -I$(DTDIR) -I$(BOARD) -I$(MCULIB)/include -I$(OCM3)/include
+INC     = -Idt -I$(DTDIR) -I$(BOARD) -Ihal -I$(MCULIB)/include -I$(OCM3)/include
 # mculib's debug message log is never read on this port: 256 bytes instead of 1 KB.
 DEFS    = $(CONFIG) -DMESSAGELOG_SIZE=256 -DMCULIB_DEVICE_STM32F103 -DSTM32F103 -DSTM32F1 -D_XOPEN_SOURCE=600 \
           -DGD32F3_NOFPU -DGD32F303CC_NOFPU
@@ -46,13 +46,13 @@ SRCS    = $(BOARD)/board.cpp usb_serial.cpp Font5x7.c Font7x13b.c command_parser
           synthesizers.cpp uihw.cpp vna_measurement.cpp xpt2046.cpp \
           $(DTDIR)/dt_gfx.c $(DTDIR)/dt_fonts.c $(DTDIR)/dt_screens.c \
           dt/dt_core.c dt/dt_host.cpp dt/dt_v2stubs.cpp \
-          $(MCULIB)/dma_adc.cpp $(MCULIB)/dma_driver.cpp $(MCULIB)/fastwiring.cpp \
+          $(MCULIB)/dma_adc.cpp $(MCULIB)/dma_driver.cpp \
           $(MCULIB)/message_log.cpp $(MCULIB)/printf.cpp $(MCULIB)/si5351.cpp
 # Objects stay in build/, also those of DipStick's shared files
 OBJS    = $(patsubst %,$(BUILD)/%.o,$(subst $(DTDIR)/,vna_modules/,$(SRCS)))
 
 ifneq ($(MAKECMDGOALS),clean)
-ifeq ($(wildcard $(MCULIB)/fastwiring.cpp),)
+ifeq ($(wildcard $(MCULIB)/si5351.cpp),)
 $(error mculib is missing. Run: git submodule update --init)
 endif
 ifeq ($(wildcard $(OCM3)/Makefile),)
