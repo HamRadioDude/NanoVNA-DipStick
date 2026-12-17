@@ -68,6 +68,28 @@ static int si_wn(uint8_t reg, const uint8_t *d, int n) {
   return ok;
 }
 static int si_w(uint8_t reg, uint8_t v) { return si_wn(reg, &v, 1); }
+#ifdef DT_HWCHECK
+/* The hardware check reads the Si5351's status register: one byte, answered without an ACK. */
+static uint8_t i2c_rx_last(void) {
+  uint8_t b = 0;
+  SDA_H();
+  for (int i = 0; i < 8; i++) {
+    spin(I2C_T); SCL_H(); spin(I2C_T);
+    b = (uint8_t)((b << 1) | ((G_IDR(GPIOB) >> 9) & 1));
+    SCL_L();
+  }
+  spin(I2C_T); SCL_H(); spin(I2C_T); SCL_L(); spin(I2C_T);   /* no ACK: the last byte */
+  return b;
+}
+int rf_si_read(uint8_t reg) {
+  i2c_start();
+  int ok = i2c_tx(0xC0) && i2c_tx(reg);
+  if (ok) { i2c_start(); ok = i2c_tx(0xC1); }            /* repeated start, then read */
+  int v = ok ? i2c_rx_last() : -1;
+  i2c_stop();
+  return v;
+}
+#endif
 
 static void reduce(uint32_t *num, uint32_t *den) {
   uint32_t n = *num, d = *den, p0 = 0, q0 = 1, p1 = 1, q1 = 0;

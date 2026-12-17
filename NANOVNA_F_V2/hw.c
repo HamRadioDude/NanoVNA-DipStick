@@ -551,6 +551,20 @@ void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len) {
   PIN_HI(GPIOE, 1);
   PIN_LO(GPIOB, 5);
 }
+#ifdef DT_HWCHECK
+/* The hardware check asks the drive chip who made it and what it is (command 9F). Still read only. */
+uint32_t spi_flash_jedec(void) {
+  PIN_HI(GPIOD, 6); PIN_LO(GPIOB, 3);
+  PIN_LO(GPIOE, 1);
+  sf_byte(0x9F);
+  uint32_t id = (uint32_t)sf_byte(0) << 16;
+  id |= (uint32_t)sf_byte(0) << 8;
+  id |= sf_byte(0);
+  PIN_HI(GPIOE, 1);
+  PIN_LO(GPIOB, 5);
+  return id;
+}
+#endif
 
 /* ---- flash for settings and calibrations: the second bank's registers, on Rev.C the only bank's ---- */
 #if defined(DT_FV2_REVC) || defined(DT_FV3)

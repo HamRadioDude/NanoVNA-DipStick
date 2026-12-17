@@ -37,6 +37,19 @@ RF      = rf_v3.c
 OUT     = build/NanoVNA-FV3_DipStick-$(V3VERSION)
 endif
 
+# The hardware check: make HWCHECK=1 [REVC=1] -> build/NanoVNA-FV2[-RevC]_HWcheck-$(HWCVERSION).bin
+# It shows what is inside a unit and how its receiver reads, and writes nothing to flash.
+HWCVERSION = 1
+ifeq ($(HWCHECK),1)
+ifeq ($(V3),1)
+$(error The hardware check is for the F V2: Rev.C and Rev.D boards)
+endif
+DEFS   := $(filter-out -DDT_FV2_USB,$(DEFS)) -DDT_HWCHECK
+USB     =
+SRCS    = hwcheck.c hw.c $(RF) startup.c dt_fonts_x15.c
+OUT     = build/NanoVNA-$(BOARD)_HWcheck-$(HWCVERSION)
+endif
+
 all: $(OUT).bin
 $(OUT).elf: $(SRCS) callsign.c shell.c usb.h hw.h rf.h otm8009a_init.h lcd_panels.h $(LD) ../vna_modules/dt_ui.c ../vna_modules/dt_analyzer.c
 	@mkdir -p build
