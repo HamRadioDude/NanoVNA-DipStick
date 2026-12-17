@@ -21,4 +21,4 @@ V2 port's code in this repository, the file says so.
 | Software I2C and SPI | to do |
 | Si5351, ADF4350 drivers | to do |
 | DMA sampling | to do |
-| printf, printk, message log | to do |
+| printf, printk, message log | `message_log.cpp` |
