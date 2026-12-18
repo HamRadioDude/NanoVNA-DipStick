@@ -256,7 +256,7 @@ The H4 file does not work on it: the press works but turning the dial does nothi
 variant with the dial decoder instead (see [Building](#building)):
 
 ```
-make TARGET=F303 ENCODER=1     # build/H4PLUS.bin
+make TARGET=F303 ENCODER=1     # build/H4PLUS.bin, released as NanoVNA-H4PLUS_DT-x.y.bin
 ```
 
 It shows **H4 PLUS** in `info` and on the About screen. **Never flash the H4 file onto an
@@ -265,7 +265,8 @@ chip), but the jog will not work. Settings > Jog reverses the dial's direction.
 
 Tested on one unit, by the person who has it: the dial and the press work. Not yet checked
 on the H4 PLUS: the SD card, calibration over a full day of use, and other board revisions.
-There is no release file yet. Keep a backup of the stock firmware before flashing (the
+There is no release file yet; when there is one it will be called `NanoVNA-H4PLUS_DT-x.y.bin`, like
+`NanoVNA-H4_DT-x.y.bin` for the H4. Keep a backup of the stock firmware before flashing (the
 [install steps](#install) show how).
 
 ## Other hardware: NanoVNA V2_2 (SAA-2N)

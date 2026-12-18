@@ -44,8 +44,10 @@ jobs:
           make clean
           make -j"$(nproc)" TARGET=F303 ENCODER=1
           arm-none-eabi-size build/H4PLUS.elf
-          cp build/H4PLUS.bin H4PLUS.bin
-          echo "- H4 PLUS: $(stat -c %s H4PLUS.bin) bytes (same limit as the H4)" >> "$GITHUB_STEP_SUMMARY"
+          # Release name, like NanoVNA-H4_DT-x.y.bin: NanoVNA-H4PLUS_DT-x.y.bin
+          ver=$(grep -oP '#define DT_VERSION "\K[^"]+' vna_modules/dt_ui.c)
+          cp build/H4PLUS.bin "NanoVNA-H4PLUS_${ver}.bin"
+          echo "- H4 PLUS: $(stat -c %s "NanoVNA-H4PLUS_${ver}.bin") bytes (same limit as the H4)" >> "$GITHUB_STEP_SUMMARY"
           make clean
 
       - name: Run the simulator tests
@@ -165,7 +167,7 @@ jobs:
           name: firmware-and-screens
           path: |
             H4.bin
-            H4PLUS.bin
+            NanoVNA-H4PLUS_DT-*.bin
             build/H.bin
             tools/sim/out/
             tools/sim/out_lite/
