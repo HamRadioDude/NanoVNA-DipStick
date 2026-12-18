@@ -1414,7 +1414,17 @@ static void l_move(int dir) {
   int n = l_list_len();
   if (n) { L.sel = (L.sel + n + dir) % n; L.dfu_armed = 0; L.dirty = true; return; }
   switch (L.view) {
-    case LV_CHECK: l_band_step(dir); break;
+    case LV_CHECK: {  // Match the H4: jog adjusts TARGET, touch keys select bands.
+      if (dt_band < 0 || frequency1 <= frequency0) break;
+      freq_t step = (dt_band_hi(dt_band) - dt_band_lo(dt_band)) / 50;
+      if (!step) step = 1;
+      freq_t t = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
+      if (t < frequency0 || t > frequency1) break;
+      if (dir > 0) t += step < frequency1 - t ? step : frequency1 - t;
+      if (dir < 0) t -= step < t - frequency0 ? step : t - frequency0;
+      if (dt_target_freq != t) { dt_target_freq = t; L.live = true; }
+      break;
+    }
     case LV_CHART: case LV_SMITH: case LV_HF: L.marker += dir * (sweep_points > 60 ? 2 : 1); L.live = true; break;
     case LV_TUNE: {
       freq_t st = l_tune_steps[L.tune_step], f = L.tune_f;
@@ -1553,10 +1563,10 @@ static void l_touch(int x, int y) {
 // Jog held left or right: keep moving until it is let go, as on the H4 (dt_jog_hold).
 // Starts after 0.4 s, then about 8 steps a second, faster after 2 s and again after
 // 4 s. The screen updates every step; sweeps wait until the jog is released.
-// Keep band and coax selection at one step per press.
+// Keep coax selection at one step per press.
 #define L_HOLD_DELAY MS2ST(400)
 static void l_jog_hold(int d) {
-  if (L.view == LV_CHECK || L.view == LV_CABLE) return;
+  if (L.view == LV_CABLE) return;
   systime_t t0 = chVTGetSystemTimeX(), last = t0;
   int n = 0;
   if (L.dirty || L.live) l_render();
