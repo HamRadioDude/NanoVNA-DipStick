@@ -107,6 +107,9 @@ endif
 # Define project name here
 ifeq ($(TARGET),F303)
   PROJECT = H4
+  ifeq ($(ENCODER),1)
+    PROJECT = H4PLUS
+  endif
 else
   PROJECT = H
 endif
@@ -265,6 +268,10 @@ ifeq ($(SMITH),1)
 endif
 #Enable if use RTC and need auto select source LSE or LSI
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
+# NanoVNA-H4 PLUS ("VNA-H4 V26"): the jog is a rotary encoder. make TARGET=F303 ENCODER=1
+ifeq ($(ENCODER),1)
+ UDEFS+= -DDT_JOG_ENCODER
+endif
 # DipStick debug build (crash screen + dtlog): make TARGET=F303 DT_DEBUG=1
 ifeq ($(DT_DEBUG),1)
  UDEFS+= -DDT_DEBUG

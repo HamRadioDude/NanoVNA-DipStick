@@ -48,6 +48,34 @@
 #define BUTTON_UP                   (1<<GPIOA_LEVER2)
 #define READ_BUTTONS()              (palReadPort(GPIOA) & (BUTTON_DOWN | BUTTON_PUSH | BUTTON_UP))
 
+#ifdef DT_JOG_ENCODER
+// Rotary-encoder jog (NanoVNA-H4 PLUS, board "VNA-H4 V26"): the dial is a quadrature
+// encoder on PA1 / PA3 (pull-ups) and the push contact stays on PA2. The decoder is
+// the same state table the stock NanoVNA-D firmware of this board uses. It runs in the
+// edge interrupt, so no step is lost; the UI takes the steps one at a time.
+static volatile int8_t enc_pending;   // detents not yet given to the UI: + is EVT_UP, - is EVT_DOWN
+static uint8_t         enc_state;
+static const uint8_t   enc_table[6][4] = {
+  {0x03, 0x02, 0x01, 0x00}, {0x23, 0x00, 0x01, 0x00}, {0x13, 0x02, 0x00, 0x00},
+  {0x03, 0x05, 0x04, 0x00}, {0x03, 0x03, 0x04, 0x10}, {0x03, 0x05, 0x03, 0x20},
+};
+static void encoder_step(void) {
+  uint32_t p = palReadPort(GPIOA);
+  uint8_t a = (p >> GPIOA_LEVER1) & 1, b = (p >> GPIOA_LEVER2) & 1;
+#ifdef __FLIP_DISPLAY__
+  if (VNA_MODE(VNA_MODE_FLIP_DISPLAY)) { uint8_t t = a; a = b; b = t; }
+#endif
+  uint8_t e = enc_table[enc_state & 0x0F][a | (b << 1)];
+  enc_state = e;
+  if ((e & 0x30) == 0x10 && enc_pending <  8) enc_pending++;
+  if ((e & 0x30) == 0x20 && enc_pending > -8) enc_pending--;
+}
+// After a request is handled: steps still waiting ask for another round
+#define OP_DONE()                   (operation_requested = enc_pending ? OP_LEVER : OP_NONE)
+#else
+#define OP_DONE()                   (operation_requested = OP_NONE)
+#endif
+
 static uint16_t  last_button = 0b0000;
 static systime_t last_button_down_ticks;
 static systime_t last_button_repeat_ticks;
@@ -259,6 +287,9 @@ static uint16_t get_buttons(void) {
   // swap bits in byte (swap leveler left and right bits for rotated display)
   if (VNA_MODE(VNA_MODE_FLIP_DISPLAY) && (((cur_button>>GPIOA_LEVER1)^(cur_button>>GPIOA_LEVER2))&1)) cur_button^= (1<<GPIOA_LEVER1)|(1<<GPIOA_LEVER2);
 #endif
+#ifdef DT_JOG_ENCODER
+  cur_button&= BUTTON_PUSH;                        // the dial is not a pair of switches
+#endif
   return cur_button;
 }
 
@@ -284,6 +315,10 @@ static uint16_t btn_check(void) {
     status |= EVT_UP;
   if (button_set & BUTTON_DOWN)
     status |= EVT_DOWN;
+#ifdef DT_JOG_ENCODER
+  if (enc_pending > 0)      { enc_pending--; status |= EVT_UP;   }
+  else if (enc_pending < 0) { enc_pending++; status |= EVT_DOWN; }
+#endif
   return status;
 }
 
@@ -3831,7 +3866,7 @@ void ui_process(void) {
 #ifdef __DT_ONLY__
   dt_ui_input();
   touch_start_watchdog();
-  operation_requested = OP_NONE;
+  OP_DONE();
   return;
 #endif
 //if (ui_mode >= UI_END) return; // for safe
@@ -3839,7 +3874,7 @@ void ui_process(void) {
   if (dt_ui_active()) {
     dt_ui_input();
     touch_start_watchdog();
-    operation_requested = OP_NONE;
+    OP_DONE();
     return;
   }
 #endif
@@ -3850,12 +3885,18 @@ void ui_process(void) {
     ui_process_touch();
 
   touch_start_watchdog();
-  operation_requested = OP_NONE;
+  OP_DONE();
 #endif
 }
 
 void handle_button_interrupt(uint16_t channel) {
   (void)channel;
+#ifdef DT_JOG_ENCODER
+  if (channel != GPIOA_PUSH) {                     // dial edge: decode it, wake the UI only on a full detent
+    encoder_step();
+    if (!enc_pending) return;
+  }
+#endif
   operation_requested|= OP_LEVER;
   //cur_button = READ_PORT() & BUTTON_MASK;
 }
@@ -3910,9 +3951,16 @@ static void init_EXT(void) {
 static void init_EXT(void) {
   // Activates the EXT driver 1.
   extStart();
+#ifdef DT_JOG_ENCODER
+  enc_state = 0;
+  ext_channel_enable(1, EXT_CH_MODE_BOTH_EDGES  | EXT_MODE_GPIOA);   // dial A
+  ext_channel_enable(2, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);   // push
+  ext_channel_enable(3, EXT_CH_MODE_BOTH_EDGES  | EXT_MODE_GPIOA);   // dial B
+#else
   ext_channel_enable(1, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
   ext_channel_enable(2, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
   ext_channel_enable(3, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
+#endif
 }
 #endif
 

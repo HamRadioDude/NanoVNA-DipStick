@@ -179,10 +179,19 @@
                                      PIN_OSPEED_100M(GPIOA_JTMS) |         \
                                      PIN_OSPEED_100M(GPIOA_JTCK) |         \
                                      PIN_OSPEED_100M(GPIOA_LCD_RESET))
+#ifdef DT_JOG_ENCODER
+// H4 PLUS: PA1 / PA3 are the dial's A and B contacts to ground, so they need pull-ups
+// (the stock firmware of this board sets PUPDR to 0xa8010166). PA2 stays the push contact.
+#define DT_JOG_PUPDR_A              PIN_PUPDR_PULLUP(1)
+#define DT_JOG_PUPDR_B              PIN_PUPDR_PULLUP(3)
+#else
+#define DT_JOG_PUPDR_A              PIN_PUPDR_PULLDOWN(1)
+#define DT_JOG_PUPDR_B              PIN_PUPDR_PULLDOWN(3)
+#endif
 #define VAL_GPIOA_PUPDR             (PIN_PUPDR_PULLDOWN(0) | \
-                                     PIN_PUPDR_PULLDOWN(1) | \
+                                     DT_JOG_PUPDR_A | \
                                      PIN_PUPDR_PULLDOWN(2) | \
-                                     PIN_PUPDR_PULLDOWN(3) | \
+                                     DT_JOG_PUPDR_B | \
                                      PIN_PUPDR_PULLUP(4) |         \
                                      PIN_PUPDR_FLOATING(GPIOA_DAC2) |         \
                                      PIN_PUPDR_FLOATING(GPIOA_XP) |         \
