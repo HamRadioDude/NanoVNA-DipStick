@@ -16,7 +16,7 @@ a band, and read one big number. It is free.
 | **NanoVNA-F** (the original) or **DeepVNA 101** | Yes, but still experimental | [Read this first](#other-hardware-the-original-nanovna-f-experimental) |
 | **SAA-2N** (NanoVNA V2_2) | Yes, ukbodypilot's port. Official support here is on the way | [Read this first](#other-hardware-nanovna-v2_2-saa-2n) |
 | **LiteVNA 64** | A first test file, still experimental | [Read this first](../../releases/tag/litevna64-0.1-test1) |
-| **NanoVNA-H4 PLUS** | Not yet | [Follow it here](../../issues/223) |
+| **NanoVNA-H4 PLUS** (board `VNA-H4 V26`, jog is a rotary dial) | Builds from source, tested on one unit | [Read this first](#other-hardware-nanovna-h4-plus-experimental) |
 | Anything else | No | |
 
 Not sure which one you have? The name is printed on the back of the unit, and
@@ -82,7 +82,7 @@ everything works counts as much as a bug report.
 | A NanoVNA-F V3 | Try [V0.3 test 1](../../releases/tag/fv3-0.3-test1) and go through its checklist | [#296](../../issues/296) |
 | An original NanoVNA-F or a DeepVNA 101 | Run [V0.2](../../releases/tag/f-0.2) and say what works. Colors inverted? Run the [check file](../../releases/tag/f-check-1) | [#52](../../issues/52) |
 | A LiteVNA 64 | Try [V0.1 test 1](../../releases/tag/litevna64-0.1-test1), after reading its warning about going back to the stock firmware | [#25](../../issues/25) |
-| An H4 PLUS | Say you would run a test file when there is one | [#223](../../issues/223) |
+| An H4 PLUS | Build the `ENCODER=1` file from this branch, try it, and report whether the dial, touch and the SD card work | [#223](../../issues/223) |
 
 How to report a test, in plain steps: [RELEASING.md](RELEASING.md).
 
@@ -244,6 +244,29 @@ There is no USB link to PC programs yet.
 Install it like the F V2 build: rename the file to `update.bin`, hold the middle key while
 switching on, copy it to the drive that appears. Details and how to go back to stock:
 [NANOVNA_F/README.md](NANOVNA_F/README.md).
+
+## Other hardware: NanoVNA-H4 PLUS (experimental)
+
+The **NanoVNA-H4 PLUS** (the board in the one tested unit is marked `VNA-H4 V26`) is an H4
+with a **rotary dial** where the H4 has an up/down lever. Everything else seen so far is the
+same as the H4: an STM32F303 with 256 KB of flash, a 480x320 screen, the same codec, and
+stock firmware (NanoVNA-D 1.2.24) that reports `NanoVNA-H 4`.
+
+The H4 file does not work on it: the press works but turning the dial does nothing. Build the
+variant with the dial decoder instead (see [Building](#building)):
+
+```
+make TARGET=F303 ENCODER=1     # build/H4PLUS.bin
+```
+
+It shows **H4 PLUS** in `info` and on the About screen. **Never flash the H4 file onto an
+H4 PLUS or the H4 PLUS file onto an H4.** Neither bricks the unit (the update mode is in the
+chip), but the jog will not work. Settings > Jog reverses the dial's direction.
+
+Tested on one unit, by the person who has it: the dial and the press work. Not yet checked
+on the H4 PLUS: the SD card, calibration over a full day of use, and other board revisions.
+There is no release file yet. Keep a backup of the stock firmware before flashing (the
+[install steps](#install) show how).
 
 ## Other hardware: NanoVNA V2_2 (SAA-2N)
 

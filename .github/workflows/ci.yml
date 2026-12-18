@@ -38,6 +38,16 @@ jobs:
           echo "- Firmware: $bin bytes (limit 145408: stock calibration slot 0; the linker checks it)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Fixed RAM: $ram bytes (limit 32768, guaranteed on 128 KB-reporting H4s)" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build NanoVNA-H4 PLUS firmware (rotary-encoder jog)
+        run: |
+          cp build/H4.bin H4.bin
+          make clean
+          make -j"$(nproc)" TARGET=F303 ENCODER=1
+          arm-none-eabi-size build/H4PLUS.elf
+          cp build/H4PLUS.bin H4PLUS.bin
+          echo "- H4 PLUS: $(stat -c %s H4PLUS.bin) bytes (same limit as the H4)" >> "$GITHUB_STEP_SUMMARY"
+          make clean
+
       - name: Run the simulator tests
         working-directory: tools/sim
         env:
@@ -127,8 +137,6 @@ jobs:
 
       - name: Build DipStick Lite (NanoVNA-H)
         run: |
-          cp build/H4.bin H4.bin
-          make clean
           make -j"$(nproc)" TARGET=F072
           arm-none-eabi-size build/H.elf
           echo "- DipStick Lite: $(stat -c %s build/H.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
@@ -157,6 +165,7 @@ jobs:
           name: firmware-and-screens
           path: |
             H4.bin
+            H4PLUS.bin
             build/H.bin
             tools/sim/out/
             tools/sim/out_lite/

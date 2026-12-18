@@ -1,5 +1,12 @@
 # Dude Tested firmware changelog
 
+## Unreleased (4" NanoVNA-H4 PLUS)
+- **New: H4 PLUS build** (`make TARGET=F303 ENCODER=1`, file `H4PLUS.bin`). The H4 PLUS has
+  a rotary dial where the H4 has an up/down lever. The build decodes the dial with the same
+  state table the stock firmware of that board uses, sets PA1 and PA3 to pull-ups as stock
+  does, and shows "H4 PLUS" in `info` and on the About screen. The H4 and Lite builds are
+  unchanged. Tested on one unit (board `VNA-H4 V26`).
+
 ## DT-1.17 (4" NanoVNA-H4)
 Fixes only, no new features. Most of them came from KJ5HST's review of the H4
 build (issues #120 to #130).
