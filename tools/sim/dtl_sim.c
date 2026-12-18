@@ -678,8 +678,27 @@ int main(int argc, char **argv) {
       printf("     Tune held 5 s: %d steps\n", n);
       expect("held 5 s in Tune: speeds up (more than 50 steps)", n > 50); }
     long_push(); L.sel = LM_CHECK; push(); loop_once();
-    { int b = dt_band, sv = config_saves; jog_hold(1, 2000);
-      expect("Antenna Check band: no repeat (each band is saved)", dt_band == (b + 1) % DT_BAND_COUNT && config_saves <= sv + 1); }
+    {
+      l_open_band(11); l_go(LV_CHECK, 0); loop_once(); loop_once(); // 2 m
+      int sv = config_saves;
+      freq_t t = dt_target_freq, start = frequency0, stop = frequency1;
+      jog(1);
+      expect("2m jog increases target without changing band", dt_band == 11 && dt_target_freq > t);
+      live_check("2m jog redraw");
+      jog(-1);
+      expect("2m reverse jog returns to target", dt_target_freq == t);
+      jog_hold(1, 1400);
+      expect("2m held jog advances repeatedly", dt_target_freq > t + (dt_band_hi(11) - dt_band_lo(11)) / 50);
+      dt_target_freq = stop - 1; jog(1); jog(1);
+      expect("upper edge clamps without changing band", dt_target_freq == stop && dt_band == 11);
+      dt_target_freq = start + 1; jog(-1); jog(-1);
+      expect("lower edge clamps without changing band", dt_target_freq == start && dt_band == 11);
+      expect("jog preserves sweep and flash", config_saves == sv && frequency0 == start && frequency1 == stop);
+      keyl("BAND+");
+      expect("touch BAND+ still changes band once", dt_band == 12 && config_saves == sv + 1);
+      keyl("BAND-");
+      expect("touch BAND- returns to 2m", dt_band == 11);
+    }
     long_push(); L.sel = LM_CABLE; push();
     { int c = L_CFG_COAX, sv = config_saves;
       jog_hold(1, 2000);
