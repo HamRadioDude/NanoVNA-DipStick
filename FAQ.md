@@ -53,6 +53,22 @@ in place, and you go back to the stock firmware the same way.
 
 Like any third-party firmware, you install it at your own risk.
 
+## Can I install from my browser instead?
+
+Yes, at [nanovna-dipstick.com](https://nanovna-dipstick.com), made by
+RaveOfTheWaves of the DipStick team and still in beta. It runs in Chrome or
+Edge on a computer.
+
+- **H4 and 2.8" H:** it saves a backup of the unit, calibrations included, to
+  your computer first. It checks each file before writing it, and reads the
+  unit back afterwards to make sure the write is right. On Windows the browser
+  needs the same WinUSB driver as the kit: see the Zadig steps.
+- **F V2:** it gives you `update.bin` and walks you through copying it to the
+  unit's update drive.
+
+Problems with the site itself go to RaveOfTheWaves's installer project, linked
+at the bottom of the site.
+
 ## How do I go back to the stock firmware?
 
 Flash the backup you made before installing, the same way you flashed
@@ -115,17 +131,21 @@ not damaged: its update mode is built into the chip, so an install that did not
 finish can always be done again.
 
 1. Unplug the unit, put it back in update mode, and run `install.bat` again
-   from the unzipped folder.
-2. Use a USB port on the computer itself, not a hub, dock or front panel, and a
-   short cable you know carries data.
-
-If it keeps stopping, the kit's flashing tool may be the problem rather than
-your computer or your unit: it waits forever when the unit misses one step, and
-some computers and units drop the odd step ([issue #293](../../issues/293)).
-The [DipStick web installer by VU22DX](https://ds.vu22dx.com/) retries a missed
-step and has installed DipStick where the kit stalled. It is not part of this
-project, but it installs the same release files. It runs in Chrome or Edge and
-needs the same driver as the kit.
+   from the unzipped folder, with a short cable you know carries data.
+2. If it stops again, plug the unit in through a USB hub. On some newer
+   computers the unit is found, but the transfer then stops partway. ST, which
+   makes the unit's processor, lists this as a known problem with the
+   processor's update mode, and a hub between the computer and the unit is its
+   fix.
+3. Or install from your browser at
+   [nanovna-dipstick.com](https://nanovna-dipstick.com), made by RaveOfTheWaves
+   of the DipStick team and still in beta. It backs up the unit first, then
+   installs the same release files. It runs in Chrome or Edge and needs the
+   same driver as the kit.
+4. The [web installer by VU22DX](https://ds.vu22dx.com/) works too. It is not
+   part of this project, but it installs the same release files. It retries a
+   step the unit misses, and it has installed DipStick where the kit stalled
+   ([issue #293](../../issues/293)).
 
 ## What is the Generator chip setting, and which one do I pick?
 

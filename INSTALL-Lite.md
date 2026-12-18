@@ -32,6 +32,12 @@ If the kit can't find the H, Windows needs a driver first: see the Zadig steps
 under **Step 4** below. The rest of this guide is the same thing done by hand,
 and is the way to go on a Mac or Linux.
 
+**Or install from your browser** at
+[nanovna-dipstick.com](https://nanovna-dipstick.com), made by RaveOfTheWaves of
+the DipStick team and still in beta. It backs up the H first, then installs the
+same release files, from Chrome or Edge on a computer. On Windows it needs the
+same driver as the kit.
+
 ---
 
 ## What you need
@@ -212,6 +218,7 @@ That's it. Pick a band in Antenna Check and connect an antenna.
 | What happens | What to do |
 |---|---|
 | Blank or white screen after flashing | Usually the wrong file (the H4 one) or a flash that didn't finish. Go back to step 3 and flash again with the Lite file. |
+| The install stops partway (the kit sits on "Don't unplug the H", or dfu-util's progress bar stops) | Put the H back in update mode and try again through a USB hub: on some newer computers the transfer stops partway, and a hub is the fix from ST, which makes the H's processor. Or install from your browser at [nanovna-dipstick.com](https://nanovna-dipstick.com), made by RaveOfTheWaves of the DipStick team and still in beta. VU22DX's [web installer](https://ds.vu22dx.com/) works too, though it is not part of this project. More in the [FAQ](FAQ.md#the-windows-kit-sits-at-dont-unplug-the-h-and-never-finishes). |
 | `dfu-util` is "not recognized" (Windows) | The command window isn't in the `win64` folder. Open the `win64` folder and do step 2.5 again. |
 | `lite.bin` "not found" | The file isn't in the same folder as the command window, or its name is different (check for `lite.bin.bin`). |
 | `dfu-util -l` lists nothing | See the notes under step 4. |
