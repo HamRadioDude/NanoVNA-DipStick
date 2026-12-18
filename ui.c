@@ -67,8 +67,10 @@ static void encoder_step(void) {
 #endif
   uint8_t e = enc_table[enc_state & 0x0F][a | (b << 1)];
   enc_state = e;
-  if ((e & 0x30) == 0x10 && enc_pending <  8) enc_pending++;
-  if ((e & 0x30) == 0x20 && enc_pending > -8) enc_pending--;
+  // This unit's dial turned the cursor the wrong way round with the stock table's
+  // sense, so 0x10 counts as DOWN and 0x20 as UP.
+  if ((e & 0x30) == 0x20 && enc_pending <  8) enc_pending++;
+  if ((e & 0x30) == 0x10 && enc_pending > -8) enc_pending--;
 }
 // After a request is handled: steps still waiting ask for another round
 #define OP_DONE()                   (operation_requested = enc_pending ? OP_LEVER : OP_NONE)
