@@ -31,7 +31,11 @@ typedef uint32_t freq_t;
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 201
 #define SWEEP_POINTS_MIN 21
+#if defined(DT_FV2_REVC) || defined(DT_FV3)
 #define SAVEAREA_MAX 5
+#else
+#define SAVEAREA_MAX 8
+#endif
 #define TRACES_MAX 4
 #define LCD_WIDTH 480                       // the layout grid on its side: touch_position() answers in this
 #define LCD_HEIGHT 320
@@ -174,7 +178,7 @@ static struct { bool enabled; int type; } trace[TRACES_MAX];
 static int ui_mode = UI_NORMAL;
 static uint16_t operation_requested, redraw_request, last_button;
 static systime_t last_button_down_ticks;
-static uint16_t spi_buffer[SPI_BUFFER_SIZE];
+uint16_t spi_buffer[SPI_BUFFER_SIZE];
 
 static uint32_t checksum(const void *p, uint32_t len) {
   const uint32_t *w = (const uint32_t *)p;
@@ -436,7 +440,11 @@ static int adc_vbat_read(void) {
 
 // The layout is 480 x 798 real pixels on a 480 x 800 panel: centred, the edge colours carried into the one-line margins
 #define UI_Y0 ((LCD_H - DT_DH) / 2)
+#ifdef DT_NATIVE_RGB565
+static uint16_t unswap(uint16_t v) { return v; }
+#else
 static uint16_t unswap(uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); }
+#endif
 static void lcd_bulk(int x, int y, int w, int h) {
   if (y == 0) fill(0, 0, LCD_W, UI_Y0, unswap(spi_buffer[w - 1]));      // top right: the status bar's own colour
   lcd_blit_swapped(x, UI_Y0 + y, w, h, spi_buffer);
@@ -604,17 +612,16 @@ static void stop(const char *a, const char *b) {
   for (;;) delay_ms(100);
 }
 
-#ifdef DT_FV2_REVC
+extern uint32_t _estack;
 // The processor hit a fault (startup.c comes here on a fresh stack): show where, to be photographed
 __attribute__((noreturn)) void fault_show(const uint32_t *frame) {
   char b[32] = "at ", *p = b + 3;
-  if ((uint32_t)frame >= 0x20000000u && (uint32_t)frame <= 0x2000FFE0u) p = fmt_hex(p, frame[6], 8);
+  if ((uint32_t)frame >= 0x20000000u && (uint32_t)frame <= (uint32_t)&_estack - 32u) p = fmt_hex(p, frame[6], 8);
   memcpy(p, "  cause ", 8);
   fmt_hex(p + 8, REG(0xE000ED28), 8);
   stop("DipStick crashed", b);
   for (;;) {}
 }
-#endif
 
 int main(void) {
   __asm volatile ("cpsid i");
