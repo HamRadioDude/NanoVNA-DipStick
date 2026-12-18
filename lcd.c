@@ -541,6 +541,9 @@ static const uint8_t ST7796S_init_seq[] = {               // ST7996s init sequen
 //LCD_INVON,          1, 0x01,                            // Inverse colors
   LCD_SLPOUT,         0,                                  // sleep out
   LCD_DISPON,         0,                                  // display on
+#ifdef DT_H4PLUS
+  LCD_INVON,          0,                                  // H4 PLUS panel: inverted colors without it (the stock firmware sends this too)
+#endif
   0                                                       // sentinel
 };
 

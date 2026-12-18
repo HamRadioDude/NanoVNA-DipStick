@@ -270,7 +270,7 @@ endif
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 # NanoVNA-H4 PLUS ("VNA-H4 V26"): the jog is a rotary encoder. make TARGET=F303 ENCODER=1
 ifeq ($(ENCODER),1)
- UDEFS+= -DDT_JOG_ENCODER
+ UDEFS+= -DDT_JOG_ENCODER -DDT_H4PLUS
 endif
 # DipStick debug build (crash screen + dtlog): make TARGET=F303 DT_DEBUG=1
 ifeq ($(DT_DEBUG),1)

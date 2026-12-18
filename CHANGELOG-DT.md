@@ -4,7 +4,7 @@
 - **New: H4 PLUS build** (`make TARGET=F303 ENCODER=1` gives `build/H4PLUS.bin`; the release file is named `NanoVNA-H4PLUS_DT-x.y.bin`, like `NanoVNA-H4_DT-x.y.bin`). The H4 PLUS has
   a rotary dial where the H4 has an up/down lever. The build decodes the dial with the same
   state table the stock firmware of that board uses, sets PA1 and PA3 to pull-ups as stock
-  does, and shows "H4 PLUS" in `info` and on the About screen. The H4 and Lite builds are
+  does, sends the display-inversion command (`0x21`) that its stock firmware sends (without it the colors come out inverted), and shows "H4 PLUS" in `info` and on the About screen. The H4 and Lite builds are
   unchanged. Tested on one unit (board `VNA-H4 V26`).
 
 ## DT-1.17 (4" NanoVNA-H4)

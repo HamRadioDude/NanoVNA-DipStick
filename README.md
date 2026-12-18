@@ -261,7 +261,7 @@ make TARGET=F303 ENCODER=1     # build/H4PLUS.bin, released as NanoVNA-H4PLUS_DT
 
 It shows **H4 PLUS** in `info` and on the About screen. **Never flash the H4 file onto an
 H4 PLUS or the H4 PLUS file onto an H4.** Neither bricks the unit (the update mode is in the
-chip), but the jog will not work. Settings > Jog reverses the dial's direction.
+chip), but the jog will not work and the colors come out inverted. Settings > Jog reverses the dial's direction.
 
 Tested on one unit, by the person who has it: the dial and the press work. Not yet checked
 on the H4 PLUS: the SD card, calibration over a full day of use, and other board revisions.
