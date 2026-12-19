@@ -406,6 +406,34 @@ whether yours is a 128 KB or a 256 KB unit.
    **Start Programming**. Leave "Full chip erase" unticked (it wipes your
    calibrations), and never change the **Option bytes** (that can lock the chip).
 
+**Installer script** (H4 only, optional)
+
+`tools/dipstick_installer.py` runs the dfu-util steps above for you, on
+Windows, Mac or Linux. It needs Python 3.8 or later and nothing else.
+
+```
+python tools/dipstick_installer.py
+```
+
+1. It downloads the newest H4 file from Releases and checks its SHA-256
+   against the one published with the release.
+2. On Windows it downloads dfu-util 0.11 and checks that download too. On Mac
+   and Linux it uses the dfu-util you installed.
+3. It waits for the H4 in update mode, then saves a backup of what is on it.
+4. It writes nothing to the H4 until you type `flash`.
+
+It stops if a 2.8" NanoVNA-H is plugged in, and if the file is for another
+model. Test builds are skipped unless you add `--prerelease`. To put a backup
+back, use `--restore` with the backup file. `--help` lists the other options.
+Files are kept in a `DipStick-Installer` folder in your home folder.
+
+What has been run on a real unit: an install on one H4, from Windows 11.
+`--restore` has not been run on a unit, and nothing has been run on Mac or
+Linux. If you try one of those, please say how it went in an issue.
+
+On Windows it does not install the WinUSB driver: if dfu-util can't open the
+H4, use Zadig as described above.
+
 **After flashing**: switch it off and on. Check Settings → Generator chip
 matches your H4's oscillator chip; updates can reset it. Most new units are
 MS5351; hardware version **4.4_ZK** (on the back label) is **SWC5351**.
