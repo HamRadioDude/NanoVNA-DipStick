@@ -1,0 +1,9 @@
+node_modules/
+dist/
+release/
+
+# When this folder sits inside the DipStick repo, its root .gitignore ignores
+# build*, test and *png; the app needs these
+!build/
+!test/
+!*.png

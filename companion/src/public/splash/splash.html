@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self'">
+<title>DipStick Companion</title>
+<style>
+@font-face { font-family: H; font-weight: 400; src: url('atkinson-400.woff2') format('woff2'); }
+@font-face { font-family: H; font-weight: 700; src: url('atkinson-700.woff2') format('woff2'); }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+.card {
+  position: absolute; inset: 0; background: #000; color: #e8e8e8; font-family: H, system-ui, sans-serif;
+  border: 1px solid #262626; border-radius: 10px; overflow: hidden;
+  display: grid; grid-template-columns: 232px 1fr; grid-template-rows: 1fr 30px;
+  opacity: 0; transform: scale(.985); transition: opacity .35s ease, transform .35s ease;
+  -webkit-app-region: drag;
+}
+.card.in { opacity: 1; transform: none; }
+.card.out { opacity: 0; transform: scale(1.01); }
+.unit { grid-row: 1; display: flex; align-items: center; justify-content: center; background: radial-gradient(120% 80% at 50% 40%, #1a1a1a 0%, #000 70%); border-right: 1px solid #1a1a1a; }
+.unit svg { height: 318px; filter: drop-shadow(0 18px 24px rgba(0,0,0,.6)); }
+.info { padding: 28px 30px 18px 28px; display: flex; flex-direction: column; min-width: 0; }
+.mark { display: inline-block; align-self: flex-start; background: #ffd000; color: #000; font-weight: 700; font-size: 15px; padding: 2px 9px; }
+h1 { margin: 12px 0 2px; font-size: 34px; line-height: 1.05; color: #fff; letter-spacing: -.01em; }
+.sub { color: #8c8c8c; font-size: 14px; }
+.chart { position: relative; flex: 1; margin-top: 18px; min-height: 150px; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.status { display: flex; justify-content: space-between; align-items: baseline; margin-top: 8px; font-size: 14px; }
+.status .what { color: #cfcfcf; }
+.status .pct { color: #ffd000; font-weight: 700; font-size: 22px; font-variant-numeric: tabular-nums; }
+.credit { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 12px; color: #8c8c8c; border-top: 1px solid #1a1a1a; }
+.credit::before { content: ''; width: 6px; height: 6px; background: #ffd000; }
+@media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="unit">
+    <!-- NanoVNA-H4 held as DipStick uses it: portrait, ports on top (illustration) -->
+    <svg viewBox="0 0 200 330" xmlns="http://www.w3.org/2000/svg" aria-label="NanoVNA-H4">
+      <defs>
+        <linearGradient id="body" x1="0" x2="1"><stop offset="0" stop-color="#2b2d30"/><stop offset=".5" stop-color="#3a3c40"/><stop offset="1" stop-color="#232427"/></linearGradient>
+        <linearGradient id="gold" x1="0" x2="1"><stop offset="0" stop-color="#8a6a1e"/><stop offset=".45" stop-color="#f3d27a"/><stop offset="1" stop-color="#9c7a26"/></linearGradient>
+        <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".10"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      </defs>
+      <!-- SMA ports: CH0 (S11) and CH1 -->
+      <g>
+        <rect x="46" y="6" width="22" height="16" rx="2" fill="url(#gold)"/><rect x="43" y="20" width="28" height="9" rx="1.5" fill="url(#gold)"/>
+        <rect x="132" y="6" width="22" height="16" rx="2" fill="url(#gold)"/><rect x="129" y="20" width="28" height="9" rx="1.5" fill="url(#gold)"/>
+        <g stroke="#6b5216" stroke-width="1"><path d="M46 10h22M46 14h22M46 18h22M132 10h22M132 14h22M132 18h22"/></g>
+      </g>
+      <!-- case -->
+      <rect x="14" y="28" width="172" height="296" rx="14" fill="url(#body)" stroke="#4a4c50"/>
+      <rect x="20" y="34" width="160" height="284" rx="10" fill="#141517"/>
+      <text x="57" y="46" fill="#9a9a9a" font-family="H" font-size="7" text-anchor="middle">CH0</text>
+      <text x="143" y="46" fill="#9a9a9a" font-family="H" font-size="7" text-anchor="middle">CH1</text>
+      <!-- jog lever on the side -->
+      <rect x="186" y="118" width="8" height="34" rx="3" fill="#3a3c40" stroke="#55575b"/>
+      <rect x="192" y="129" width="5" height="12" rx="2" fill="#6a6c70"/>
+      <!-- power switch -->
+      <rect x="6" y="210" width="8" height="22" rx="2" fill="#3a3c40" stroke="#55575b"/>
+      <!-- screen, showing DipStick's Antenna Check -->
+      <g>
+        <rect x="28" y="54" width="144" height="216" rx="3" fill="#000" stroke="#2a2a2a"/>
+        <rect x="28" y="54" width="144" height="11" fill="#1a1a1a"/><rect x="28" y="54" width="16" height="11" fill="#ffd000"/>
+        <text x="36" y="62.3" fill="#000" font-family="H" font-weight="700" font-size="6.5" text-anchor="middle">DT</text>
+        <text x="48" y="62.3" fill="#ffd000" font-family="H" font-weight="700" font-size="5.5">ANTENNA CHECK</text>
+        <rect x="28" y="65" width="144" height="44" fill="#1a1a1a"/><rect x="28" y="65" width="3" height="44" fill="#ffd000"/>
+        <text x="36" y="73" fill="#8c8c8c" font-family="H" font-size="5">SWR AT TARGET</text>
+        <text x="35" y="100" fill="#fff" font-family="H" font-weight="700" font-size="28">1.26</text>
+        <text x="166" y="84" fill="#2ee07f" font-family="H" font-weight="700" font-size="11" text-anchor="end">GOOD</text>
+        <g fill="#ffd000"><rect x="128" y="95" width="6" height="6"/><rect x="136" y="95" width="6" height="6"/><rect x="144" y="95" width="6" height="6"/><rect x="152" y="95" width="6" height="6"/></g><rect x="160" y="95" width="6" height="6" fill="#5a5a5a"/>
+        <g fill="#cfcfcf" font-family="H" font-size="5"><text x="34" y="119">BEST SWR</text><text x="34" y="130">Z AT TARGET</text><text x="34" y="141">2:1 WIDTH</text></g>
+        <g fill="#e8e8e8" font-family="H" font-weight="700" font-size="5" text-anchor="end"><text x="166" y="119">1.23 at 14.124 MHz</text><text x="166" y="130">52.0 + j11.8 Ω</text><text x="166" y="141">&gt;666 kHz</text></g>
+        <g stroke="#262626"><path d="M28 122h144M28 133h144M28 144h144"/></g>
+        <path d="M36 155l4 5 4-5z" fill="#ffd000"/><text x="48" y="160" fill="#ffd000" font-family="H" font-weight="700" font-size="8">SHORTEN 0.4%</text>
+        <rect x="34" y="170" width="132" height="76" fill="none" stroke="#5a5a5a" stroke-width=".7"/>
+        <rect x="66" y="170" width="54" height="76" fill="#17150a"/><path d="M66 170v76M120 170v76" stroke="#ffd000" stroke-width=".7"/>
+        <path d="M34 214h132" stroke="#2f7a55" stroke-dasharray="2 1.5" stroke-width=".7"/>
+        <path id="mini" d="M34 210 C 60 232, 78 240, 88 240 S 130 228, 166 196" fill="none" stroke="#ffd000" stroke-width="1.8"/>
+        <rect x="28" y="254" width="144" height="16" fill="#000"/>
+        <g fill="#1a1a1a" stroke="#5a5a5a" stroke-width=".5"><rect x="30" y="255" width="33" height="13"/><rect x="65" y="255" width="33" height="13"/><rect x="100" y="255" width="33" height="13"/></g>
+        <rect x="135" y="255" width="35" height="13" fill="#ffd000"/>
+        <rect x="28" y="54" width="144" height="216" rx="3" fill="url(#glass)"/>
+      </g>
+      <!-- USB-C and brand line -->
+      <rect x="88" y="300" width="24" height="6" rx="3" fill="#0b0b0c" stroke="#55575b"/>
+      <text x="100" y="292" fill="#7a7a7a" font-family="H" font-weight="700" font-size="8" text-anchor="middle" letter-spacing=".5">NanoVNA-H4</text>
+    </svg>
+  </div>
+  <div class="info">
+    <span class="mark">DT</span>
+    <h1>DipStick Companion</h1>
+    <div class="sub"><span id="ver">Version 1.3</span> for the NanoVNA-H4 with DipStick firmware</div>
+    <div class="chart"><canvas id="c" aria-hidden="true"></canvas></div>
+    <div class="status"><span class="what" id="what">Starting</span><span class="pct" id="pct">0%</span></div>
+  </div>
+  <div class="credit">Developed by Francois Stols 2026</div>
+</div>
+<script>
+// The progress is drawn as a sweep: the trace runs left to right as loading goes on,
+// and the dip shows as it gets there, the way the unit draws Antenna Check.
+const card = document.getElementById('card');
+const cv = document.getElementById('c'), pctEl = document.getElementById('pct'), whatEl = document.getElementById('what');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let target = 0, shown = 0, raisedAt = performance.now();
+const steps = [[0, 'Starting']]; // [progress, text]: the text shows once the sweep gets there
+window.setProgress = (p, text) => { const t = Math.min(1, p); if (t > target) { target = t; raisedAt = performance.now(); } if (text) steps.push([p, text]); };
+window.setVersion = (v) => { document.getElementById('ver').textContent = 'Version ' + v; };
+window.finish = () => new Promise((r) => { card.classList.add('out'); setTimeout(r, 360); });
+requestAnimationFrame(() => card.classList.add('in'));
+
+const swr = (t) => { // a resonant dipole: dip near 45% of the span
+  const x = (t - 0.45) / 0.22;
+  return 1.18 + 0.32 * x * x + 0.03 * Math.sin(t * 40);
+};
+function draw() {
+  const dpr = devicePixelRatio || 1, r = cv.getBoundingClientRect();
+  const w = r.width, h = r.height;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const L = 26, T = 6, W = w - L - 4, H = h - T - 18, top = 3.2;
+  const X = (t) => L + t * W, Y = (s) => T + H - (Math.min(s, top) - 1) / (top - 1) * H;
+  // band shading and edges
+  g.fillStyle = '#17150a'; g.fillRect(X(0.3), T, X(0.62) - X(0.3), H);
+  g.strokeStyle = '#ffd000'; g.lineWidth = 1;
+  for (const t of [0.3, 0.62]) { g.beginPath(); g.moveTo(Math.round(X(t)) + .5, T); g.lineTo(Math.round(X(t)) + .5, T + H); g.stroke(); }
+  // grid, 2:1 line
+  g.font = '11px H, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (const s of [1, 1.5, 3]) { const y = Math.round(Y(s)) + .5; g.strokeStyle = '#262626'; g.beginPath(); g.moveTo(L, y); g.lineTo(L + W, y); g.stroke(); g.fillStyle = '#8c8c8c'; g.fillText(String(s), L - 6, y); }
+  g.strokeStyle = '#2f7a55'; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(L, Y(2) + .5); g.lineTo(L + W, Y(2) + .5); g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#2f7a55'; g.fillText('2:1', L - 6, Y(2));
+  g.strokeStyle = '#5a5a5a'; g.strokeRect(L + .5, T + .5, W - 1, H - 1);
+  // the trace, as far as loading has got
+  const n = Math.max(2, Math.round(160 * shown));
+  g.strokeStyle = '#ffd000'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
+  for (let i = 0; i < n; i++) { const t = i / 159; i ? g.lineTo(X(t), Y(swr(t))) : g.moveTo(X(t), Y(swr(t))); }
+  if (shown > 0.005) g.stroke();
+  // sweep cursor
+  const cx = X(shown);
+  const glow = shown >= 1 ? 0.12 : 0.10 + 0.08 * Math.sin(performance.now() / 260);
+  g.fillStyle = `rgba(255,208,0,${glow.toFixed(3)})`; g.fillRect(cx - 14, T, 14, H);
+  g.fillStyle = '#fff'; g.fillRect(Math.round(cx) - 1, T, 2, H);
+  // the dip marker once the sweep has passed it
+  if (shown > 0.47) { g.fillStyle = '#fff'; const dx = X(0.45), dy = Y(swr(0.45)); g.beginPath(); g.moveTo(dx, dy - 6); g.lineTo(dx + 5, dy - 13); g.lineTo(dx - 5, dy - 13); g.closePath(); g.fill(); }
+  g.fillStyle = '#8c8c8c'; g.textBaseline = 'top'; g.textAlign = 'left'; g.fillText('Loading', L, T + H + 4);
+  g.textAlign = 'right'; g.fillText('Ready', L + W, T + H + 4);
+}
+let last = performance.now();
+const started = performance.now();
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  // ease towards the target, never faster than a calm sweep
+  // the sweep takes at least 2 s end to end, however fast loading is
+  // While a step takes a while, keep creeping on towards the next one so the
+  // sweep never stands still; it slows as it goes and never passes the step.
+  const cap = target >= 1 ? 1 : Math.min(0.97, target + 0.14);
+  const creep = target >= 1 ? 1 : cap - (cap - target) * Math.exp(-(now - raisedAt) / 5000);
+  const goal = reduce ? target : Math.min(creep, (now - started) / 2000);
+  if (goal > shown) shown += Math.min(goal - shown, Math.max(0.25, (goal - shown) * 4) * dt);
+  pctEl.textContent = Math.round(shown * 100) + '%';
+  let label = steps[0][1];
+  for (const [p, t] of steps) if (shown >= p - 0.001) label = t;
+  whatEl.textContent = label;
+  draw();
+  requestAnimationFrame(tick);
+}
+document.fonts.ready.then(() => requestAnimationFrame(tick));
+window.shownProgress = () => shown;
+</script>
+</body>
+</html>
