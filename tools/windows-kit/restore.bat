@@ -10,6 +10,10 @@ if not exist "dfu-util.exe" (
   echo   dfu-util.exe is missing from this folder.
   goto :end
 )
+
+rem A dfu-util left running by an earlier try still holds the H: stop it.
+taskkill /f /im dfu-util.exe >nul 2>&1
+
 set "N=0"
 for %%F in (h-backup-*.bin) do (
   set /a N+=1
@@ -38,20 +42,70 @@ echo   Put the H in update mode: switch it off, hold the jog button in,
 echo   switch it on, and plug it in.
 echo.
 pause
-dfu-util.exe -d 0483:df11 -a 0 -s 0x08000000:leave -D "%BACKUP%" > "%TEMP%\dipstick_restore.txt" 2>&1
-findstr /c:"File downloaded successfully" "%TEMP%\dipstick_restore.txt" >nul
-if errorlevel 1 (
+echo   Don't unplug the H until this says it is done. It takes up to a minute;
+echo   the dots show it is still working.
+call :flash "%BACKUP%" "%TEMP%\dipstick_restore.txt"
+if "%FLASH%"=="fail" (
   echo.
   echo   It did not finish. What dfu-util said:
   type "%TEMP%\dipstick_restore.txt"
   echo.
-  echo   Check the H is in update mode and try again. Help:
-  echo     https://github.com/HamRadioDude/NanoVNA-DipStick/issues
+  echo   Unplug the H, switch it off, put it back in update mode and try again.
+  echo   Help: https://github.com/HamRadioDude/NanoVNA-DipStick/issues
   goto :end
 )
 echo.
-echo   Done. Your H is back as it was before. It restarts by itself.
+if "%FLASH%"=="stuck" (
+  echo   Done. Your H is back as it was before, but it did not restart by
+  echo   itself: unplug it, then switch it off and on.
+) else (
+  echo   Done. Your H is back as it was before. It restarts by itself.
+)
 :end
 echo.
 pause
 endlocal
+goto :eof
+
+rem ---- :flash FILE LOG -------------------------------------------------------
+rem Writes FILE with dfu-util, which runs in the background so this window can
+rem show it is still working and so it can't wait for ever. dfu-util prints
+rem "File downloaded successfully" once every byte is written, and only then asks
+rem the H to restart ("leave"). On some PCs that last request never comes back
+rem (issue #286), so if dfu-util is still running %FW_GRACE% s after that line,
+rem or %FW_LIMIT% s in all, it is stopped.
+rem Sets FLASH to ok, stuck (written, but dfu-util had to be stopped) or fail.
+:flash
+set "FLASH=fail"
+set "FW_KILLED="
+set "FLOG=%~2"
+set /a "FW_T=0, FW_OKT=-1, FW_GRACE=15, FW_LIMIT=180"
+if exist "%FLOG%" del "%FLOG%" >nul 2>&1
+start "" /b dfu-util.exe -d 0483:df11 -a 0 -s 0x08000000:leave -D "%~1" > "%FLOG%" 2>&1
+<nul set /p "=  Working "
+:flash_wait
+>nul ping -n 2 127.0.0.1
+set /a FW_T+=1
+tasklist /nh /fi "imagename eq dfu-util.exe" 2>nul | find /i "dfu-util.exe" >nul
+if errorlevel 1 goto :flash_end
+<nul set /p "=."
+if !FW_OKT! lss 0 (
+  findstr /c:"File downloaded successfully" "%FLOG%" >nul 2>&1
+  if not errorlevel 1 set /a FW_OKT=FW_T
+)
+if !FW_OKT! geq 0 (
+  set /a "FW_AFTER=FW_T-FW_OKT"
+  if !FW_AFTER! geq !FW_GRACE! goto :flash_kill
+)
+if !FW_T! geq !FW_LIMIT! goto :flash_kill
+goto :flash_wait
+:flash_kill
+set "FW_KILLED=1"
+taskkill /f /im dfu-util.exe >nul 2>&1
+>nul ping -n 3 127.0.0.1
+:flash_end
+echo.
+findstr /c:"File downloaded successfully" "%FLOG%" >nul 2>&1
+if errorlevel 1 exit /b
+if defined FW_KILLED (set "FLASH=stuck") else set "FLASH=ok"
+exit /b

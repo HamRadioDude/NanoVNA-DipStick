@@ -37,6 +37,12 @@ Update mode is built into the chip and is not erased by this, so a failed
 install can normally be flashed again: put the H back in update mode and run
 install.bat (or restore.bat) again. There is still no warranty.
 
+If the window shows no change for several minutes after "Don't unplug the H",
+close it, unplug the H and switch it off and on. If DipStick Lite comes up,
+it is installed. If the screen stays dark, put the H back in update mode and
+run install.bat again. The %TEMP%\dipstick_flash.txt file holds what dfu-util
+said: paste it into your issue if you need help.
+
 Step-by-step guide, with pictures of what to expect:
   https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/INSTALL-Lite.md
 Help: open an issue at https://github.com/HamRadioDude/NanoVNA-DipStick/issues
