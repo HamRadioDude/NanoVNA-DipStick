@@ -42,7 +42,7 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
 #define DTM_OPEN       0x40
 #define DTM_VALID      0x80
 
-#define DT_LIST_MAX   12
+#define DT_LIST_MAX   13
 extern uint8_t dt_help_clipped;      // set by the last help page drawn if any of its text did not make it
 #define DT_COAX_LIST_MAX 12          // Cable Check selector: one row per coax type
 // Glyphs outside ASCII in the DipStick fonts
@@ -69,6 +69,7 @@ typedef struct {
   const char *band;            // e.g. "20m" or NULL
   int8_t cal;                  // 1 ok, 2 starter (approximate), 0 none, -1 not shown
   uint8_t help;                // a help page exists: tap the title for it
+  uint8_t rl;                  // show return loss in dB, keep model data in SWR
   uint8_t z75;                 // 75 ohm reference in use
   int8_t battery;              // percent, -1 unknown
   // keys along the bottom (up to 5, last one is the main action); NULL = unused.
@@ -220,5 +221,6 @@ int dt_key_at(const dt_model_t *m, int x);
 
 // Number formatting without printf (keeps float printf code out of flash)
 char *dt_fmt_uint(char *p, uint32_t v);
+char *dt_fmt_match(char *p, float swr, bool rl);
 char *dt_fmt_fixed(char *p, float v, int decimals);
 char *dt_fmt_freq(char *p, uint32_t hz);     // "14.050 MHz", "595 kHz"

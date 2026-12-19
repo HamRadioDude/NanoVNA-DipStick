@@ -11,6 +11,8 @@
  * GPL v3 or later, like the rest of the firmware.
  */
 
+#include "dt_rl.h"
+
 // Settings kept in the config's spare bytes (same places as the H4 build)
 #define L_CFG_FLAGS  config._reserved[1]
 #define L_CFG_BAND   config._reserved[2]   // last band used + 1 (0 = none); bit5 power-on menu; bit7 ITU with FLAGS 0x04
@@ -19,6 +21,8 @@
 #define L_FLAG_JOG_REV 0x02                // jog direction reversed
 #define L_FLAG_ITU0    0x04                // ITU region bit 0 (shared with H4)
 #define L_FLAG_METRES  0x20
+#define L_BAND_RL      0x40               // free on Lite, preserved by band and ITU changes
+#define L_RL           (L_CFG_BAND & L_BAND_RL)
 #define L_BAND_ITU1    0x80
 #define L_BAND_PWR_MENU 0x20               // power on to the menu, not the last band (free on Lite: the H4 keeps custom VF bits here)
 
@@ -60,11 +64,11 @@ enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL
 #endif
 // One table for both lists: the main menu is the entries up to Settings, and
 // the Settings list is the ones after it (LM_GEN on), as on the H4 (issue #97)
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_SET, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_SET, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_DISPLAY, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 #define LM_MAIN_N  LM_GEN                  // entries on the main menu
 #define LM_SET_N   (LM_COUNT - LM_GEN)     // entries under Settings
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Settings", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Settings", "Generator", "Screen", "Jog", "Power on", "ITU region", "Display value", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -723,7 +727,7 @@ static void l_list(const char *title, int n, const char *(*label)(int), const ch
   if (L.top + L_ROWS < n) l_text(L_W - 8, sy + 6, 2, 1, C_ACCENT, C_BG, "MORE BELOW");
 }
 
-static const char *l_menu_label(int i) { return l_menu[i]; }
+static const char *l_menu_label(int i) { return i == LM_CHART && L_RL ? "RL Chart" : l_menu[i]; }
 static const char *l_menu_value(int i) {
   static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
   if (i == LM_CHECK && dt_band >= 0) return dt_bands[dt_band].name;
@@ -733,6 +737,7 @@ static const char *l_menu_value(int i) {
   if (i == LM_JOG) return (L_CFG_FLAGS & L_FLAG_JOG_REV) ? "reversed" : "normal";
   if (i == LM_PWR) return (L_CFG_BAND & L_BAND_PWR_MENU) ? "menu" : "last band";
   if (i == LM_ITU) return dt_itu_name(dt_itu);
+  if (i == LM_DISPLAY) return L_RL ? "Return loss" : "SWR";
   if (i == LM_LINK) return VNA_MODE(VNA_MODE_CONNECTION) ? "serial port" : "USB";
   if (i == LM_DFU) return L.dfu_armed ? "press again" : "DFU mode";
   return NULL;
@@ -747,6 +752,25 @@ static const char *l_band_label(int i) { return dt_bands[i].name; }
 static const char *l_band_value(int i) { return dt_band_cal_slot(i) >= 0 ? NULL : "NO CAL"; }
 static const char *l_cal_label(int i) { return l_cal_ranges[i].name; }
 
+// All callers provide room for at least six characters including the terminator.
+static void l_match(char *b, float swr) {
+  if (!L_RL) {
+    if (swr < 10.0f) plot_printf(b, 6, "%.2f", ARG_F(swr)); else strcpy(b, "HIGH");
+  } else if (!(swr >= 1.0f)) strcpy(b, "-");
+  else if (!(swr < 200.0f)) strcpy(b, "<0.1");
+  else {
+    float db = dt_rl_db(swr);
+    if (db >= 80.0f) strcpy(b, ">80");
+    else plot_printf(b, 6, "%.1f", ARG_F(db));
+  }
+}
+
+static void l_marker_match(char *b, float swr) {
+  strcpy(b, L_RL ? "RL " : "SWR ");
+  l_match(b + strlen(b), swr);
+  if (L_RL) strcat(b, " dB");
+}
+
 // SWR value colour: green to 1.5, yellow to 2, red above
 static pixel_t l_swr_color(float swr) { return swr <= 1.5f ? C_GOOD : swr <= 2.0f ? C_ACCENT : C_BAD; }
 // A label on the left and a value on the right, small font
@@ -754,6 +778,11 @@ static void l_row(int y, const char *label, const char *value, pixel_t vc) {
   int lw = l_text(8, y, 0, 1, C_MUTED, C_BG, label);
   l_textf(L_W - 8, y, 2, 1, vc, C_BG, L_W - 24 - lw, value);   // the value's field ends where the label does
 }
+// Second grid line is always at SWR 2:1, labelled to one decimal in dB.
+static int l_rl_ref_y(int gy, int gh) {
+  return gy + gh - 2 - dt_rl_height(2.0f, gh - 3);
+}
+
 // SWR curve across the sweep, 1:1 at the bottom to top:1 at the top, drawn as
 // vertical spans. Each point's strip is cleared and its grid lines and marker
 // redrawn just before its span goes in, so a new sweep replaces the old curve
@@ -772,8 +801,12 @@ static void l_curve(int gx, int gy, int gw, int gh, float top, const int16_t *gr
     for (int k = 0; k < ng; k++) l_fill(x, grid[k], xe - x, 1, gcol[k]);
     if (mark >= x && mark < xe) l_fill(mark, gy, 1, gh, C_TEXT);
     float v = dt_swr_point(i);
-    if (!(v < top)) v = top;
-    int y = gy + gh - 2 - (int)((v - 1.0f) / (top - 1.0f) * (gh - 3));
+    int y = gy + gh - 2;
+    if (L_RL) y -= dt_rl_height(v, gh - 3);
+    else {
+      if (!(v < top)) v = top;
+      y -= (int)((v - 1.0f) / (top - 1.0f) * (gh - 3));
+    }
     int y0 = py < 0 ? y : (py < y ? py : y), y1 = py < 0 ? y : (py > y ? py : y);
     l_fill(x, y0, 2, y1 - y0 + 2, C_ACCENT);
     py = y;
@@ -788,7 +821,7 @@ static void l_check_screen(void) {
   uint8_t mode = !L.have ? 0 : !ok ? 1 : 2;          // the layout changes with these: draw it all
   if (mode != L.mode) l_live = false;
   L.mode = mode;
-  l_title("ANTENNA CHECK", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
+  l_title(L_RL ? "CHECK RL (dB)" : "ANTENNA CHECK", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
   if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   float t_swr = 99, t_r = 0, t_x = 0;
   if (ok) dt_at_freq(target, &t_swr, &t_r, &t_x);
@@ -798,18 +831,21 @@ static void l_check_screen(void) {
     l_text(8, 26, 0, 4, C_BAD, C_BG, "No load");
     l_text(8, 70, 0, 1, C_MUTED, C_BG, "Check the coax and connector.");
   } else {
-    if (t_swr < 10.0f) plot_printf(b, sizeof b, "%.2f", ARG_F(t_swr)); else strcpy(b, "HIGH");
+    l_match(b, t_swr);
     pixel_t c = l_swr_color(t_swr);
     l_textf(8, 26, 0, 5, c, C_BG, 166, b);
-    l_textf(L_W - 8, 28, 2, 2, c, C_BG, 64, t_swr <= 1.5f ? "GOOD" : t_swr <= 2.0f ? "OK" : "HIGH");
+    l_textf(L_W - 8, 28, 2, 2, c, C_BG, 64, t_swr <= 1.5f ? "GOOD" : t_swr <= 2.0f ? "OK" : L_RL ? "LOW" : "HIGH");
     if (l_cal_ok() && !(L.res.flags & 0x20)) l_draw_stars(L_W - 74, 58, l_stars(t_swr));
     else l_fill(L_W - 74, 58, 70, 10, C_BG);
   }
   int y = 88;
   if (!l_live) l_hline(y - 4, C_LINE);
   if (ok) {
-    plot_printf(b, sizeof b, "%.2f at %.3f", ARG_F(L.res.swr), ARG_F((float)L.res.f_dip / 1e6f));
-    l_row(y, "BEST SWR", b, C_TEXT); y += 14;
+    if (L_RL) l_match(b, L.res.swr);
+    else plot_printf(b, sizeof b, "%.2f", ARG_F(L.res.swr));
+    int len = strlen(b);
+    plot_printf(b + len, sizeof b - len, " at %.3f", ARG_F((float)L.res.f_dip / 1e6f));
+    l_row(y, L_RL ? "BEST RL" : "BEST SWR", b, C_TEXT); y += 14;
     plot_printf(b, sizeof b, "%.1f %c j%.1f", ARG_F(t_r), t_x < 0 ? '-' : '+', ARG_F(t_x < 0 ? -t_x : t_x));
     l_row(y, "Z AT TARGET", b, C_TEXT); y += 14;
   } else y += 28;
@@ -832,17 +868,17 @@ static void l_check_screen(void) {
     else if (pct < 0.3f)         strcpy(b, "ON TARGET");
     else plot_printf(b, sizeof b, "%s %.1f%%", ratio < 1.0f ? "SHORTEN" : "LENGTHEN", ARG_F(pct));
     ac = pct < 0.3f && !(L.res.flags & 0x03) ? C_GOOD : C_ACCENT;
-    if (L.res.flags & 0x03) sub = "The dip is outside the sweep.";
-  } else if (ok) { strcpy(b, "NO DIP"); sub = "Dummy load, lossy coax or broadband."; }
+    if (L.res.flags & 0x03) sub = L_RL ? "The peak is outside the sweep." : "The dip is outside the sweep.";
+  } else if (ok) { strcpy(b, L_RL ? "NO PEAK" : "NO DIP"); sub = "Dummy load, lossy coax or broadband."; }
   l_textf(8, y, 0, 2, ac, C_BG, L_W - 16, b);
   l_textf(8, y + 24, 0, 1, C_MUTED, C_BG, L_W - 16, sub);
   // SWR across the band, 1:1 to 3:1, with the target marked
   int gx = 20, gy = 188, gw = L_W - 28, gh = 80;
-  const int16_t grid[2] = {(int16_t)(gy + gh - 1), (int16_t)(gy + gh / 2)};   // 1:1, 2:1
+  const int16_t grid[2] = {(int16_t)(gy + gh - 1), (int16_t)(L_RL ? l_rl_ref_y(gy, gh) : gy + gh / 2)};   // 1:1, 2:1
   const pixel_t gcol[2] = {C_LINE, C_LINE};
   if (!l_live) {
-    l_text(8, gy, 0, 1, C_MUTED, C_BG, "3");
-    l_text(8, gy + gh / 2 - 5, 0, 1, C_MUTED, C_BG, "2");
+    l_text(L_RL ? 4 : 8, gy, 0, 1, C_MUTED, C_BG, L_RL ? "30" : "3");
+    l_text(L_RL ? 1 : 8, grid[1] - 5, 0, 1, C_MUTED, C_BG, L_RL ? "9.5" : "2");
   }
   if (L.have && sweep_points > 1) {
     int mark = -1;
@@ -855,14 +891,14 @@ static void l_check_screen(void) {
 
 static void l_tune_screen(void) {
   char b[32];
-  l_title("TUNE MODE", NULL);
+  l_title(L_RL ? "TUNE RL (dB)" : "TUNE MODE", NULL);
   if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
-  if (L.tune_swr > 0 && L.tune_swr < 10.0f) {
-    plot_printf(b, sizeof b, "%.2f", ARG_F(L.tune_swr));
+  if (L.tune_swr > 0 && (L_RL || L.tune_swr < 10.0f)) {
+    l_match(b, L.tune_swr);
     l_textf(8, 26, 0, 5, l_swr_color(L.tune_swr), C_BG, 166, b);
-  } else l_textf(8, 26, 0, 5, C_BAD, C_BG, 166, "HIGH");
+  } else l_textf(8, 26, 0, 5, C_BAD, C_BG, 166, L_RL ? "-" : "HIGH");
   b[0] = 0;
-  if (L.tune_best > 0) plot_printf(b, sizeof b, "best %.2f", ARG_F(L.tune_best));
+  if (L.tune_best > 0) { strcpy(b, "best "); l_match(b + 5, L.tune_best); }
   l_textf(L_W - 8, 32, 2, 1, C_MUTED, C_BG, 70, b);
   int y = 88;
   if (!l_live) l_hline(y - 4, C_LINE);
@@ -877,36 +913,45 @@ static void l_tune_screen(void) {
   int mx = 8, my = 200, mw = L_W - 16, mh = 24;
   float v = L.tune_swr > 0 ? L.tune_swr : 3.0f;
   if (!(v < 3.0f)) v = 3.0f;
-  int w = (int)((v - 1.0f) / 2.0f * mw);
+  int w = L_RL ? dt_rl_height(L.tune_swr, mw) : (int)((v - 1.0f) / 2.0f * mw);
   if (w < 2) w = 2;
   if (w > mw) w = mw;
   l_fill(mx, my - 3, mw, 3, C_BG); l_fill(mx, my + mh, mw, 3, C_BG);   // old best marker ends
   l_fill(mx, my, w, mh, l_swr_color(v));                               // bar, then the rest: no clear first
   if (w < mw) l_fill(mx + w, my, mw - w, mh, C_KEY);
-  if (L.tune_best > 0 && L.tune_best < 3.0f) l_fill(mx + (int)((L.tune_best - 1.0f) / 2.0f * mw), my - 3, 2, mh + 6, C_TEXT);
-  l_text(mx, my + mh + 4, 0, 1, C_MUTED, C_BG, "1"); l_text(mx + mw / 4, my + mh + 4, 1, 1, C_MUTED, C_BG, "1.5");
-  l_text(mx + mw / 2, my + mh + 4, 1, 1, C_MUTED, C_BG, "2"); l_text(mx + mw, my + mh + 4, 2, 1, C_MUTED, C_BG, "3+");
+  if (L_RL) {
+    if (L.tune_best > 0) l_fill(mx + dt_rl_height(L.tune_best, mw - 2), my - 3, 2, mh + 6, C_TEXT);
+    static const char *const ticks[] = {"0", "10", "20", "30+"};
+    for (int i = 0; i < 4; i++)
+      l_text(mx + mw * i / 3, my + mh + 4, i == 0 ? 0 : i == 3 ? 2 : 1, 1, C_MUTED, C_BG, ticks[i]);
+  } else {
+    if (L.tune_best > 0 && L.tune_best < 3.0f) l_fill(mx + (int)((L.tune_best - 1.0f) / 2.0f * mw), my - 3, 2, mh + 6, C_TEXT);
+    l_text(mx, my + mh + 4, 0, 1, C_MUTED, C_BG, "1"); l_text(mx + mw / 4, my + mh + 4, 1, 1, C_MUTED, C_BG, "1.5");
+    l_text(mx + mw / 2, my + mh + 4, 1, 1, C_MUTED, C_BG, "2"); l_text(mx + mw, my + mh + 4, 2, 1, C_MUTED, C_BG, "3+");
+  }
   l_keys_plain("MENU", "STEP", "-", "+");
 }
 
 #define L_CHART_X 22
 #define L_CHART_W (L_W - L_CHART_X - 8)
+static void l_chart_grid(int gy, int gh, int16_t *grid, pixel_t *gcol) {
+  static const char *const ratios[] = {"1", "2", "3", "4"};
+  static const char *const db[] = {"0", "9.5", "20", "30"};
+  for (int k = 0; k < 4; k++) {
+    grid[k] = L_RL && k == 1 ? l_rl_ref_y(gy, gh) : gy + gh - 1 - k * (gh - 1) / 3;
+    gcol[k] = k == 1 ? C_MUTED : C_LINE;
+    if (!l_live)
+      l_text(L_CHART_X - (L_RL ? 3 : 6), grid[k] - 5, 2, 1, C_MUTED, C_BG, L_RL ? db[k] : ratios[k]);
+  }
+}
+
 static void l_chart_screen(void) {
   char b[40];
-  l_title("SWR CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
+  l_title(L_RL ? "RL CHART (dB)" : "SWR CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
   int gx = L_CHART_X, gy = 50, gw = L_CHART_W, gh = 220, n = sweep_points;
   int16_t grid[4]; pixel_t gcol[4];
-  for (int k = 1; k <= 4; k++) {                               // 1 to 4 : 1
-    grid[k - 1] = gy + gh - 1 - (k - 1) * (gh - 1) / 3;
-    gcol[k - 1] = k == 2 ? C_MUTED : C_LINE;
-  }
-  if (!l_live) {
-    l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
-    for (int k = 0; k < 4; k++) {
-      plot_printf(b, sizeof b, "%d", k + 1);
-      l_text(gx - 6, grid[k] - 5, 2, 1, C_MUTED, C_BG, b);
-    }
-  }
+  if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  l_chart_grid(gy, gh, grid, gcol);
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
   if (L.have && n > 1) {
@@ -914,7 +959,7 @@ static void l_chart_screen(void) {
     float v = dt_swr_point(L.marker);
     plot_printf(b, sizeof b, "%.3f MHz", ARG_F((float)getFrequency(L.marker) / 1e6f));
     l_textf(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, 100, b);
-    if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", ARG_F(v)); else strcpy(b, "SWR HIGH");
+    l_marker_match(b, v);
     l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
   } else for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]);
   l_keys("MENU", "BAND-", "BAND+", "BANDS");
@@ -1031,7 +1076,7 @@ static void l_smith_screen(void) {
     float d = (1.0f - re) * (1.0f - re) + im * im, v = dt_swr_point(L.marker);
     plot_printf(b, sizeof b, "%.3f MHz", ARG_F((float)getFrequency(L.marker) / 1e6f));
     l_textf(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, 100, b);
-    if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", ARG_F(v)); else strcpy(b, "SWR HIGH");
+    l_marker_match(b, v);
     l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
     if (d > 1e-6f) {
       float r = 50.0f * (1.0f - re * re - im * im) / d, x = 100.0f * im / d;
@@ -1060,15 +1105,8 @@ static void l_hf_screen(void) {
   // SWR 1 to 4 over 1.5-31 MHz, the same chart geometry as SWR Chart (taps too)
   int gx = L_CHART_X, gy = 50, gw = L_CHART_W, gh = 120, n = sweep_points;
   int16_t grid[4]; pixel_t gcol[4];
-  for (int k = 1; k <= 4; k++) {
-    grid[k - 1] = gy + gh - 1 - (k - 1) * (gh - 1) / 3;
-    gcol[k - 1] = k == 2 ? C_MUTED : C_LINE;
-  }
+  l_chart_grid(gy, gh, grid, gcol);
   if (!l_live) {
-    for (int k = 0; k < 4; k++) {
-      plot_printf(b, sizeof b, "%d", k + 1);
-      l_text(gx - 6, grid[k] - 5, 2, 1, C_MUTED, C_BG, b);
-    }
     // The HF bands as marks under the chart
     for (int k = 0; k < L_HF_BANDS; k++) {
       int x0 = gx + (int)((float)(dt_band_lo(k) - L_HF_LO) / (L_HF_HI - L_HF_LO) * (gw - 2));
@@ -1085,14 +1123,15 @@ static void l_hf_screen(void) {
   float v = dt_swr_point(L.marker);
   plot_printf(b, sizeof b, "%.3f MHz", ARG_F((float)getFrequency(L.marker) / 1e6f));
   l_textf(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, 100, b);
-  if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", ARG_F(v)); else strcpy(b, "SWR HIGH");
+  l_marker_match(b, v);
   l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
   // Best SWR in each band, two columns of five
   for (int k = 0; k < L_HF_BANDS; k++) {
     int x = k < 5 ? 8 : 124, y = 198 + (k % 5) * 16;
     float s = l_hf_best(k);
     l_text(x, y, 0, 1, C_MUTED, C_BG, dt_bands[k].name);   // every time: the first full redraw has no sweep yet
-    if (s < 10.0f) plot_printf(b, sizeof b, "%.1f", ARG_F(s)); else strcpy(b, "HIGH");
+    if (L_RL) l_match(b, s);
+    else if (s < 10.0f) plot_printf(b, sizeof b, "%.1f", ARG_F(s)); else strcpy(b, "HIGH");
     l_textf(x + 104, y, 2, 1, s < 10.0f ? l_swr_color(s) : C_BAD, C_BG, 50, b);
   }
   l_keys("MENU", NULL, NULL, "CHECK");
@@ -1370,6 +1409,7 @@ static void l_select(void) {
           L.dirty = true;
           break;
         }
+        case LM_DISPLAY: L_CFG_BAND ^= L_BAND_RL; config_save(); L.dirty = true; break;
         case LM_LINK:  apply_VNA_mode(VNA_MODE_CONNECTION, VNA_MODE_TOGGLE); config_save(); L.dirty = true; break;   // also moves the shell over
         case LM_TOUCH:
           // Started by a tap, the finger is still on the row: let it lift first, or the

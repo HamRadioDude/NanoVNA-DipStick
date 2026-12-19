@@ -264,6 +264,14 @@ owner to try, with ukbodypilot credited as the port's author.
 
 ## Features
 
+In builds from this source, choose **Settings → Display value → Return loss**
+to read the antenna match in dB. The choice is saved. SWR remains the default.
+Higher return loss means a better match. Look for a peak on the 0–30 dB
+chart. The marker shows the value even above the chart range. The 2:1 SWR
+bandwidth corresponds to 9.54 dB, and the same match ratings apply in both
+modes. Saved results use SWR rounded to hundredths, so their converted values
+are approximate. A saved 1.00 reads as **>52 dB**.
+
 - **Portrait, ports on top**, like a handheld analyzer. Big, smooth text
   (Atkinson Hyperlegible) that's easy to read at arm's length.
 - **Calibration wizard**: an arrow points at PORT 1, then OPEN, SHORT, LOAD.

@@ -1023,6 +1023,24 @@ int main(int argc, char **argv) {
     cab_end = 1; L.cx_step = 0;
     attached = PART_ANTENNA; l_go(LV_MENU, 0);
   }
+  {
+    l_go(LV_SETTINGS, LM_DISPLAY - LM_GEN);
+    int saves = config_saves;
+    expect("Lite defaults to SWR", !L_RL);
+    push(); screen("rl_setting");
+    expect("Lite saved RL", config_saves > saves && L_RL && !strcmp(l_menu_label(LM_CHART), "RL Chart"));
+    char b[12];
+    l_match(b, 2); expect("Lite 2:1 in dB", !strcmp(b, "9.5"));
+    l_match(b, 1); expect("Lite perfect match", !strcmp(b, ">80"));
+    l_open_band(5); l_go(LV_CHECK, 0); loop_once(); loop_once(); screen("rl_check");
+    expect("opening a band keeps RL", L_RL);
+    l_go(LV_CHART, 0); loop_once(); screen("rl_chart");
+    l_tune_open(); loop_once(); loop_once(); screen("rl_tune");
+    l_tune_leave(); l_hf_open(); loop_once(); loop_once(); screen("rl_hf");
+    expect("RL overview uses HF calibration", L.hf_ok);
+    l_back(); l_go(LV_SETTINGS, LM_DISPLAY - LM_GEN); push();
+    expect("Lite back to SWR", !L_RL);
+  }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
