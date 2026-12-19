@@ -265,6 +265,7 @@ int dt_mode_cycle(int dir) {
 
 #define DT_SWR_OK      2.0f
 #define DT_FLAT_DELTA  0.05f
+#define DT_OPEN_SWR    50.0f // best SWR above this everywhere: nothing connected (Tune Mode uses the same limit)
 
 static struct {
   freq_t f_dip;
@@ -300,7 +301,7 @@ static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
   }
   dt.flags = DT_VALID;
   dt.swr = smin;
-  if (vna_isinff(smin)) {                            // nothing usable to measure
+  if (smin > DT_OPEN_SWR) {                          // nothing usable to measure (infinite SWR counts); an open port at GHz is huge but finite
     dt.flags |= DT_OPEN;
     return;
   }
