@@ -14,6 +14,11 @@ typedef struct {
 
 #define RF_SI5351_FOUND 1
 #define RF_ADC_RUNNING  2
+#ifdef DT_FV2_REVC
+#define RF_LF_LIMIT 138000000u            /* Rev.C: keep Si5351 through 137.5 MHz (avoids ADF4351 d=5 >4.32 GHz VCO) */
+#else
+#define RF_LF_LIMIT 135000000u            /* below this the Si5351 is the source */
+#endif
 int  rf_init(void);                       /* returns RF_* flags */
 void rf_set_freq(uint32_t hz);            /* 50 kHz .. 3 GHz; waits for the source to settle */
 void rf_measure(rf_meas_t *m, uint32_t nsamp);   /* nsamp is a multiple of 10 (1500 = 1 ms; Rev.C 750) */

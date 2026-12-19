@@ -280,6 +280,11 @@ static void apply_error_term(float d[2], float c[3][2]) {
   d[0] = (mr * er + mi * ei) / sq;
   d[1] = (mi * er - mr * ei) / sq;
 }
+#ifdef DT_FV3
+#define CAL_SPLIT_HZ 23500000u
+#elif !defined(DT_F1)
+#define CAL_SPLIT_HZ RF_LF_LIMIT
+#endif
 // Error terms at f, from the stored calibration's own frequency grid
 static void cal_interpolate(freq_t f, float c[3][2]) {
   int n = cal_sweep_points, i = 0;
@@ -292,6 +297,11 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
     i = (int)(pos / span);
     t = (float)(uint32_t)(pos % span) / (float)span;
     if (i > n - 2) { i = n - 2; t = 1; }
+#ifdef CAL_SPLIT_HZ
+    freq_t fa = cal_frequency0 + (freq_t)((uint64_t)span * (uint32_t)i / (uint32_t)(n - 1));
+    freq_t fb = cal_frequency0 + (freq_t)((uint64_t)span * (uint32_t)(i + 1) / (uint32_t)(n - 1));
+    if (fa < CAL_SPLIT_HZ && fb >= CAL_SPLIT_HZ) t = f < CAL_SPLIT_HZ ? 0.0f : 1.0f;
+#endif
   }
   for (int k = 0; k < 3; k++)
     for (int j = 0; j < 2; j++) {

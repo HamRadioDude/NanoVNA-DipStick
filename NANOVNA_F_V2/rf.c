@@ -37,7 +37,7 @@
 
 #define XTAL     24000000u
 #define IF_HZ    150000u
-#define LF_LIMIT 135000000u      /* below this the Si5351 is the source */
+#define LF_LIMIT RF_LF_LIMIT     /* below this the Si5351 is the source */
 
 /* ---------------- Si5351 over bit-banged I2C ---------------- */
 #define SCL_H() PIN_HI(GPIOB, 8)
@@ -174,7 +174,7 @@ static void syn_off(void) {
 }
 static void syn_set(uint32_t f) {
   uint32_t d = 0;                                   /* output divider 2^d: the VCO runs at 2.2 .. 4.4 GHz */
-  while (d < 6 && f <= (2200000000u >> d)) d++;
+  while (d < 6 && f + IF_HZ < (2200000000u >> d)) d++;
   uint32_t r4 = 0x00855034u | (d << 20) | (f >= 1200000000u ? 8 : 0);   /* more output level higher up */
   uint32_t k = (uint32_t)((((uint64_t)f << d) + SYN_STEP / 2) / SYN_STEP);
   for (int n = 0; n < 2; n++, k += (IF_HZ / SYN_STEP) << d) {           /* signal, then signal + 150 kHz */
