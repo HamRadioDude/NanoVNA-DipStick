@@ -52,6 +52,10 @@ char *dt_fmt_uint(char *p, uint32_t v) {
 }
 
 char *dt_fmt_fixed(char *p, float v, int decimals) {
+#ifdef DT_DEEPVNA
+  if (isnan(v)) { memcpy(p, "--", 3); return p + 2; }
+  if (isinf(v)) { if (v < 0) *p++ = '-'; memcpy(p, "INF", 4); return p + 3; }
+#endif
   if (v < 0) { *p++ = '-'; v = -v; }
   // Cap the size: an infinite or huge value (R and X near an open) would make the cast below
   // undefined and the text longer than the buffers it goes into. Nothing shown needs more.
@@ -854,6 +858,12 @@ static void build_cal_step(const dt_model_t *m) {
     dt_rect(35, y + 31, 2, 2, T->bg);
     const char *msg = NULL;
     int warn = m->cal_warn;
+#ifdef DT_DEEPVNA
+    if (warn == 6 || warn == 7) {
+      dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, warn == 6 ? "Measurement failed" : "Invalid calibration");
+      msg = warn == 6 ? "Check the connection and measure again." : "Redo OPEN and repeat all three steps.";
+    } else
+#endif
     if (warn == 4) {
       bool alike = m->cal_step == 2;                 // found at the LOAD step: which of the two was wrong is not known
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, alike ? "OPEN and LOAD match" : "OPEN read like a LOAD");
@@ -885,16 +895,32 @@ static void build_cal_step(const dt_model_t *m) {
 static void build_cal_done(const dt_model_t *m) {
   char b[48], *p;
   status_bar(m);
+#ifdef DT_DEEPVNA
+  if (m->cal_save_bad == 2) {
+    dt_frame(18, 40, 48, 48, 3, T->warn);
+    dt_text(80, 40, &dt_font_title, T->warn, DT_LEFT, "Recovery pending");
+    wrap(18, 112, DT_W - 36, &dt_font_body, T->para,
+         "New calibration is safe in the journal. Restart to retry the slot write. Do not update firmware until recovery succeeds.", 18);
+    soft_keys(m);
+    return;
+  }
+#endif
   if (m->cal_save_bad) {                      // flash did not hold it: say so plainly
     dt_frame(18, 40, 48, 48, 3, T->warn);
     dt_rect(39, 50, 6, 18, T->warn);           // drawn "!" (the title font has no '!')
     dt_rect(39, 73, 6, 6, T->warn);
     dt_text(80, 40, &dt_font_title, T->warn, DT_LEFT, "Not saved");
+#ifdef DT_DEEPVNA
+    dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, "Flash write or verify failed");
+    wrap(18, 112, DT_W - 36, &dt_font_body, T->para,
+         "Previous session restored. A pending journal may need recovery. REDO to retry calibration.", 18);
+#else
     dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, DT_SMALL ? "Flash didn't keep it" : "Measured, but flash didn't keep it");
     wrap(18, 112, DT_W - 36, &dt_font_body, T->para, DT_SMALL
          ? "The calibration works until you switch off, but it did not save. Try once more; if it fails again, please open an issue on GitHub." :
          "The calibration works until you switch off, but it did not save. On H4s whose chip reports 128 KB of flash, "
          "the upper flash is not guaranteed. Try once more; if it fails again, please open an issue on GitHub.", 18);
+#endif
     soft_keys(m);
     return;
   }
@@ -965,7 +991,9 @@ static void build_about(const dt_model_t *m) {
   dt_hline(0, y, DT_W, 1, T->border);
   y += 10;
   y += wrap(18, y, DT_W - 36, &dt_font_body, T->para,
-#if defined(DT_F1)
+#if defined(DT_DEEPVNA)
+            "Free and open source (GPL). Experimental build of the NanoVNA-F V2 port for the DeepVNA 101; DipStick was built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;
+#elif defined(DT_F1)
             "Free and open source (GPL). Experimental build for the original NanoVNA-F, using its maker's published drivers (BH5HNU); DipStick was built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;
 #elif defined(DT_FV3)
             "Free and open source (GPL). Experimental build of the NanoVNA-F V2 port for the NanoVNA-F V3; DipStick was built on NanoVNA-D by DiSlord, from the original NanoVNA by edy555.", 18) + 8;
@@ -1406,6 +1434,9 @@ static void build_cable(const dt_model_t *m) {
   const char *msg =
 #if DT_SMALL
       // 2.8": two lines fit above the keys; wrap() drops the rest
+#ifdef DT_DEEPVNA
+      m->cab_nocal == 2 ? "RF ERROR: measure again." :
+#endif
       m->cab_nocal ? "Calibrate first: Calibrate > HF all bands." :
       (m->cab_flags & 0x04) ? "The far end is loaded: disconnect the antenna or load and measure again." :
       alias ? "Too long for this sweep. Check very long runs in sections." :
@@ -1413,6 +1444,9 @@ static void build_cable(const dt_model_t *m) {
       shorted ? "Reads as a short. If the far end is open, look for a fault at this distance." :
       "Loss is one way, through the whole cable.";
 #else
+#ifdef DT_DEEPVNA
+      m->cab_nocal == 2 ? "RF ERROR: measurement failed. Try again." :
+#endif
       m->cab_nocal ? "Needs a calibration first: Calibrate > HF all bands (and VHF/UHF for short cables and 146 MHz loss)." :
       (m->cab_flags & 0x04) ? "Most of the signal is soaked up at the far end: an antenna or load is still connected. Disconnect it and measure again." :
       alias ? "Longer than this sweep can follow. Try again: very long runs may need to be checked in sections." :

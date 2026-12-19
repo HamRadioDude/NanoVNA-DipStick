@@ -24,10 +24,19 @@
  * Different: the backlight is on PA2 and PA10 is the buzzer; the screen is always reset (PD13)
  * before its ID is read; settings go in the space after the program, as on Rev.C, because
  * the size of this unit's flash is not known.
+ *
+ * DeepVNA 101, HW3.2 (DT_DEEPVNA, not DT_F1): run on a real unit (screen ID 00 07 00). Deepelec's
+ * NanoVNA-F descendant: the same screen bus, touch, flash-chip and battery pins as the F V2, a
+ * 512 KB part at 73.728 MHz from a 12.288 MHz crystal (checked at start-up, see hw_clock_init),
+ * a rotary encoder instead of three keys (A PC7, B PC9 to ground, push PC8 to 3.3 V), the
+ * backlight on PA2, PA15 high (it switches the battery divider on), and its own three screen
+ * panels (deepvna_lcd.h), from what the stock firmware 1.0.5 sends, recorded in an emulator.
  */
 #include <string.h>
 #include "hw.h"
-#ifndef DT_FV2_REVC
+#if defined(DT_DEEPVNA)
+#include "deepvna_lcd.h"
+#elif !defined(DT_FV2_REVC)
 #include "otm8009a_init.h"
 #include "lcd_panels.h"
 #endif
@@ -51,6 +60,48 @@
 #define LCD_DAT (*(volatile uint16_t *)0x60020000)
 
 uint32_t cpu_hz = 8000000;
+int hw_xtal_khz;
+
+#ifdef DT_DEEPVNA
+/* The crystal's frequency in kHz, from the core clock (PLL = mul x crystal) counted against the
+   internal 8 MHz oscillator: the clock output (MCO, PA8) gives out the internal oscillator and
+   timer 1 counts it on its channel 1 input, which is the same pin. PA8 is an LED on the
+   NanoVNA-F; it flickers for a millisecond. 0 = could not tell. */
+#define RCC_APB2ENR_ REG(0x40021018)
+#define TIM1_CR1   REG(0x40012C00)
+#define TIM1_SMCR  REG(0x40012C08)
+#define TIM1_CCMR1 REG(0x40012C18)
+#define TIM1_CCER  REG(0x40012C20)
+#define TIM1_CNT   REG(0x40012C24)
+#define TIM1_PSC   REG(0x40012C28)
+#define TIM1_ARR   REG(0x40012C2C)
+#define TIM1_EGR   REG(0x40012C14)
+static int xtal_khz(int mul) {
+  RCC_APB2ENR_ |= (1u << 11) | (1u << 2) | 1u;     /* TIM1, GPIOA, AFIO */
+  pin_mode(GPIOA, 8, PM_AF50);
+  RCC_CFGR = (RCC_CFGR & ~(7u << 24)) | (5u << 24); /* MCO = internal oscillator */
+  TIM1_CR1 = 0;
+  TIM1_PSC = 0; TIM1_ARR = 0xFFFF;
+  TIM1_CCMR1 = 1;                                   /* channel 1 = input TI1, no filter */
+  TIM1_CCER = 0;                                    /* rising edges */
+  TIM1_SMCR = (5u << 4) | 7u;                       /* clocked by TI1FP1 */
+  TIM1_EGR = 1;
+  TIM1_CR1 = 1;
+  /* 36000 core clocks: 0.5 ms at 72 MHz */
+  uint32_t c0 = TIM1_CNT & 0xFFFF;
+  SYST_CVR = 0;
+  uint32_t s0 = SYST_CVR, n = 0, last = s0, rvr = SYST_RVR + 1;
+  while (n < 36000u) { uint32_t now = SYST_CVR; n += last >= now ? last - now : last + rvr - now; last = now; }
+  uint32_t edges = ((TIM1_CNT & 0xFFFF) - c0) & 0xFFFF;
+  TIM1_CR1 = 0; TIM1_SMCR = 0;
+  RCC_CFGR &= ~(7u << 24);                          /* MCO off */
+  PIN_LO(GPIOA, 8); pin_mode(GPIOA, 8, PM_OUT2);
+  if (edges < 500u) return 0;
+  /* core clock = mul x crystal; edges = 8 MHz x 36000 / core clock */
+  uint32_t core_khz = 8000u * 36000u / edges;       /* in kHz */
+  return (int)(core_khz / (uint32_t)mul);
+}
+#endif
 
 #ifdef DT_F1
 /* ---- the knob on hardware 3.2 (DeepVNA 101) ----
@@ -140,7 +191,25 @@ int hw_clock_init(void) {
   FLASH_ACR = 0x12;
   RCC_CR |= 1u << 16;                           /* crystal on */
   if (wait_set(&RCC_CR, 1u << 17, 1u << 17, 3000000)) {
-#ifdef DT_F1
+#if defined(DT_DEEPVNA)
+    /* 12.288 MHz x 6 = 73.728 MHz, the stock clock plan (the maker's source: HSE_VALUE 12288000,
+       PLL x 6); APB1 /2, APB2 /1, ADC = APB2 /6 = 12.3 MHz. The codec's 48 kHz comes from this
+       clock, so the crystal is checked against the internal 8 MHz oscillator (+-3 %): anything
+       far from 12.288 MHz stops at start-up instead of measuring wrong. */
+    RCC_CFGR = (4u << 18) | (1u << 16) | (4u << 8) | (2u << 14);
+    RCC_CR |= 1u << 24;
+    if (wait_set(&RCC_CR, 1u << 25, 1u << 25, 3000000)) {
+      RCC_CFGR |= 2;
+      if (wait_set(&RCC_CFGR, 0xC, 8, 3000000)) {
+        systick(73728000);
+        int k = xtal_khz(6);
+        hw_xtal_khz = k ? k : 12288;
+        if (k == 0 || (k > 11900 && k < 12700)) return 1;   /* not measurable: trust the stock plan */
+      }
+      RCC_CFGR &= ~3u;
+      wait_set(&RCC_CFGR, 0xC, 0, 2000000);
+    }
+#elif defined(DT_F1)
     /* Original NanoVNA-F: 12.288 MHz x 6 = 73.728 MHz, APB1 /2, APB2 /2, ADC = APB2 /4 = 9.2 MHz,
        the stock firmware's own clock plan (public source, main.c) */
     RCC_CFGR = (4u << 18) | (1u << 16) | (4u << 8) | (4u << 11) | (1u << 14);
@@ -200,7 +269,26 @@ void hw_gpio_init(void) {
   FSMC_BCR1 = 0x00001011;
   FSMC_BTR1 = 0x0FF00FF6;
   FSMC_BWTR1 = 0x0FFFFFFF;
-#ifdef DT_F1
+#if defined(DT_DEEPVNA)
+  /* Backlight PA2 (timer 2 channel 3 in the stock firmware): on; backlight_set() dims it */
+  PIN_HI(GPIOA, 2); pin_mode(GPIOA, 2, PM_OUT2);
+  /* PD12: the stock firmware runs timer 4 channel 1 there, very likely the buzzer: held low */
+  PIN_LO(GPIOD, 12); pin_mode(GPIOD, 12, PM_OUT2);
+  /* Outputs the stock firmware sets at start-up and leaves that way (what they do is not known):
+     PB0 high, PB1 low, PC5 low; PA15 high: it switches the battery divider's ground leg on (found by the DipStick project, issue #52). PA8 is the NanoVNA-F's LED. */
+  PIN_HI(GPIOB, 0); pin_mode(GPIOB, 0, PM_OUT2);
+  PIN_LO(GPIOB, 1); pin_mode(GPIOB, 1, PM_OUT2);
+  PIN_LO(GPIOC, 5); pin_mode(GPIOC, 5, PM_OUT2);
+  PIN_HI(GPIOA, 15); pin_mode(GPIOA, 15, PM_OUT2);
+  PIN_LO(GPIOA, 8); pin_mode(GPIOA, 8, PM_OUT2);
+  /* Encoder A PC7 and B PC9 with pull-ups (to ground when closed); push PC8 with pull-down (pressed = high) */
+  G_BSRR(GPIOC) = (1u << 7) | (1u << 9) | (1u << (8 + 16));
+  pin_mode(GPIOC, 7, PM_IN_PUD); pin_mode(GPIOC, 8, PM_IN_PUD); pin_mode(GPIOC, 9, PM_IN_PUD);
+  /* Touch chip select PD6 and flash chip select PE1: both idle (high) */
+  PIN_HI(GPIOD, 6); pin_mode(GPIOD, 6, PM_OUT2);
+  PIN_HI(GPIOE, 1); pin_mode(GPIOE, 1, PM_OUT2);
+  return;
+#elif defined(DT_F1)
   /* Original NanoVNA-F: the backlight (PA2, dimmed by timer 2 in the stock firmware) is left exactly as
      the bootloader set it. PA10 is the buzzer: kept low. */
   PIN_LO(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT2);
@@ -234,6 +322,71 @@ void hw_gpio_init(void) {
   PIN_HI(GPIOE, 1); pin_mode(GPIOE, 1, PM_OUT2);
 }
 
+#ifdef DT_DEEPVNA
+/* ---- the rotary encoder: an interrupt on each edge of A (PC7) and B (PC9) ---- */
+#define EXTI_IMR  REG(0x40010400)
+#define EXTI_RTSR REG(0x40010408)
+#define EXTI_FTSR REG(0x4001040C)
+#define EXTI_PR   REG(0x40010414)
+#define AFIO_EXTICR2 REG(0x4001000C)
+#define AFIO_EXTICR3 REG(0x40010010)
+#define NVIC_ISER0 REG(0xE000E100)
+#define ENC_QUEUE 1                           /* clicks that may wait, as in the DT_F1 test 7 build: with 2, as in
+                                                 test 6, owners still saw two steps after they stopped (issue #52) */
+static volatile int8_t enc_steps;
+static uint8_t enc_prev = 3;
+static int8_t enc_acc;
+void EXTI9_5_IRQHandler(void) {
+  EXTI_PR = 0x3E0u;                           /* lines 9..5: only 7 and 9 are enabled, but clear them all */
+  uint32_t idr = G_IDR(GPIOC);
+  uint8_t ab = (uint8_t)(((idr >> 7) & 1) | (((idr >> 9) & 1) << 1));
+  /* quarter steps: +1 one way, -1 the other, 0 for no change or a skipped state */
+  static const int8_t q[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+  enc_acc += q[(enc_prev << 2) | ab];
+  enc_prev = ab;
+  if (ab == 3) {                              /* both open: the detent */
+    /* at most ENC_QUEUE clicks wait; a turn the other way drops what was waiting */
+    if (enc_acc >= 2) enc_steps = enc_steps < 0 ? 1 : (enc_steps < ENC_QUEUE ? enc_steps + 1 : ENC_QUEUE);
+    else if (enc_acc <= -2) enc_steps = enc_steps > 0 ? -1 : (enc_steps > -ENC_QUEUE ? enc_steps - 1 : -ENC_QUEUE);
+    enc_acc = 0;
+  }
+}
+void encoder_init(void) {
+  RCC_APB2ENR |= 1;                           /* AFIO */
+  AFIO_EXTICR2 = (AFIO_EXTICR2 & ~(0xFu << 12)) | (2u << 12);   /* EXTI7 = PC7 */
+  AFIO_EXTICR3 = (AFIO_EXTICR3 & ~(0xFu << 4)) | (2u << 4);     /* EXTI9 = PC9 */
+  enc_prev = (uint8_t)(((G_IDR(GPIOC) >> 7) & 1) | (((G_IDR(GPIOC) >> 9) & 1) << 1));
+  EXTI_RTSR |= (1u << 7) | (1u << 9);
+  EXTI_FTSR |= (1u << 7) | (1u << 9);
+  EXTI_PR = (1u << 7) | (1u << 9);
+  EXTI_IMR = (1u << 7) | (1u << 9);
+  NVIC_ISER0 = 1u << 23;                      /* EXTI lines 9..5 */
+}
+/* Each encoder step is shown to DipStick as a short press of the left or right key: held for
+   30 ms, then let go for 30 ms (DipStick reads keys with a 20 ms debounce). Timed, so it does
+   not matter how often this is called. */
+int buttons(void) {
+  static uint32_t t_start;
+  static int cur;                             /* BTN_LEFT / BTN_RIGHT being "pressed", or 0 */
+  int b = (G_IDR(GPIOC) >> 8) & 1 ? BTN_MID : 0;
+  uint32_t now = now_ms();
+  if (cur) {
+    uint32_t el = now - t_start;
+    if (el < 30) return b | cur;
+    if (el < 60) return b;
+    cur = 0;
+  }
+  int8_t st = enc_steps;
+  if (st) {
+    __asm volatile ("cpsid i");
+    if (enc_steps > 0) { enc_steps--; cur = BTN_RIGHT; } else if (enc_steps < 0) { enc_steps++; cur = BTN_LEFT; }
+    __asm volatile ("cpsie i");
+    t_start = now;
+    return b | cur;
+  }
+  return b;
+}
+#else
 int buttons(void) {
   uint32_t idr = G_IDR(GPIOC);
 #ifdef DT_F1
@@ -251,6 +404,7 @@ int buttons(void) {
 #endif
   return ((idr >> 9) & 1 ? BTN_LEFT : 0) | ((idr >> 8) & 1 ? BTN_MID : 0) | ((idr >> 7) & 1 ? BTN_RIGHT : 0);
 }
+#endif
 
 /* ---- screen ---- */
 static void lcd_reg(uint16_t r, uint16_t v) { LCD_CMD = r; LCD_DAT = v; }
@@ -260,6 +414,91 @@ static void lcd_reg(uint16_t r, uint16_t v) { LCD_CMD = r; LCD_DAT = v; }
 uint8_t lcd_id[3];
 uint8_t lcd_alt;                                     /* 1 = the right key was held at power-on (see lcd_init) */
 
+#if defined(DT_DEEPVNA)
+/* The DeepVNA's three panels (deepvna_lcd.h). Two take 16-bit register numbers with one value
+   each, like the F V2's; the third (ID read 0x0A = 8) takes 8-bit commands with several values. */
+static uint8_t lcd_hx;
+uint8_t lcd_flipped;
+static void lcd_send_seq(const uint16_t *t, unsigned words) {
+  for (unsigned i = 0; i + 1 < words;) {
+    uint16_t cmd = t[i++], n = t[i++];
+    if (cmd == 0xFFFF) { delay_ms(n); continue; }
+    LCD_CMD = cmd;
+    for (unsigned k = 0; k < n && i < words; k++) LCD_DAT = t[i++];
+  }
+}
+#define LCD_SEQ(t) lcd_send_seq(t, sizeof t / sizeof t[0])
+static uint16_t lcd_read2(uint16_t cmd) {   /* a dummy read, then the value, as the stock firmware reads */
+  LCD_CMD = cmd;
+  volatile uint16_t d = LCD_DAT; (void)d;
+  return LCD_DAT;
+}
+static void lcd_madctl(void) {
+  uint8_t v = lcd_flipped ? 0xC0 : 0x00;     /* native portrait; 0xC0 turns it 180 degrees */
+  if (lcd_hx) { LCD_CMD = 0x36; LCD_DAT = v; } else lcd_reg(0x3600, v);
+}
+void lcd_set_flipped(int on) { lcd_flipped = on ? 1 : 0; lcd_madctl(); }
+
+static void lcd_read_id(void) {}
+
+void lcd_init(void) {
+  /* As the stock firmware: reset (PD13), then read 0x0A: 8 = the 8-bit-command panel; otherwise
+     read 0x3A00: 0x77 = the second NT35510-type set, anything else the first. */
+  PIN_HI(GPIOD, 13); pin_mode(GPIOD, 13, PM_OUT50);
+  delay_ms(2);
+  PIN_LO(GPIOD, 13); delay_ms(10);
+  PIN_HI(GPIOD, 13); delay_ms(10);
+  uint16_t a = lcd_read2(0x000A), b = 0;
+  lcd_hx = a == 8;
+  if (!lcd_hx) b = lcd_read2(0x3A00);
+  lcd_id[0] = (uint8_t)a; lcd_id[1] = (uint8_t)b;
+  if (lcd_hx)         { lcd_id[2] = 2; LCD_SEQ(deepvna_lcd_hx); }
+  else if (b == 0x77) { lcd_id[2] = 1; LCD_SEQ(deepvna_lcd_nt77); }
+  else                { lcd_id[2] = 0; LCD_SEQ(deepvna_lcd_nt); }
+  /* the common ending: 16-bit colour, sleep out, display on, DipStick's orientation */
+  if (lcd_hx) { LCD_CMD = 0x3A; LCD_DAT = 0x55; LCD_CMD = 0x11; delay_ms(120); LCD_CMD = 0x29; }
+  else { lcd_reg(0x3500, 0x00); lcd_reg(0x3A00, 0x55); LCD_CMD = 0x1100; delay_ms(120); LCD_CMD = 0x2900; }
+  lcd_madctl();
+  delay_ms(10);
+}
+
+static void lcd_window(int x, int y, int w, int h) {
+  int x1 = x + w - 1, y1 = y + h - 1;
+  if (lcd_hx) {
+    LCD_CMD = 0x2A; LCD_DAT = (uint16_t)(x >> 8); LCD_DAT = (uint16_t)(x & 0xFF); LCD_DAT = (uint16_t)(x1 >> 8); LCD_DAT = (uint16_t)(x1 & 0xFF);
+    LCD_CMD = 0x2B; LCD_DAT = (uint16_t)(y >> 8); LCD_DAT = (uint16_t)(y & 0xFF); LCD_DAT = (uint16_t)(y1 >> 8); LCD_DAT = (uint16_t)(y1 & 0xFF);
+    LCD_CMD = 0x2C;
+    return;
+  }
+  lcd_reg(0x2A00, x >> 8); lcd_reg(0x2A01, x & 0xFF); lcd_reg(0x2A02, x1 >> 8); lcd_reg(0x2A03, x1 & 0xFF);
+  lcd_reg(0x2B00, y >> 8); lcd_reg(0x2B01, y & 0xFF); lcd_reg(0x2B02, y1 >> 8); lcd_reg(0x2B03, y1 & 0xFF);
+  LCD_CMD = 0x2C00;
+}
+
+/* ---- backlight: PA2, timer 2 channel 3, 200 Hz as the stock firmware runs it ---- */
+#define RCC_APB1ENR_BL REG(0x4002101C)
+#define TIM2_CR1   REG(0x40000000)
+#define TIM2_EGR   REG(0x40000014)
+#define TIM2_CCMR2 REG(0x4000001C)
+#define TIM2_CCER  REG(0x40000020)
+#define TIM2_PSC   REG(0x40000028)
+#define TIM2_ARR   REG(0x4000002C)
+#define TIM2_CCR3  REG(0x4000003C)
+void backlight_set(int pct) {
+  if (pct < 10) pct = 10;
+  if (pct > 100) pct = 100;
+  RCC_APB1ENR_BL |= 1u;
+  TIM2_CR1 = 0;
+  TIM2_PSC = cpu_hz / 1000000u - 1u;          /* the timer runs at the core clock (APB1 is divided) */
+  TIM2_ARR = 4999;
+  TIM2_CCR3 = (uint32_t)(5000 * pct / 100);
+  TIM2_CCMR2 = 0x68;                          /* channel 3 PWM mode 1, preload */
+  TIM2_CCER = 1u << 8;
+  TIM2_EGR = 1;
+  TIM2_CR1 = 0x81;
+  pin_mode(GPIOA, 2, PM_AF50);
+}
+#else
 #ifndef DT_FV2_REVC
 static void lcd_send_otm(void) {
   unsigned n = sizeof otm_init / sizeof otm_init[0] - 2;   /* last two words are an end marker */
@@ -348,6 +587,8 @@ static void lcd_window(int x, int y, int w, int h) {
   LCD_CMD = 0x2C00;
 }
 
+#endif
+
 void fill(int x, int y, int w, int h, uint16_t c) {
   if (x < 0) { w += x; x = 0; }
   if (y < 0) { h += y; y = 0; }
@@ -373,7 +614,7 @@ int text_width(const dt_font_t *f, const char *s) {
 
 /* alpha line buffer, so glyphs can overlap without erasing */
 #define TBUF_PX (LCD_W * 48)
-#ifdef DT_FV2_REVC                   /* short of RAM: two pixels a byte */
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)   /* short of RAM: two pixels a byte */
 static uint8_t tbuf[TBUF_PX / 2];
 #define TB_GET(i) tb_get(i)
 static int  tb_get(int i) { return (tbuf[i >> 1] >> ((i & 1) * 4)) & 15; }
@@ -408,7 +649,7 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
   if (bot > LCD_H) bot = LCD_H;
   int bw = rgt - lft, bh = bot - top;
   if (bw <= 0 || bh <= 0 || bw * bh > TBUF_PX) return;
-#ifdef DT_FV2_REVC
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
   memset(tbuf, 0, (size_t)(bw * bh + 1) / 2);
 #else
   memset(tbuf, 0, (size_t)(bw * bh));
@@ -427,7 +668,7 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
       for (int k = 0; k < run && pos < n; k++, pos++) {
         int px = gx + pos % w, py = gy + pos / w;
         if (px >= 0 && px < bw && py >= 0 && py < bh) {
-#ifdef DT_FV2_REVC
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
           tb_max(py * bw + px, a);
 #else
           uint8_t *t = &tbuf[py * bw + px];
@@ -532,7 +773,7 @@ void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len) {
 }
 
 /* ---- flash for settings and calibrations: the second bank's registers, on Rev.C the only bank's ---- */
-#if defined(DT_FV2_REVC) || defined(DT_FV3)
+#if defined(DT_FV2_REVC) || defined(DT_FV3) || defined(DT_DEEPVNA)
 #define FL_UNLOCK2 REG(0x40022004)
 #define FL_STS2    REG(0x4002200C)
 #define FL_CTRL2   REG(0x40022010)
@@ -544,7 +785,7 @@ void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len) {
 #define FL_ADDR2   REG(0x40022054)
 #endif
 static int fl_wait(void) {
-#ifdef DT_FV2_REVC
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
   __asm volatile ("dsb"); spin(40);               /* the busy flag may come up late */
 #endif
   for (uint32_t n = 0; n < 4000000u; n++) {
@@ -561,9 +802,20 @@ static void fl_unlock(void) {
   if (FL_CTRL2 & 0x80) { FL_UNLOCK2 = 0x45670123; FL_UNLOCK2 = 0xCDEF89AB; }
 }
 static int fl_inside(uint32_t addr, uint32_t len) {
+#ifdef DT_DEEPVNA
+  // Do not allow overflow, cross-region writes or writes to the stock settings.
+  return (addr >= FLASH2_BASE && addr < FLASH2_BASE + FLASH2_SIZE &&
+          len <= FLASH2_BASE + FLASH2_SIZE - addr) ||
+         (addr >= CAL_JOURNAL_BASE && addr < CAL_JOURNAL_BASE + CAL_JOURNAL_SIZE &&
+          len <= CAL_JOURNAL_BASE + CAL_JOURNAL_SIZE - addr);
+#else
   return addr >= FLASH2_BASE && len <= FLASH2_SIZE && addr + len <= FLASH2_BASE + FLASH2_SIZE;
+#endif
 }
 int flash2_erase(uint32_t addr, uint32_t len) {
+#ifdef DT_DEEPVNA
+  if (!len || (len & (FLASH2_SECTOR - 1))) return 0;
+#endif
   if (!fl_inside(addr, len) || (addr & (FLASH2_SECTOR - 1))) return 0;
   int ok = 1;
   fl_unlock();
@@ -580,6 +832,9 @@ int flash2_erase(uint32_t addr, uint32_t len) {
   return ok;
 }
 int flash2_write(uint32_t addr, const void *data, uint32_t len) {
+#ifdef DT_DEEPVNA
+  if (!len || len == UINT32_MAX || !fl_inside(addr, (len + 1u) & ~1u)) return 0;
+#endif
   if (!fl_inside(addr, len) || (addr & 1)) return 0;
   const uint8_t *d = (const uint8_t *)data;
   int ok = 1;

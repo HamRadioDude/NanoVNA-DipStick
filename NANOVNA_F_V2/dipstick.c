@@ -40,7 +40,11 @@ typedef uint32_t systime_t;
 #ifdef DT_F1
 #define FREQUENCY_MAX 1300000000U   // original NanoVNA-F: Si5351 harmonics
 #else
+#ifdef DT_DEEPVNA
+#define FREQUENCY_MAX 1500000000U           // the DeepVNA 101's top end (Si5351 harmonics)
+#else
 #define FREQUENCY_MAX 3000000000U
+#endif
 #endif
 #define INFINITY_F INFINITY
 #define vna_isinff(x) isinf(x)
@@ -193,9 +197,86 @@ static void config_load(void) {
   if (c->magic == FV2_MAGIC && c->checksum == checksum(c, offsetof(config_t, checksum))) config = *c;
 }
 
+#ifdef DT_DEEPVNA
+// One redo journal, in the explicitly reserved tail of the application area.
+// A complete journal is the commit point. Never erase the primary before it.
+// The original slot format is unchanged. No writes in stock settings or bootloader.
+// An updater can erase the journal: recover pending writes before any FW update.
+#define CAL_JOURNAL_MAGIC 0x4A43414Cu
+#define CAL_JOURNAL_COMMIT 0xC05A39A6u
+#ifndef CAL_JOURNAL_PTR
+#define CAL_JOURNAL_PTR ((const cal_journal_t *)CAL_JOURNAL_BASE)
+#endif
+typedef struct {
+  uint32_t magic, slot, crc, commit;
+  properties_t props;
+} cal_journal_t;
+_Static_assert(sizeof(cal_journal_t) <= CAL_JOURNAL_SIZE, "journal fits reserved flash");
+static int journal_pending = -1;
+static uint32_t journal_crc_update(uint32_t c, const void *buf, size_t n) {
+  const uint8_t *b = buf;
+  while (n--) {
+    c ^= *b++;
+    for (unsigned j = 0; j < 8; j++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+  }
+  return c;
+}
+static uint32_t journal_crc(uint32_t slot, const properties_t *p) {
+  return ~journal_crc_update(journal_crc_update(~0u, &slot, sizeof slot), p, sizeof *p);
+}
+static bool journal_props_valid(const properties_t *p) {
+  return p->magic == FV2_MAGIC && p->checksum == checksum(p, offsetof(properties_t, checksum));
+}
+static bool journal_valid(void) {
+  const cal_journal_t *j = CAL_JOURNAL_PTR;
+  return j->magic == CAL_JOURNAL_MAGIC && j->commit == CAL_JOURNAL_COMMIT &&
+    j->slot < SAVEAREA_MAX && journal_props_valid(&j->props) && j->crc == journal_crc(j->slot, &j->props);
+}
+// On a failure leave a verified committed copy readable. Never reuse that journal
+// until the destination is correct and a fresh erase has succeeded.
+static bool journal_clear(void) {
+  const uint32_t *p = (const uint32_t *)CAL_JOURNAL_BASE;
+  for (size_t i = 0; i < CAL_JOURNAL_SIZE / 4; i++)
+    if (p[i] != UINT32_MAX) return flash2_erase(CAL_JOURNAL_BASE, CAL_JOURNAL_SIZE);
+  return true;
+}
+static bool journal_replay(void) {
+  const cal_journal_t *j = CAL_JOURNAL_PTR;
+  if (!journal_valid()) { journal_pending = -1; return true; }
+  journal_pending = (int)j->slot;
+  uint32_t dst = SLOT_ADDR(j->slot);
+  const properties_t *p = (const properties_t *)(uintptr_t)dst;
+  if (memcmp(p, &j->props, sizeof *p)) {
+    if (flash2_erase(dst, 0x2000)) flash2_write(dst, &j->props, sizeof *p);
+    if (memcmp(p, &j->props, sizeof *p)) return false;
+  }
+  // Primary is now durable; even an interrupted cleanup cannot lose it.
+  journal_pending = -1;
+  return journal_clear();
+}
+static int journal_save(int id) {
+  if (!journal_replay()) return -1;
+  if (!journal_clear()) return -1;
+  uint32_t head[3] = {CAL_JOURNAL_MAGIC, (uint32_t)id, journal_crc((uint32_t)id, &current_props)};
+  const cal_journal_t *j = CAL_JOURNAL_PTR;
+  if (!flash2_write(CAL_JOURNAL_BASE, head, sizeof head) ||
+      !flash2_write(CAL_JOURNAL_BASE + offsetof(cal_journal_t, props), &current_props, sizeof current_props) ||
+      memcmp(j, head, sizeof head) || memcmp(&j->props, &current_props, sizeof current_props)) return -1;
+  const uint32_t commit = CAL_JOURNAL_COMMIT;
+  flash2_write(CAL_JOURNAL_BASE + offsetof(cal_journal_t, commit), &commit, sizeof commit);
+  if (!journal_valid()) return -1;
+  // Success means the new calibration is durably committed, in primary or journal.
+  // If replay fails, get_properties still returns the verified journal copy.
+  journal_replay();
+  return 0;
+}
+#endif
 static const properties_t *get_properties(int id) {
   if (id < 0 || id >= SAVEAREA_MAX) return NULL;
-  const properties_t *p = (const properties_t *)SLOT_ADDR(id);
+#ifdef DT_DEEPVNA
+  if (journal_pending == id) return &CAL_JOURNAL_PTR->props;
+#endif
+  const properties_t *p = (const properties_t *)(uintptr_t)SLOT_ADDR(id);
   if (p->magic != FV2_MAGIC || p->checksum != checksum(p, offsetof(properties_t, checksum))) return NULL;
   return p;
 }
@@ -204,7 +285,11 @@ static int caldata_save(int id) {
   if (id < 0 || id >= SAVEAREA_MAX) return -1;
   current_props.magic = FV2_MAGIC;
   current_props.checksum = checksum(&current_props, offsetof(properties_t, checksum));
+#ifdef DT_DEEPVNA
+  return journal_save(id);
+#else
   return flash2_erase(SLOT_ADDR(id), 0x2000) && flash2_write(SLOT_ADDR(id), &current_props, sizeof current_props) ? 0 : -1;
+#endif
 }
 static int load_properties(int id) {
   const properties_t *p = get_properties(id);
@@ -213,6 +298,35 @@ static int load_properties(int id) {
   dt_sweep_fresh = false;
   return 0;
 }
+#ifdef DT_DEEPVNA
+// S11 OSL changes only the header, the first three calibration arrays and
+// the checksum. Leave the unused THRU/ISOLN arrays in place. A full properties_t
+// snapshot would exceed the reserved stack budget on this 64 KiB RAM target.
+#define DT_OSL_PREFIX offsetof(properties_t, _cal_data[CAL_THRU])
+static struct {
+  uint8_t prefix[DT_OSL_PREFIX];
+  uint32_t checksum;
+  bool active;
+} dt_osl_tx;
+static void dt_osl_begin(void) {
+  if (dt_osl_tx.active) return; // never replace the original on retry
+  memcpy(dt_osl_tx.prefix, &current_props, DT_OSL_PREFIX);
+  dt_osl_tx.checksum = current_props.checksum;
+  dt_osl_tx.active = true;
+}
+static void dt_osl_abort(void) {
+  if (!dt_osl_tx.active) return;
+  memcpy(&current_props, dt_osl_tx.prefix, DT_OSL_PREFIX);
+  current_props.checksum = dt_osl_tx.checksum;
+  dt_osl_tx.active = false;
+  dt_sweep_fresh = false; // measured[] contains raw or partial OSL data
+}
+static void dt_osl_commit(void) { dt_osl_tx.active = false; }
+static bool dt_osl_saved_matches(int slot) {
+  const properties_t *p = get_properties(slot);
+  return p && memcmp(p, &current_props, sizeof current_props) == 0;
+}
+#endif
 static int dt_import_old_cal(void) { return 0; }    // nothing from another firmware to bring in
 
 static void dt_results_write(const void *buf) {
@@ -234,7 +348,10 @@ static void chThdSleepMilliseconds(int ms) {
 //------------------------------------------------------------------------------
 // Sweep and calibration
 //------------------------------------------------------------------------------
-#ifdef DT_F1                                // original NanoVNA-F: codec frames at 48 kHz, whole milliseconds
+#if defined(DT_DEEPVNA)                     // codec frames at 48 kHz; whole 6 kHz cycles come in 8s
+#define NSAMP_SWEEP 128u                    // 2.7 ms a reading
+#define NSAMP_CAL   512u                    // 10.7 ms a reading while calibrating
+#elif defined(DT_F1)                        // original NanoVNA-F: codec frames at 48 kHz, whole milliseconds
 #define NSAMP_SWEEP 96u                     // 2 ms a reading
 #define NSAMP_CAL   384u                    // 8 ms a reading while calibrating
 #elif defined(DT_FV2_REVC)                  // half the sample rate
@@ -271,6 +388,18 @@ static void set_sweep_frequency(int t, freq_t f) {
 }
 
 // S11m' = S11m - Ed;  S11a = S11m' / (Er + Es S11m')
+#ifdef DT_DEEPVNA
+static bool apply_error_term(float d[2], float c[3][2]) {
+  float mr = d[0] - c[ETERM_ED][0], mi = d[1] - c[ETERM_ED][1];
+  float er = c[ETERM_ER][0] + mr * c[ETERM_ES][0] - mi * c[ETERM_ES][1];
+  float ei = c[ETERM_ER][1] + mr * c[ETERM_ES][1] + mi * c[ETERM_ES][0];
+  float sq = er * er + ei * ei;
+  if (!(sq > 0) || !isfinite(sq)) return false;
+  d[0] = (mr * er + mi * ei) / sq;
+  d[1] = (mi * er - mr * ei) / sq;
+  return isfinite(d[0]) && isfinite(d[1]);
+}
+#else
 static void apply_error_term(float d[2], float c[3][2]) {
   float mr = d[0] - c[ETERM_ED][0], mi = d[1] - c[ETERM_ED][1];
   float er = c[ETERM_ER][0] + mr * c[ETERM_ES][0] - mi * c[ETERM_ES][1];
@@ -280,6 +409,7 @@ static void apply_error_term(float d[2], float c[3][2]) {
   d[0] = (mr * er + mi * ei) / sq;
   d[1] = (mi * er - mr * ei) / sq;
 }
+#endif
 // Error terms at f, from the stored calibration's own frequency grid
 static void cal_interpolate(freq_t f, float c[3][2]) {
   int n = cal_sweep_points, i = 0;
@@ -302,21 +432,36 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
 
 // One sweep into measured[0]. Returns false if a key or touch cut it short.
 static bool sweep(bool break_on_operation) {
+#ifdef DT_DEEPVNA
+  dt_sweep_fresh = false;
+#endif
   int n = sweep_points;
   bool apply = (cal_status & CALSTAT_APPLY) != 0;
+#ifdef DT_DEEPVNA
+  if (apply && (cal_sweep_points < 2 || cal_sweep_points > SWEEP_POINTS_MAX ||
+      cal_frequency0 > cal_frequency1 || frequency0 < cal_frequency0 || frequency1 > cal_frequency1)) return false;
+#endif
   bool same_grid = cal_frequency0 == frequency0 && cal_frequency1 == frequency1 && cal_sweep_points == n;
   for (int i = 0; i < n; i++) {
     freq_t f = getFrequency(i);
     cf_t g;
     rf_set_freq(f);
+#ifdef DT_DEEPVNA
+    if (!rf_measure_s11(&g, sweep_nsamp) || !isfinite(g.re) || !isfinite(g.im)) return false;
+#else
     rf_measure_s11(&g, sweep_nsamp);
+#endif
     float d[2] = {g.re, g.im};
     if (apply) {
       float c[3][2];
       if (same_grid) memcpy(c, (float[3][2]){{cal_data[0][i][0], cal_data[0][i][1]}, {cal_data[1][i][0], cal_data[1][i][1]},
                                              {cal_data[2][i][0], cal_data[2][i][1]}}, sizeof c);
       else cal_interpolate(f, c);
+#ifdef DT_DEEPVNA
+      if (!apply_error_term(d, c)) return false;
+#else
       apply_error_term(d, c);
+#endif
     }
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
     if (break_on_operation) {
@@ -330,7 +475,11 @@ static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
   set_sweep_points(points);
   set_sweep_frequency(ST_START, lo);
   set_sweep_frequency(ST_STOP, hi);
+#ifdef DT_DEEPVNA
+  dt_sweep_fresh = sweep(false);
+#else
   sweep(false);
+#endif
 }
 
 static void eterm_set(int term, float re, float im) {
@@ -364,6 +513,33 @@ static void eterm_calc_er(int sign) {
   cal_status &= ~CALSTAT_SHORT;
   cal_status |= CALSTAT_ER;
 }
+#ifdef DT_DEEPVNA
+static bool cal_collect(int type) {
+  static const struct { uint16_t set, clr; } how[] = {
+    [CAL_LOAD]  = {CALSTAT_LOAD,  (uint16_t)~(CALSTAT_APPLY)},
+    [CAL_OPEN]  = {CALSTAT_OPEN,  (uint16_t)~(CALSTAT_ES | CALSTAT_ER | CALSTAT_APPLY)},
+    [CAL_SHORT] = {CALSTAT_SHORT, (uint16_t)~(CALSTAT_ES | CALSTAT_ER | CALSTAT_APPLY)},
+  };
+  if (type < 0 || type > CAL_SHORT) return false;            // one port: no THRU or ISOLATION here
+  // Nothing about the calibration changes until the raw sweep has succeeded (SP6VWN's RC1)
+  uint16_t saved_status = cal_status;
+  uint32_t saved_nsamp = sweep_nsamp;
+  cal_status &= ~CALSTAT_APPLY;
+  sweep_nsamp = NSAMP_CAL;
+  bool ok = sweep(false);                               // APPLY is off: raw readings
+  sweep_nsamp = saved_nsamp;
+  cal_status = saved_status;
+  if (!ok) return false;
+  if (cal_frequency0 != frequency0 || cal_frequency1 != frequency1 || cal_sweep_points != sweep_points) {
+    cal_status = 0;
+    cal_frequency0 = frequency0; cal_frequency1 = frequency1; cal_sweep_points = sweep_points;
+  }
+  cal_status &= how[type].clr;
+  cal_status |= how[type].set;
+  memcpy(cal_data[type], measured[0], sizeof measured[0]);
+  return true;
+}
+#else
 static void cal_collect(int type) {
   static const struct { uint16_t set, clr; } how[] = {
     [CAL_LOAD]  = {CALSTAT_LOAD,  (uint16_t)~(CALSTAT_APPLY)},
@@ -382,6 +558,38 @@ static void cal_collect(int type) {
   sweep_nsamp = NSAMP_SWEEP;
   memcpy(cal_data[type], measured[0], sizeof measured[0]);
 }
+#endif
+#ifdef DT_DEEPVNA
+static bool cal_done(void) {
+  // All three parts measured, on this grid, and a solution that is finite at every point (SP6VWN's RC1)
+  const unsigned required = CALSTAT_LOAD | CALSTAT_OPEN | CALSTAT_SHORT;
+  if ((cal_status & required) != required || sweep_points < 2 || sweep_points > SWEEP_POINTS_MAX ||
+      cal_sweep_points != sweep_points || cal_frequency0 != frequency0 ||
+      cal_frequency1 != frequency1 || frequency0 >= frequency1) return false;
+  for (int i = 0; i < sweep_points; ++i) {
+    float or_ = cal_data[CAL_OPEN][i][0] - cal_data[CAL_LOAD][i][0];
+    float oi = cal_data[CAL_OPEN][i][1] - cal_data[CAL_LOAD][i][1];
+    float sr = cal_data[CAL_SHORT][i][0] - cal_data[CAL_LOAD][i][0];
+    float si = cal_data[CAL_SHORT][i][1] - cal_data[CAL_LOAD][i][1];
+    float dr = or_ - sr, di = oi - si, den = dr*dr + di*di;
+    if (!(den > 0) || !isfinite(den)) return false;
+    float nr = or_ + sr, ni = oi + si;
+    float er = (nr*dr + ni*di)/den, ei = (ni*dr - nr*di)/den;
+    float tr = -((1+er)*sr - ei*si), ti = -((1+er)*si + ei*sr);
+    float mag = tr*tr + ti*ti;
+    if (!isfinite(er) || !isfinite(ei) || !(mag > 0) || !isfinite(mag)) return false;
+  }
+  if (!(cal_status & CALSTAT_LOAD)) eterm_set(ETERM_ED, 0, 0);
+  if ((cal_status & CALSTAT_SHORT) && (cal_status & CALSTAT_OPEN)) { eterm_calc_es(); eterm_calc_er(-1); }
+  else if (cal_status & CALSTAT_OPEN) {
+    memcpy(cal_data[CAL_SHORT], cal_data[CAL_OPEN], sizeof cal_data[0]);
+    cal_status &= ~CALSTAT_OPEN;
+    eterm_set(ETERM_ES, 0, 0); eterm_calc_er(1);
+  } else if (cal_status & CALSTAT_SHORT) { eterm_set(ETERM_ES, 0, 0); eterm_calc_er(-1); }
+  cal_status |= CALSTAT_APPLY;
+  return true;
+}
+#else
 static void cal_done(void) {
   if (!(cal_status & CALSTAT_LOAD)) eterm_set(ETERM_ED, 0, 0);
   if ((cal_status & CALSTAT_SHORT) && (cal_status & CALSTAT_OPEN)) { eterm_calc_es(); eterm_calc_er(-1); }
@@ -392,6 +600,8 @@ static void cal_done(void) {
   } else if (cal_status & CALSTAT_SHORT) { eterm_set(ETERM_ES, 0, 0); eterm_calc_er(-1); }
   cal_status |= CALSTAT_APPLY;
 }
+#endif
+
 
 // Readouts the analyzer asks the firmware for
 static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
@@ -406,7 +616,12 @@ static float swr(int i, const float *v) {
 // Z = 50 (1 + G) / (1 - G)
 static void z_of(const float *v, float *r, float *x) {
   float dr = 1 - v[0], di = -v[1], d = dr * dr + di * di;
+#ifdef DT_DEEPVNA
+  if (!isfinite(d)) { *r = *x = NAN; return; }
+  if (d == 0) { *r = INFINITY; *x = 0; return; }        // an ideal OPEN stays infinite, not 0
+#else
   if (d < 1e-12f) d = 1e-12f;
+#endif
   *r = 50 * ((1 + v[0]) * dr + v[1] * di) / d;
   *x = 50 * (v[1] * dr - (1 + v[0]) * di) / d;
 }
@@ -419,9 +634,15 @@ static void set_trace_enable(int t, bool e) { trace[t].enabled = e; }
 static void plot_set_measure_mode(int m) { (void)m; }
 static void request_to_redraw(int f) { redraw_request |= (uint16_t)f; }
 static void si5351_set_band_mode(uint16_t t) { (void)t; }
+#ifdef DT_DEEPVNA
+static void lcd_set_rotation(uint8_t r) { lcd_set_flipped(r == 1); }   // 1 = DT_ROT_PORTRAIT_ALT: turned over
+static void lcd_set_flip(bool f) { (void)f; }
+static void lcd_setBrightness(int b) { backlight_set(b); }
+#else
 static void lcd_set_rotation(uint8_t r) { (void)r; }
 static void lcd_set_flip(bool f) { (void)f; }
 static void lcd_setBrightness(int b) { (void)b; }        // backlight is simply on for now
+#endif
 static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 
 //------------------------------------------------------------------------------
@@ -430,6 +651,11 @@ static void ui_mode_normal(void) { ui_mode = UI_NORMAL; }
 static int adc_vbat_read(void) {
   static uint32_t next; static int mv;
   uint32_t t = now_ms();
+#ifdef DT_DEEPVNA
+  // The DeepVNA's divider is about 1/11.1: the stock firmware turns the PC0 reading into
+  // millivolts as counts x 10 x 3663 / 4095, i.e. pin millivolts x 11.1
+  if (!mv || (int32_t)(t - next) >= 0) { mv = bat_pin_mv() * 111 / 10; next = t + 2000; }
+#else
   if (!mv || (int32_t)(t - next) >= 0) {
     int pin = bat_pin_mv();
 #ifdef DT_F1
@@ -448,6 +674,7 @@ static int adc_vbat_read(void) {
 #endif
     next = t + 2000;
   }
+#endif
   return mv;
 }
 
@@ -616,12 +843,37 @@ static void stop(const char *a, const char *b) {
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 320, &dt_font_big, C_BAD, C_BG, 1, a);
   text(LCD_W / 2, 370, &dt_font_body, C_TEXT, C_BG, 1, b);
+#ifdef DT_DEEPVNA
+  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "To go back to stock: power on holding the knob pressed");
+#else
   text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "To go back to stock: power on holding the middle button");
+#endif
   text(LCD_W / 2, 466, &dt_font_body, C_MUTED, C_BG, 1, "and copy the stock update.bin to the drive.");
   for (;;) delay_ms(100);
 }
 
-#ifdef DT_FV2_REVC
+#ifdef DT_DEEPVNA
+#define SCB_ICSR     REG(0xE000ED04)
+#define EXTI_IMR_    REG(0x40010400)
+#define EXTI_EMR_    REG(0x40010404)
+#define EXTI_PR_     REG(0x40010414)
+// Called from Default_Handler (startup.c) for an interrupt with no handler: switch its source off
+uint32_t spurious_count;
+void spurious_irq(uint32_t n) {
+  n &= 0x1FF;
+  spurious_count++;
+  if (n == 15) { SYST_CSR &= ~2u; SCB_ICSR = 1u << 25; }        // SysTick: no tick interrupt, clear pending
+  else if (n == 14) SCB_ICSR = 1u << 27;                       // PendSV
+  else if (n >= 16) {
+    uint32_t irq = n - 16;
+    NVIC_ICER(irq / 32) = 1u << (irq % 32);
+    NVIC_ICPR(irq / 32) = 1u << (irq % 32);
+    if (irq == 23) EXTI_PR_ = 0xFFFFF;                         // EXTI 9..5 storm: clear and carry on
+  }
+}
+#endif
+
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
 // The processor hit a fault (startup.c comes here on a fresh stack): show where, to be photographed
 __attribute__((noreturn)) void fault_show(const uint32_t *frame) {
   char b[32] = "at ", *p = b + 3;
@@ -637,6 +889,12 @@ int main(void) {
   __asm volatile ("cpsid i");
   for (int n = 0; n < 3; n++) { NVIC_ICER(n) = 0xFFFFFFFF; NVIC_ICPR(n) = 0xFFFFFFFF; }
   SYST_CSR = 0;
+#ifdef DT_DEEPVNA
+  // the bootloader may leave interrupts pending that a plain NVIC clear does not reach
+  for (int n = 3; n < 8; n++) { NVIC_ICER(n) = 0xFFFFFFFF; NVIC_ICPR(n) = 0xFFFFFFFF; }
+  SCB_ICSR = (1u << 25) | (1u << 27);       // clear pending SysTick and PendSV
+  EXTI_IMR_ = 0; EXTI_EMR_ = 0; EXTI_PR_ = 0xFFFFF;
+#endif
   SCB_VTOR = 0x08010000;
   int xtal = hw_clock_init();
   hw_gpio_init();
@@ -646,7 +904,18 @@ int main(void) {
   bat_init();
   touch_init();
   fill(0, 0, LCD_W, LCD_H, C_BG);
+#ifdef DT_DEEPVNA
+  if (!xtal) {
+    extern int hw_xtal_khz;
+    char b[56] = "Crystal measured at ", *q = fmt_int(b + 20, hw_xtal_khz);
+    memcpy(q, " kHz (12288 expected)", 22);
+    stop(hw_xtal_khz ? "Unexpected clock crystal" : "Clock crystal not running", hw_xtal_khz ? b : "DipStick cannot measure without it.");
+  }
+  encoder_init();
+  __asm volatile ("cpsie i");               // only the encoder's interrupt is switched on
+#else
   if (!xtal) stop("Clock crystal not running", "DipStick cannot measure without it.");
+#endif
   text(LCD_W / 2, 380, &dt_font_big, C_ACCENT, C_BG, 1, "DipStick");
   int rf = rf_init();
   if (!(rf & RF_ADC_RUNNING)) stop("Receiver sampling did not start", "Please report this.");
@@ -671,6 +940,12 @@ int main(void) {
   }
   delay_ms(4000);
 #endif
+#ifdef DT_DEEPVNA                           // never run on a real unit: say what was found, for reports
+  text(LCD_W / 2, 440, &dt_font_body, C_MUTED, C_BG, 1, "Experimental build for the DeepVNA 101");
+  if (!(rf & RF_SI5351_FOUND)) text(LCD_W / 2, 470, &dt_font_body, C_BAD, C_BG, 1, "Signal source (Si5351) does not answer");
+  if (rf & RF_CODEC_MISSING) text(LCD_W / 2, 500, &dt_font_body, C_BAD, C_BG, 1, "Receiver codec does not answer");
+  delay_ms((rf & (RF_CODEC_MISSING)) || !(rf & RF_SI5351_FOUND) ? 4000 : 1500);
+#endif
 #ifdef DT_FV2_REVC
   if (!(rf & RF_SI5351_FOUND)) {            // carry on: the screens can still be tried
     text(LCD_W / 2, 440, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
@@ -679,6 +954,15 @@ int main(void) {
 #endif
 
   config_load();
+#ifdef DT_DEEPVNA
+  journal_replay(); // recover a committed save before loading any calibration
+  if (journal_pending >= 0) {
+    text(LCD_W / 2, 530, &dt_font_body, C_BAD, C_BG, 1, "Calibration journal pending");
+    text(LCD_W / 2, 560, &dt_font_small, C_BAD, C_BG, 1, "Do not update firmware. Restart to retry.");
+    delay_ms(3500);
+  }
+  backlight_set(config._brightness ? config._brightness : 70);
+#endif
   if (load_properties(0)) {                 // like NanoVNA-D: start on the first saved calibration, if there is one
     set_sweep_points(101);
     frequency0 = 13825000; frequency1 = 14525000;
@@ -696,7 +980,11 @@ int main(void) {
     input_poll();
     dt_ui_input();
     operation_requested = OP_NONE;
+#ifdef DT_DEEPVNA
+    if (completed || U.have || U.tune_have) redraw_request |= REDRAW_PLOT;
+#else
     if (completed) redraw_request |= REDRAW_PLOT;
+#endif
     redraw_request |= REDRAW_BATTERY;
     if (dt_ui_draw(redraw_request)) redraw_request = 0;
   }
