@@ -18,7 +18,9 @@ It also needs `arm-none-eabi-nm` on the PATH. `check.py` takes about 45 seconds 
 - after a band change, that a leftover sweep of the old band is never analysed, and a fresh
   one is.
 
-The V2 job runs it with `--no-screens`. Without that option it also compares every screen
+The V2 job runs it on the 4" and the 2.8" files, with `--no-screens`. On the 2.8" it stands in
+for the touch calibration that opens at the first start and for the touch pressure the 2.8"
+asks for (`dt_touch_needs_cal` and `touch_z` in `dt/dt_host.cpp`). Without that option it also compares every screen
 pixel for pixel with fingerprints in a `golden-saa2n.txt` (`--update` records them), which
 would have to be re-recorded after every change to the shared screens.
 

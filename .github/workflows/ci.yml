@@ -204,6 +204,14 @@ jobs:
           make -C NANOVNA_V2 SCREEN=28 -j"$(nproc)"
           echo "- V2_2 2.8 inch: $(stat -c %s NANOVNA_V2/build28/NanoVNA-V2_2-2.8inch_DipStick-*.bin) bytes (limit 180224)" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Run the NanoVNA V2_2 2.8" firmware in the emulator
+        # The same check on the 240 x 320 build. The emulator stands in for its first-start
+        # touch calibration and for the touch pressure the 2.8" asks for.
+        timeout-minutes: 10
+        run: |
+          fw=$(ls NANOVNA_V2/build28/NanoVNA-V2_2-2.8inch_DipStick-*.elf)
+          /tmp/emu/bin/python NANOVNA_V2/tools/emu/check.py "${fw%.elf}.bin" "$fw" --no-screens
+
       - name: Keep the firmware
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

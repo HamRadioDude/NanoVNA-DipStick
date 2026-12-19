@@ -146,6 +146,9 @@ def h_set_points(uc, a, s, _):
     set_range(n=uc.reg_read(UC_ARM_REG_R0)); ret(uc, 0)
 for n, fn in (('UIActions::set_sweep_frequency', h_set_freq), ('UIActions::set_sweep_points', h_set_points)):
     if n in syms: hooks[n] = fn
+# The 2.8" V2_2 build: no touch calibration at the first start, and a held touch has pressure
+for n, v in (('dt_touch_needs_cal', 0), ('touch_z', 4000)):
+    if n in syms: hooks[n] = lambda uc, a, s, _, v=v: ret(uc, v)
 for n in ['config_save', 'UIActions::config_save', 'UIActions::caldata_save', 'UIActions::set_sweep_frequency',
           'UIActions::set_sweep_points', 'dt_host_sweep_blocking', 'dt_host_collect_blocking', 'delay',
           'UIActions::enterBootload']:

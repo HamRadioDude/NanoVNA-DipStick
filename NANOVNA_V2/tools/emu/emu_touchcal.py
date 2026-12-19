@@ -30,7 +30,7 @@ def run(mirror, swap, garbage=True, bounce=False, short=False, miss=False, cance
         r = (int(150 + 1830 * x), int(130 + 1820 * y))
         return (r[1], r[0]) if swap else r
     three = b'Touch the cross' in open(image, 'rb').read()   # older builds: two marks, in the corners
-    I = 40                                               # TOUCH_INSET
+    I = 40 if LW >= 480 else 28                          # TOUCH_INSET: 28 on the 2.8"
     marks = [(I, I), (LW - I, I), (LW - I, LH - I)] if three else [(0, 0), (LW - 1, LH - 1)]
     plan = list(marks)
     if miss and three: plan = [(I, I), (LW // 2, LH // 2 - 10), (LW - I, LH - I)] + plan
