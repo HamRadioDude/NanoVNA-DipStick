@@ -320,6 +320,9 @@ static void usb_event(USBDriver *usbp, usbevent_t event) {
   case USB_EVENT_SUSPEND:
     /* Disconnection event on suspend.*/
     sduDisconnectI(&SDU1);
+#ifdef __DT_LITE__
+    if (dtl_host_pause) dtl_host_gone = true;   // unplugged or the PC sleeps (main.c, issue #174)
+#endif
     break;
   case USB_EVENT_WAKEUP:
     break;
@@ -340,13 +343,33 @@ static void sof_handler(USBDriver *usbp) {
   osalSysUnlockFromISR();
 }
 
+#ifdef __DT_LITE__
+/*
+ * A PC program that closes the port drops DTR (SET_CONTROL_LINE_STATE, bit 0 of wValue):
+ * Lite then starts sweeping again if the program had paused it (main.c, issue #174).
+ * Only a drop counts: a program that never raises DTR keeps its pause, as with stock.
+ */
+static bool dtl_requests_hook(USBDriver *usbp) {
+  static uint8_t dtr;
+  if ((usbp->setup.bmRequestType & USB_RTYPE_TYPE_MASK) == USB_RTYPE_TYPE_CLASS &&
+      usbp->setup.bRequest == CDC_SET_CONTROL_LINE_STATE) {
+    if (dtr && !(usbp->setup.wValue & 1) && dtl_host_pause) dtl_host_gone = true;
+    dtr = usbp->setup.wValue & 1;
+  }
+  return sduRequestsHook(usbp);
+}
+#define USB_REQUESTS_HOOK dtl_requests_hook
+#else
+#define USB_REQUESTS_HOOK sduRequestsHook
+#endif
+
 /*
  * USB driver configuration.
  */
 const USBConfig usbcfg = {
   usb_event,
   get_descriptor,
-  sduRequestsHook,
+  USB_REQUESTS_HOOK,
   sof_handler
 };
 

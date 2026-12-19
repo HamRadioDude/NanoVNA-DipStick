@@ -54,6 +54,9 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define UI_NORMAL 0
 #define OP_LEVER 1
 #define OP_TOUCH 2
+// main.c's sweep_mode: a PC program's `scan` or `freq` clears SWEEP_ENABLE (issue #174)
+#define SWEEP_ENABLE 0x01
+static uint8_t sweep_mode = SWEEP_ENABLE;
 #define EVT_BUTTON_SINGLE_CLICK 0x01
 #define EVT_BUTTON_DOWN_LONG    0x04
 #define EVT_UP   0x10
@@ -122,6 +125,7 @@ static uint8_t fb[320][240][3];   // portrait, as the panel shows it after rotat
 
 static systime_t chVTGetSystemTimeX(void) { return sim_now; }
 static void chThdSleepMilliseconds(int ms) { sim_now += ms; }
+static systime_t chVTTimeElapsedSinceX(systime_t t) { return sim_now - t; }
 static freq_t getFrequency(int i) { return frequency0 + (uint64_t)(frequency1 - frequency0) * i / (sweep_points - 1); }
 static freq_t getFrequencyStep(void) { return (frequency1 - frequency0) / (sweep_points - 1); }
 static freq_t get_sweep_frequency(int t) { return t == ST_CENTER ? frequency0 / 2 + frequency1 / 2 : t == ST_START ? frequency0 : frequency1; }
@@ -383,6 +387,10 @@ static long l_decoded;            // pixels l_text decoded (see L_COUNT in dtl_u
 #define L_COUNT(n) (l_decoded += (n))
 static const char *sim_keys[4];   // the soft key labels as last drawn (see L_KEYS_HOOK in dtl_ui.c)
 #define L_KEYS_HOOK(k) memcpy(sim_keys, (k), sizeof sim_keys)
+// main.c's console pause: who paused sweeping, and when Lite starts it again (issue #174)
+#define DTL_HOST_SCAN 1
+#define DTL_HOST_HOLD 2
+#include "../../vna_modules/dtl_host.c"
 #include "../../vna_modules/dtl_ui.c"
 #undef main
 
@@ -390,7 +398,49 @@ static const char *sim_keys[4];   // the soft key labels as last drawn (see L_KE
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static void loop_once(void) { sim_sweep(); dt_sweep_fresh = true; dt_ui_draw(REDRAW_PLOT); sim_now += 300; }   // main.c: sweep, then draw
+// main.c: sweep, then draw. Paused, nothing is swept; a change of what is swept still asks for
+// REDRAW_PLOT (update_frequencies()), which the screens take as "no reading yet"
+static void loop_once(void) {
+  if (sweep_mode & SWEEP_ENABLE) { sim_sweep(); dt_sweep_fresh = true; dt_ui_draw(REDRAW_PLOT); }
+  else {
+    dt_ui_draw(dt_sweep_fresh ? 0 : REDRAW_PLOT);
+    // ui_process() runs dt_ui_input() on every pass, with or without a key: paused, that is
+    // where Lite asks whether the PC program is done with it (a key is act()'s business here)
+    uint16_t op = operation_requested; operation_requested = 0; dt_ui_input(); operation_requested = op;
+  }
+  sim_now += 300;
+}
+static void loop_ms(int ms) { for (systime_t end = sim_now + ms; sim_now < end; ) loop_once(); }
+// main.c's dtl_resume_sweep(): what the console's `resume` does
+void dtl_resume_sweep(void) { dtl_host_pause = 0; dt_sweep_fresh = false; sweep_mode |= SWEEP_ENABLE; }
+// As main.c's cmd_scan: one sweep of the PC program's own frequencies and point count into
+// measured[] (frequency0 and frequency1 are left alone), then sweeping paused. Lite's cmd_scan
+// also marks measured[] as no longer the screen's sweep.
+static void sim_scan(freq_t start, freq_t stop, int points) {
+  sweep_points = points;
+  for (int i = 0; i < points; i++) {
+    double f = points > 1 ? start + (double)(stop - start) * i / (points - 1) : start;
+    double complex g = (cal_status & CALSTAT_APPLY) ? part_gamma(attached, f) : raw_reading(attached, f);
+    measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
+  }
+  sweep_mode &= ~SWEEP_ENABLE;
+  dt_sweep_fresh = false;
+  dtl_host_paused(DTL_HOST_SCAN);
+}
+// The console as main.c runs it (VNAShell_executeLine): each command marks the console busy
+// while it runs, and the time it began and ended. A command takes `ms`, the sweep thread
+// running meanwhile.
+#define HOST_CMD(ms, body) do { dtl_host_command(true); body; loop_ms(ms); dtl_host_command(false); } while (0)
+static float sim_data[SWEEP_POINTS_MAX][2];    // what the last `data 0` printed
+static void sim_cmd_scan(freq_t a, freq_t b, int n) { HOST_CMD(300, sim_scan(a, b, n)); }
+static void sim_cmd_data(void) { HOST_CMD(50, memcpy(sim_data, measured[0], sizeof sim_data)); }
+static void sim_cmd_pause(void) { HOST_CMD(10, (sweep_mode &= ~SWEEP_ENABLE, dtl_host_paused(DTL_HOST_HOLD))); }
+static void sim_cmd_freq(freq_t f) { HOST_CMD(10, (sweep_mode &= ~SWEEP_ENABLE, frequency0 = frequency1 = f, dt_sweep_fresh = false, dtl_host_paused(DTL_HOST_HOLD))); }
+static void sim_cmd_resume(void) { HOST_CMD(10, dtl_resume_sweep()); }
+static void sim_cmd_version(void) { HOST_CMD(10, (void)0); }
+// usbcfg.c: the PC closes the port (DTR drops), or USB is unplugged or suspended
+static void sim_port_close(void) { if (dtl_host_pause) dtl_host_gone = true; }
+#define PAUSED() (!(sweep_mode & SWEEP_ENABLE))
 static void shot(const char *name) {
   char path[256]; snprintf(path, sizeof path, "out_lite/%02d_%s.ppm", ++shot_n, name);
   FILE *f = fopen(path, "wb"); fprintf(f, "P6 240 320 255\n"); fwrite(fb, 1, sizeof fb, f); fclose(f);
@@ -1021,6 +1071,104 @@ int main(int argc, char **argv) {
     cab_len = 12.0; cab_end = -1; L.cx_err = 0; L.cx_step = 1; l_cx_open();
     expect("a real short at 12 m is still refused at the open step", L.cx_err == L_CX_SHORTED);
     cab_end = 1; L.cx_step = 0;
+    attached = PART_ANTENNA; l_go(LV_MENU, 0);
+  }
+  printf("14. A PC program's scan pauses sweeping: a key on the unit starts it again (issue #174)\n");
+  {
+    attached = PART_LOAD;                            // a reading that is not "No load" (SWR near 1)
+    l_go(LV_MENU, 0); L.sel = LM_CHECK; push(); loop_once(); loop_once();
+    expect("Antenna Check is live before the scan", L.view == LV_CHECK && L.have);
+    int band = dt_band, pts = sweep_points; float swr0 = L.res.swr;
+    sim_cmd_scan(143100000, 143100000, 21);              // the command in issue #174
+    for (int i = 0; i < 3; i++) loop_once();
+    expect("with no key, within DTL_HOST_IDLE_MS, sweeping stays paused (a PC program keeps its pause)", !(sweep_mode & SWEEP_ENABLE));
+    keyl("BAND+"); keyl("BAND-"); for (int i = 0; i < 3; i++) loop_once();
+    expect("Antenna Check: a key starts sweeping again", (sweep_mode & SWEEP_ENABLE) != 0);
+    expect("Antenna Check: its band is swept again, at its own point count", dt_band == band && sweep_points == pts && L.have);
+    expect("Antenna Check reads the LOAD before the scan", swr0 < 1.5f);
+    expect("Antenna Check: it reads as before the scan", fabsf(L.res.swr - swr0) < 0.05f);
+    // The same in Tune Mode, after a scan of 3 points (as the VNA Air sends, issue #56)
+    long_push(); L.sel = LM_TUNE; push(); loop_once(); loop_once();
+    float t0 = L.tune_swr; freq_t tf = L.tune_f;
+    sim_cmd_scan(1000000, 2000000, 3);
+    for (int i = 0; i < 3; i++) loop_once();
+    keyl("+"); keyl("-"); for (int i = 0; i < 3; i++) loop_once();
+    expect("Tune Mode: a key starts sweeping again at the tune frequency",
+           (sweep_mode & SWEEP_ENABLE) && L.tune_f == tf && frequency0 == tf && frequency1 == tf && sweep_points == SWEEP_POINTS_MIN);
+    expect("Tune Mode: it reads as before the scan", fabsf(L.tune_swr - t0) < 0.05f);
+#ifdef DT_LITE_SMITH
+    long_push(); L.sel = LM_SMITH; push(); loop_once(); loop_once();
+    sim_cmd_scan(143100000, 143100000, 21);
+    for (int i = 0; i < 3; i++) loop_once();
+    jog(1); for (int i = 0; i < 3; i++) loop_once();
+    expect("Smith chart: the jog starts sweeping again on its band", (sweep_mode & SWEEP_ENABLE) && sweep_points == pts && L.have);
+#endif
+    attached = PART_ANTENNA; l_go(LV_MENU, 0);
+  }
+  printf("15. Lite starts sweeping again by itself once the PC program is done with it (issue #174)\n");
+  {
+    attached = PART_LOAD;
+    l_go(LV_MENU, 0); L.sel = LM_CHECK; push(); loop_once(); loop_once();
+    int band = dt_band, pts = sweep_points; float swr0 = L.res.swr;
+    // a: `scan`, then nothing: sweeping starts again after DTL_HOST_IDLE_MS, on the screen's band
+    sim_cmd_scan(143100000, 143100000, 21);
+    loop_ms(DTL_HOST_IDLE_MS - 1000);
+    expect("scan: paused while the console was idle for less than DTL_HOST_IDLE_MS", PAUSED() && !L.have);
+    loop_ms(1500);
+    expect("scan: sweeping starts again by itself once the console has been idle DTL_HOST_IDLE_MS", !PAUSED() && dtl_host_pause == 0);
+    loop_once();
+    expect("scan: Antenna Check sweeps its band again, at its own point count, and reads as before",
+           dt_band == band && sweep_points == pts && L.have && fabsf(L.res.swr - swr0) < 0.05f);
+    // b: NanoVNA-Saver: `scan` (or `scan ... 0b001`), then `frequencies`, `data 0`, `data 1`, sweep
+    // after sweep, a command every few hundred ms. The pause holds throughout and every `data`
+    // still prints the scan's points, never Lite's band; only after the last one does Lite sweep.
+    attached = PART_ANTENNA;                       // reads differently at the scan's and the band's frequencies
+    int held = 1, same = 1;
+    for (int sweep = 0; sweep < 8; sweep++) {
+      sim_cmd_scan(7000000, 7300000, 11);
+      float want[SWEEP_POINTS_MAX][2]; memcpy(want, measured[0], sizeof want);
+      loop_ms(200); sim_cmd_version();             // `frequencies`
+      loop_ms(200); sim_cmd_data(); same &= !memcmp(sim_data, want, 11 * sizeof want[0]);
+      loop_ms(200); sim_cmd_data(); same &= !memcmp(sim_data, want, 11 * sizeof want[0]);
+      held &= PAUSED() && sweep_points == 11;
+      loop_ms(1500);                               // Saver draws, then the next sweep
+      held &= PAUSED();
+    }
+    expect("Saver-style host: the pause holds for 8 sweeps of scan, frequencies, data 0, data 1", held);
+    expect("Saver-style host: every data read prints the scan's points", same);
+    attached = PART_LOAD;
+    loop_ms(DTL_HOST_IDLE_MS + 500);
+    expect("Saver-style host: once it stops, Lite sweeps its band again", !PAUSED() && dt_band == band && sweep_points == pts && L.have);
+    // c: a command that takes longer than DTL_HOST_IDLE_MS (a long `scan`) does not lose the pause
+    sim_cmd_scan(143100000, 143100000, 21);
+    HOST_CMD(DTL_HOST_IDLE_MS + 3000, (void)0);
+    expect("a command longer than DTL_HOST_IDLE_MS keeps the pause while it runs", PAUSED());
+    loop_ms(DTL_HOST_IDLE_MS + 500);
+    expect("... and Lite sweeps again DTL_HOST_IDLE_MS after it ended", !PAUSED());
+    // d: an explicit `pause` holds, however long, until `resume`
+    sim_cmd_pause();
+    loop_ms(60000);
+    expect("pause: still paused after 60 s with no command", PAUSED() && dtl_host_pause == DTL_HOST_HOLD);
+    sim_cmd_scan(143100000, 143100000, 21);        // a `scan` while paused keeps the pause
+    loop_ms(DTL_HOST_IDLE_MS * 3);
+    expect("pause, then scan: the pause still holds", PAUSED() && dtl_host_pause == DTL_HOST_HOLD);
+    sim_cmd_resume(); loop_once();
+    expect("pause ... resume: sweeping again, Lite's band read", !PAUSED() && dtl_host_pause == 0 && L.have);
+    // e: `pause` or `freq`, then the PC lets go of the port: Lite sweeps again
+    sim_cmd_pause(); loop_ms(10000);
+    sim_port_close(); loop_once(); loop_once();
+    expect("pause, then the port closed: Lite sweeps its band again", !PAUSED() && dt_band == band && sweep_points == pts && L.have);
+    sim_cmd_freq(10000000); loop_ms(30000);
+    expect("freq: the CW frequency holds while the port is open", PAUSED() && frequency0 == 10000000);
+    sim_port_close(); loop_once(); loop_once();
+    expect("freq, then the port closed: Lite sweeps its band again", !PAUSED() && dt_band == band && sweep_points == pts && L.have);
+    sim_cmd_scan(143100000, 143100000, 21); sim_port_close(); loop_once();
+    expect("scan, then the port closed: Lite sweeps again without waiting", !PAUSED());
+    // f: a port closed while Lite was sweeping does not end a later pause
+    sim_port_close(); dtl_host_gone = true;        // (as if it raced a pause)
+    sim_cmd_pause(); loop_ms(10000);
+    expect("a port closed before the pause does not end it", PAUSED());
+    sim_cmd_resume(); loop_once();
     attached = PART_ANTENNA; l_go(LV_MENU, 0);
   }
   fails += golden_finish(argc, argv);

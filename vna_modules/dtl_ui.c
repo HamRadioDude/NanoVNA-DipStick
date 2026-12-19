@@ -1575,7 +1575,27 @@ static void l_jog_hold(int d) {
   last_button_down_ticks = chVTGetSystemTimeX();
 }
 
+// A PC program's `scan`, `freq` or `pause` leaves sweeping paused on its own frequencies and
+// point count, and stock starts it again only on the console's `resume`. Lite has no RESUME key,
+// so its screens waited for a sweep that never came until a power cycle (issue #174; #259 on the
+// H4). Lite does what `resume` does once the program is done with the unit (dtl_host_done(),
+// main.c: idle after a `scan`, the port let go after `pause` or `freq`), or on a key or a touch
+// on the unit; a screen that sweeps a band or a tune frequency sets that up again, as when it
+// opened. Of the console's commands only `touch` (a tap sent from the PC) raises OP_LEVER or
+// OP_TOUCH, so a PC program's commands keep their pause.
+void dtl_resume_sweep(void);                        // main.c
+static void l_resume(void) {
+  dtl_resume_sweep();
+  if (L.view == LV_TUNE || (L.view == LV_KEYPAD && !L.kp_target)) { dt_tune_reset(); l_tune_apply(); }
+  else if (dt_band >= 0 && (L.view == LV_CHECK || L.view == LV_CHART || L.view == LV_SMITH || L.view == LV_KEYPAD))
+    dt_select_band(dt_band);
+  L.have = false;
+  L.dirty = true;
+}
+
 static void dt_ui_input(void) {
+  if (!(sweep_mode & SWEEP_ENABLE) && ((operation_requested & (OP_LEVER | OP_TOUCH)) || dtl_host_done()))
+    l_resume();
   if (operation_requested & OP_LEVER) {
     uint16_t status = btn_check();
     if (status & EVT_BUTTON_SINGLE_CLICK) {
