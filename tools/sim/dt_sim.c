@@ -195,7 +195,8 @@ static int caldata_save(int id) {
   slot_used[id] = true;
   return 0;
 }
-static int adc_vbat_read(void) { return 3950; }
+static int sim_vbat = 3950;           // mV; -1: no battery reading, as on the V2_2 (dt_host.h)
+static int adc_vbat_read(void) { return sim_vbat; }
 static int config_save(void) { config_saves++; return 0; }
 static void lcd_set_rotation(uint8_t r) { rotation = r; }
 static void lcd_set_flip(bool f) { rotation = f ? 2 : 0; }
@@ -525,15 +526,69 @@ static int dt_sim_v2(void) {
 #ifdef DT_V2_28
   expect("2.8\": About names the 2.8\" build", strstr(M.version, "2.8") != NULL);
   // States that only come up when something needs attention: nothing outside the panel or over the keys
-  for (int w = 1; w <= 5; w++) {
-    char n[48]; snprintf(n, sizeof n, "v2_28_cal_warn%d", w);
-    dt_go(V_CAL_STEP, 0); U.cal_step = w == 5 ? 1 : w == 4 ? 2 : 0; U.cal_done = (1 << U.cal_step) - 1; U.cal_warn = w;
+  for (int w = 0; w <= 5; w++) {                  // 0: no warning; each warning at a step where it can come up
+    static const int at_step[] = {1, 1, 2, 0, 2, 1};
+    char n[48]; snprintf(n, sizeof n, w ? "v2_28_cal_warn%d" : "v2_28_cal_step", w);
+    dt_go(V_CAL_STEP, 0); U.cal_step = at_step[w]; U.cal_done = (1 << U.cal_step) - 1; U.cal_warn = w;
     dt_render(); shot(n); expect(n, !dt_gfx_overflow());
   }
   U.cal_step = U.cal_done = U.cal_warn = 0;
   dt_go(V_CAL_DONE, 0); dt_render(); shot("v2_28_cal_done"); expect("2.8\": Calibrated", !dt_gfx_overflow());
   U.cal_save_bad = 1; dt_render(); shot("v2_28_cal_not_saved"); expect("2.8\": Not saved", !dt_gfx_overflow()); U.cal_save_bad = 0;
   dt_go(V_SETTINGS, S_DFU); U.dfu_armed = 1; dt_render(); shot("v2_28_press_again"); U.dfu_armed = 0;
+  // A load far from 50 ohms: R and X as long as they get (dt_fmt_fixed caps them at 99999),
+  // drawn straight from the model. The value must not run into its label
+  static const struct { int view; const char *name; } hz[] = {{V_CHECK, "v2_28_check_high_z"}, {V_TUNE, "v2_28_tune_high_z"}, {V_CHART, "v2_28_chart_high_z_nocal"}};
+  for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {
+    dt_go(hz[i].view, 0); dt_render();
+    M.flags = (M.flags | DTM_VALID) & ~DTM_OPEN; M.swr = 99.9f; M.cal = 0; M.chart_n = M.chart_n < 2 ? 2 : M.chart_n;
+    M.t_r = M.r = -155372.5f; M.t_x = M.x = -152263.0f;
+    dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+    shot(hz[i].name); expect(hz[i].name, !dt_gfx_overflow());
+  }
+  // The help tap reaches a long title's "?", past the middle of the bar, and stops at the title's cell
+  sim_vbat = -1;                                   // the V2_2 has no battery cell
+  for (int b = 0; b < DT_BAND_COUNT; b++)          // a short band name: the whole title shows
+    if (!strcmp(dt_bands[b].name, "10m")) { dt_go(V_CHECK, 0); dt_select_band(b); loop_once(); }
+  dt_go(V_CHECK, 0); dt_build_model();
+  int qx = dt_title_end(&M) - 12;                  // the middle of the "?" box
+  expect("2.8\": the ? of ANTENNA CHECK is past the middle", qx > DT_W / 2);
+  tap(qx, DT_STATUS_H / 2);
+  expect("2.8\": tapping the ? of ANTENNA CHECK opens its help", U.view == V_HELP && U.help_from == V_CHECK);
+  dt_go(V_CHECK, 0); tap(DT_W - 10, DT_STATUS_H / 2);
+  expect("2.8\": a tap on the CAL cell still opens the menu, as on the 4\"", U.view == V_MENU);
+  // Status bar: with every band name, calibration state and 75 ohm, a title and its "?" stay
+  // clear of the cells on the right (the title loses words from its end when it has to)
+  {
+    static const char *const titles[] = {"ANTENNA CHECK", "COMPARE #65535", "TUNE", "SWR CHART", "SMITH CHART", "R + jX CHART"};
+    static const char *const cals[] = {"NO CAL", "CAL OK", "STARTER"};
+    int bad = 0, worst = DT_W;
+    dt_go(V_CHECK, 0); dt_render();
+    for (unsigned t = 0; t < sizeof titles / sizeof titles[0]; t++)
+      for (int b = 0; b < DT_BAND_COUNT; b++)
+        for (int c = 0; c < 3; c++)
+          for (int z = 0; z < 2; z++) {
+            M.title = titles[t]; M.help = 1; M.band = dt_bands[b].name; M.cal = c; M.z75 = z;
+            int cells = (z ? dt_text_width(&dt_font_small, "75 " OHM) + 12 : 0)
+                      + dt_text_width(&dt_font_small, cals[c]) + 12 + dt_text_width(&dt_font_small, M.band) + 12;
+            int room = DT_W - cells - dt_title_end(&M);
+            if (room < 0) bad++;
+            if (room < worst) worst = room;
+          }
+    char n[128]; snprintf(n, sizeof n, "2.8\": status bar, every title, band and state: title clear of the cells (closest %d px)", worst);
+    expect(n, !bad);
+    M.title = "ANTENNA CHECK"; M.band = "ADS-B 1090"; M.cal = 1; M.z75 = 0;
+    dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush); shot("v2_28_status_long_band");
+  }
+  sim_vbat = 3950;
+  // GHz and UHF bands: the marker's frequency beside the SWR
+  for (int b = 0; b < DT_BAND_COUNT; b++)
+    if (!strcmp(dt_bands[b].name, "ADS-B 1090") || !strcmp(dt_bands[b].name, "LoRa 433")) {
+      char n[48]; snprintf(n, sizeof n, "v2_28_chart_%s", dt_bands[b].name);
+      for (char *c = n; *c; c++) if (*c == ' ') *c = '_';
+      dt_go(V_CHECK, 0); dt_select_band(b); loop_once();
+      dt_go(V_CHART, 0); loop_once(); dt_render(); shot(n); expect(n, !dt_gfx_overflow());
+    }
   dt_go(V_ABOUT, 0);
 #endif
   help_pages();

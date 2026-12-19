@@ -2141,7 +2141,15 @@ static void dt_help_open(void) {
 static void dt_touch(int lx, int ly) {
   int x, y;
   dt_touch_to_portrait(lx, ly, &x, &y);
+#if DT_SMALL
+  // 2.8": half the bar is too short for a long title; its "?" sits past the middle
+  if (y < DT_STATUS_H) {
+    dt_build_model();
+    if (x < DT_W / 2 || x < dt_title_end(&M)) { dt_help_open(); return; }
+  }
+#else
   if (y < DT_STATUS_H && x < DT_W / 2) { dt_help_open(); return; }   // tap the title: help
+#endif
   if (y >= DT_KEYS_Y) {
     dt_build_model();                              // key layout for this view
     int k = dt_key_at(&M, x);

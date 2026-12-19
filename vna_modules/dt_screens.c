@@ -85,14 +85,62 @@ static const dt_theme_t *T;
 // Curve points for dt_polyline (it copies them), kept off the small UI thread stack
 static int16_t dt_pts[2 * (DT_CHART_MAX + 1)];
 
+#if DT_SMALL
+// 2.8": the left edge of the cells on the right of the status bar, as status_bar() lays them out
+static int status_cells_x(const dt_model_t *m) {
+  int r = DT_W;
+  if (m->battery >= 0) {
+    char buf[8], *e = dt_fmt_uint(buf, m->battery); e[0] = '%'; e[1] = 0;
+    r -= dt_text_width(&dt_font_small, buf) + 12;
+  }
+  if (m->z75) r -= dt_text_width(&dt_font_small, "75 " OHM) + 12;
+  if (m->cal >= 0) r -= dt_text_width(&dt_font_small, m->cal == 2 ? "STARTER" : m->cal ? "CAL OK" : "NO CAL") + 12;
+  if (m->band) r -= dt_text_width(&dt_font_small, m->band) + 12;
+  return r;
+}
+
+// 2.8": the title as it fits beside those cells. A long band name ("ADS-B 1090") leaves no
+// room for "ANTENNA CHECK ?", so whole words drop from the end ("ANTENNA ?"), down to none.
+// The "?" always stays. Returns m->title, or t (24 bytes) holding the shorter one
+static const char *status_title(const dt_model_t *m, char *t) {
+  int room = status_cells_x(m) - 26 - 14 - (m->help ? 17 : 0);
+  if (dt_text_width(&dt_font_small, m->title) <= room) return m->title;
+  size_t n = strlen(m->title);
+  if (n > 23) n = 23;
+  memcpy(t, m->title, n); t[n] = 0;
+  for (;;) {
+    char *sp = strrchr(t, ' ');
+    if (!sp) { t[0] = 0; break; }
+    *sp = 0;
+    if (dt_text_width(&dt_font_small, t) <= room) break;
+  }
+  return t;
+}
+
+// 2.8": where the title's cell ends, its "?" included. A long title takes its "?" past the
+// middle ("ANTENNA CHECK ?" ends at x = 145), so the tap for help reaches this far
+int dt_title_end(const dt_model_t *m) {
+  char t[24];
+  return 26 + dt_text_width(&dt_font_small, status_title(m, t)) + 14 + (m->help ? 17 : 0);
+}
+#endif
+
 static void status_bar(const dt_model_t *m) {
   char buf[8];
   int x = 0, h = DT_STATUS_H;
   dt_rect(0, 0, 26, h - 1, T->accent);
   dt_text(13, 4, &dt_font_bodyb, T->on_accent, DT_CENTER, "DT");
   x = 26;
+#if DT_SMALL
+  char tb[24];
+  const char *title = status_title(m, tb);
+  if (title == tb) title = dt_strdup(tb);
+  int w = dt_text_width(&dt_font_small, title) + 14;
+  dt_text(x + 7, 5, &dt_font_small, T->accent_text, DT_LEFT, title);
+#else
   int w = dt_text_width(&dt_font_small, m->title) + 14;
   dt_text(x + 7, 5, &dt_font_small, T->accent_text, DT_LEFT, m->title);
+#endif
   if (m->help) {                                      // "?" in a box: tap the title for help
     int hx = x + w - 2;
     dt_frame(hx, 3, 15, 15, 1, T->muted);
@@ -752,22 +800,23 @@ static void cal_header(const dt_model_t *m, int y, const char *right) {
 
 #if DT_SMALL
 // 2.8" V2_2: same steps, packed into 240 x 320. No arrow (the V2's ports sit
-// differently from the H4's), one instruction line, and the wrong-part warning
-// is a single row instead of a boxed paragraph.
+// differently from the H4's), a short instruction, and the wrong-part warning
+// in a two-line box. No status bar here, so it all starts near the top and the
+// box keeps clear of the keys.
 static void build_cal_step(const dt_model_t *m) {
   char b[80], step[16];
-  dt_text(DT_W / 2, 26, &dt_font_big, T->accent_text, DT_CENTER, "PORT 1");
+  dt_text(DT_W / 2, 10, &dt_font_big, T->accent_text, DT_CENTER, "PORT 1");
   char *p = cat(step, "STEP "); p = dt_fmt_uint(p, m->cal_step + 1); cat(p, " OF 3");
-  cal_header(m, 54, dt_strdup(step));
+  cal_header(m, 38, dt_strdup(step));
   p = cat(b, "Attach the "); cat(p, cal_part[m->cal_step]);
-  dt_text(18, 82, &dt_font_big, T->strong, DT_LEFT, dt_strdup(b));
+  dt_text(18, 66, &dt_font_big, T->strong, DT_LEFT, dt_strdup(b));
   if (m->cal_step == 0)
-    wrap(18, 112, DT_W - 36, &dt_font_small, T->para, "Screw the OPEN onto PORT 1. Finger-tight is enough.", 15);
+    wrap(18, 96, DT_W - 36, &dt_font_small, T->para, "Screw the OPEN onto PORT 1. Finger-tight is enough.", 15);
   else {
     p = cat(b, "Swap in the "); p = cat(p, cal_part[m->cal_step]); cat(p, " on PORT 1, then MEASURE.");
-    wrap(18, 112, DT_W - 36, &dt_font_small, T->para, dt_strdup(b), 15);
+    wrap(18, 96, DT_W - 36, &dt_font_small, T->para, dt_strdup(b), 15);
   }
-  int y = 150, rh = 30;
+  int y = 134, rh = 30;
   for (int i = 0; i < 3; i++, y += rh) {
     char n[2] = {(char)('1' + i), 0};
     bool cur = (i == m->cal_step), done = (m->cal_done_mask >> i) & 1;
@@ -790,19 +839,19 @@ static void build_cal_step(const dt_model_t *m) {
   }
   if (m->cal_warn) {                               // body type: bodyb has capitals only
     int warn = m->cal_warn;
-    y += 2;
-    dt_frame(14, y, DT_W - 28, 40, 2, T->warn);
+    y += 6;
+    dt_frame(14, y, DT_W - 28, 46, 2, T->warn);
     if (warn == 4 || warn == 5) {                  // 4: OPEN like the LOAD, 5: OPEN and SHORT the same part
-      dt_text(24, y + 4, &dt_font_body, T->warn, DT_LEFT,
+      dt_text(24, y + 6, &dt_font_body, T->warn, DT_LEFT,
               warn == 5 ? "OPEN and SHORT match" : m->cal_step == 2 ? "OPEN and LOAD match" : "OPEN read like a LOAD");
-      dt_text(24, y + 21, &dt_font_small, T->muted, DT_LEFT, "Put the OPEN on PORT 1, press REDO.");
+      dt_text(24, y + 25, &dt_font_small, T->muted, DT_LEFT, "Put the OPEN on PORT 1, press REDO.");
     } else {
       p = cat(b, "That reads like ");
       cat(p, warn == 1 ? "an OPEN" : warn == 2 ? "a SHORT" : "a LOAD");
-      dt_text(24, y + 4, &dt_font_body, T->warn, DT_LEFT, dt_strdup(b));
+      dt_text(24, y + 6, &dt_font_body, T->warn, DT_LEFT, dt_strdup(b));
       p = cat(b, "Step "); p = dt_fmt_uint(p, m->cal_step + 1); p = cat(p, " needs the ");
       p = cat(p, cal_part[m->cal_step]); cat(p, ".");
-      dt_text(24, y + 21, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
+      dt_text(24, y + 25, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
     }
   } else
     dt_text(18, y + 20, &dt_font_small, T->muted, DT_LEFT, "Parts are stamped O, S and L.");
@@ -1194,7 +1243,9 @@ static void build_chart(const dt_model_t *m) {
   bool ok = m->chart_n >= 2;
   dt_text(18, y + 6, &dt_font_small, T->muted, DT_LEFT, "MARKER");
   if (ok) {
-    char *p = dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? (DT_SMALL ? 3 : 4) : 3);
+    // 2.8": six digits in all ("28.850", "433.92", "1090.0"), so the frequency stays clear of the SWR
+    char *p = dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? (DT_SMALL ? 3 : 4)
+                                                : DT_SMALL ? (m->mk_f < 999995000U ? 2 : 1) : 3);
     cat(p, " MHz");
     dt_text(18, y + ty, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b1));
     if (m->swr < 9.995f) dt_fmt_fixed(b2, m->swr, 2); else strcpy(b2, "HI");

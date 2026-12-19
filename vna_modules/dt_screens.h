@@ -217,6 +217,9 @@ int dt_vf_key_at(int x, int y);
 // 2 to 2.5, 1 to 3.0, 0 above 3
 int dt_stars(float swr);
 int dt_key_at(const dt_model_t *m, int x);
+#if DT_SMALL
+int dt_title_end(const dt_model_t *m);   // 2.8": right edge of the title's cell, "?" included
+#endif
 
 // Number formatting without printf (keeps float printf code out of flash)
 char *dt_fmt_uint(char *p, uint32_t v);
