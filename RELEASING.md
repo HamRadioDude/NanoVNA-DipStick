@@ -71,7 +71,9 @@ and say which ones in a comment. Earlier passes still count for the rest.
 
 ## For the maintainer
 
-- [ ] Publish the test build as a pre-release, with the SHA-256 of each file
+- [ ] Publish the test build as a pre-release, with the SHA-256 of each file.
+      File names: `NanoVNA-H4_DT-x.y.bin` (`build/H4.bin`), `NanoVNA-H4PLUS_DT-x.y.bin`
+      (`make TARGET=F303 ENCODER=1`, `build/H4PLUS.bin`), `NanoVNA-H_DipStick-Lite-x.y.bin`
 - [ ] Ask RaveOfTheWaves whether the browser installer at nanovna-dipstick.com
       can install the new files, and say in the notes whether it can
 - [ ] Open a Release test issue from the template and add a line for each change

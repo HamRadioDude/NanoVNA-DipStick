@@ -10,6 +10,7 @@ manuals go deeper: [H4](doc/DipStick-User-Manual.pdf),
 | Your unit | What to install | Status |
 |---|---|---|
 | 4" **NanoVNA-H4** | DipStick (`NanoVNA-H4_DT-x.y.bin`) | The main version |
+| 4" **NanoVNA-H4 PLUS**, with a rotary dial instead of the up/down lever | `NanoVNA-H4PLUS_DT-x.y.bin` once there is a release; until then build it yourself with `make TARGET=F303 ENCODER=1` (see the [README](README.md#other-hardware-nanovna-h4-plus-experimental)) | Experimental; tested on one unit, no release file yet |
 | 2.8" **NanoVNA-H** | DipStick Lite (`NanoVNA-H_DipStick-Lite-x.y.bin`, or the `-smith` file) | Full release from Lite 0.15; the chip is nearly full |
 | SYSJOINT **NanoVNA-F V2**, Rev.D board | DipStick for the F V2 (`NanoVNA-FV2_DipStick-Vx.y.bin`) | Experimental |
 | SYSJOINT **NanoVNA-F V2**, Rev.C board | Its own file (`NanoVNA-FV2-RevC_DipStick-Vx.y.bin`) | Experimental; tested on one unit |
@@ -18,7 +19,9 @@ manuals go deeper: [H4](doc/DipStick-User-Manual.pdf),
 | **NanoVNA V2_2**, such as the Zeenko **SAA-2N** | [ukbodypilot's port](https://github.com/ukbodypilot/NanoVNA-V2-DipStick) | Unofficial; report its bugs there |
 
 The files are on the [Releases](../../releases) page. The H4 file gives an H a
-blank screen and the other way round, so check the name before you flash.
+blank screen and the other way round, so check the name before you flash. The H4 file
+also leaves the dial of an H4 PLUS dead, and the H4 PLUS file leaves the lever of a
+plain H4 broken.
 
 ## Will it run on my LiteVNA, VNA Air or another model?
 
