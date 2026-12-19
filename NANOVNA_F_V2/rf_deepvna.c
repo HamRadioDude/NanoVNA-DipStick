@@ -122,6 +122,16 @@ static int aic_set_gain(uint8_t g) {             /* page 1 stays selected after 
   aic_gain = g;
   return 1;
 }
+/* Which input the right channel hears (page 1, registers 0x37 to 0x39, written as one run of
+   three as the stock firmware does from its table at 0x0802A436): port 1, the reflection bridge,
+   on IN3 (S11), or port 2, through the receive attenuator, on IN1 (S21). */
+static int aic_port = 1;
+static int aic_select(int port) {
+  static const uint8_t in3[3] = {0x04, 0x00, 0x04}, in1[3] = {0x40, 0x00, 0x10};
+  if (!i2c_write(AIC, 0x37, port == 2 ? in1 : in3, 3)) { aic_port = 0; return 0; }
+  aic_port = port;
+  return 1;
+}
 static int aic_init(void) {
   PIN_LO(GPIOB, 11); pin_mode(GPIOB, 11, PM_OUT2);
   delay_ms(5);
@@ -133,6 +143,7 @@ static int aic_init(void) {
     ok &= i2c_reg(AIC, aic_init_regs[i][0], aic_init_regs[i][1]);
   }
   aic_gain = 0xFF;
+  aic_port = 1;                                    /* the table above leaves IN3 selected */
   ok &= aic_set_gain(0);
   return ok;
 }
@@ -380,15 +391,38 @@ void rf_measure(rf_meas_t *m, uint32_t nsamp) {
   m->ok = 1;
 }
 
+/* The right channel to port p, if it is not there already; the codec's filters settle 5 ms */
+static int rf_port(int p) {
+  if (aic_port == p) return 1;
+  if (!aic_ok || !aic_select(p)) { aic_ok = 0; return 0; }
+  uint32_t s = FS_HZ / 200u;
+  if (settle_frames < s) settle_frames = s;
+  return 1;
+}
+
 /* edy555's gamma: reflection phasor over reference phasor, phasor = cos sum + j sin sum */
 int rf_measure_s11(cf_t *g, uint32_t nsamp) {
   rf_meas_t m;
+  if (!rf_port(1)) { g->re = g->im = 0; return 0; }
   rf_measure(&m, nsamp);
   float rr = m.ref.re * m.ref.re + m.ref.im * m.ref.im;
   if (!m.ok || !(rr > 0) || !isfinite(rr)) { g->re = g->im = 0; return 0; }
   g->re = (m.dut.re * m.ref.re + m.dut.im * m.ref.im) / rr;
   g->im = (m.dut.im * m.ref.re - m.dut.re * m.ref.im) / rr;
   return isfinite(g->re) && isfinite(g->im);
+}
+
+/* S21: the same ratio with the right channel on port 2 (IN1), as stock 1.0.5 and the maker's
+   source take it after S11 at each frequency. Raw: the THRU step's ET turns it into dB. */
+int rf_measure_s21(cf_t *t, uint32_t nsamp) {
+  rf_meas_t m;
+  if (!rf_port(2)) { t->re = t->im = 0; return 0; }
+  rf_measure(&m, nsamp);
+  float rr = m.ref.re * m.ref.re + m.ref.im * m.ref.im;
+  if (!m.ok || !(rr > 0) || !isfinite(rr)) { t->re = t->im = 0; return 0; }
+  t->re = (m.dut.re * m.ref.re + m.dut.im * m.ref.im) / rr;
+  t->im = (m.dut.im * m.ref.re - m.dut.re * m.ref.im) / rr;
+  return isfinite(t->re) && isfinite(t->im);
 }
 
 float rf_level_db(const cf_t *z, uint32_t nsamp) {

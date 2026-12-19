@@ -11,7 +11,13 @@ which also targets this unit. This one was written for hardware 3.2 only: the ro
 screen register sets, and coverage to 1.5 GHz. Setting `DEEPVNA=1` changes nothing in any other
 build: the F V2, Rev.C, F V3 and NanoVNA-F files build byte for byte as without it.
 
-**Status: V0.2.3, on DipStick's F V2 V0.17 code (full-height screen, typed TARGET, SWR Chart on
+**V0.4-test2 (branch `deepvna-s21`): PORT 2, Custom range and a Units setting.** This test line is
+V0.2.3 merged with HamRadioDude's DT-2.0 test 10 (branch `dt2-test10`), which brings the H4's PORT 2
+screens, and adds what the DeepVNA needs for them; see "V0.4: PORT 2 (S21)" below. V0.4-test1 ran on
+a real HW3.2 unit: THRU reads 0.0 dB, a 7 MHz band-pass filter measures as labelled, Custom range,
+Units and the saved THRU all work. test2 is test1 plus test 10's Filter Check and Choke Check fixes.
+
+**V0.2.3 (pull request #299), on DipStick's F V2 V0.17 code (full-height screen, typed TARGET, SWR Chart on
 the main menu, ADS-B bands).** V0.1.2 ran on one real unit (screen ID LCD000700): boots with the
 ports at the top, touch and knob work, calibration saves, the battery gauge reads right, and HF,
 VHF and UHF measure as expected. V0.2 adds the newer DipStick screens and corrects the sample
@@ -97,9 +103,26 @@ Not taken yet: RC1's Si5351 status reads (start-up wait and PLL lock check aroun
 They need trying on a unit first, since some DeepVNAs carry an MS5351 and the PLLs run past their
 rating in the harmonic bands.
 
+## V0.4: PORT 2 (S21)
+
+- **Receiver.** Like stock 1.0.5, PORT 2 is the codec's right channel switched from IN3 (reflection) to
+  IN1: page 1 register 0x37 = `40 00 10` for PORT 2, `04 00 04` for PORT 1 (the stock table at
+  0x0802A436; Deepelec's published `aic3204.c` does the same). `rf_measure_s21()` in `rf_deepvna.c`
+  switches only when the port changes and waits 5 ms after a switch. PORT 2 is read only on the PORT 2
+  screens (Loss / Gain, Filter Check, Choke Check) and during THRU, so the one-port screens are as fast
+  as before.
+- **Calibration.** `cal_collect()` takes CAL_THRU (and CAL_ISOLN) on PORT 2. `cal_done()` accepts a THRU
+  added to a calibration that was already solved, and stores Et = 1/(THRU - Ex) in ETERM_ET (Ex = 0 when
+  no ISOLN was taken). `sweep()` corrects S21 as (S21 - Ex) * Et, interpolating Et as it does the
+  one-port terms when the grid differs.
+- **Screens.** DT-2.0's `DT_S21`, `DT_CUSTOM_RANGE`, `DT_TUNE_UNCAL` and `DT_RES_MARK` are switched on for
+  this build in the Makefile (`DEEPVNA=1`), so `dt_screens.c`, which is compiled on its own, sees the
+  same screen data as `dt_ui.c`. Settings gains Units (feet / metres; the same flag as Cable Check's M
+  key), so the DeepVNA's list allows 13 rows (`DT_LIST_MAX`).
+
 ## Not done yet
 
-USB, PORT 2 (S21), the buzzer, the clock (RTC), and the stock firmware's fonts and settings
+USB, the buzzer, the clock (RTC), and the stock firmware's fonts and settings
 (DipStick keeps its own at 0x08053000 to 0x08060000, below the stock area).
 
 ## Hardware notes (HW3.2)
@@ -121,6 +144,6 @@ USB, PORT 2 (S21), the buzzer, the clock (RTC), and the stock firmware's fonts a
 
 ## Building
 
-    make DEEPVNA=1      -> build/DeepVNA-101_DipStick-V0.2.3.bin
+    make DEEPVNA=1      -> build/DeepVNA-101_DipStick-V0.4-test2.bin
 
 GPL v3 or later, same as NanoVNA-D.

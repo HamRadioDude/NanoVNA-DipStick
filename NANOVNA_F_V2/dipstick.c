@@ -71,6 +71,8 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define ETERM_ED 0                          // directivity, kept where LOAD was read
 #define ETERM_ES 1                          // source match, where OPEN was
 #define ETERM_ER 2                          // reflection tracking, where SHORT was
+#define ETERM_ET 3                          // transmission tracking, inverted, where THRU was (PORT 2)
+#define ETERM_EX 4                          // isolation, where ISOLN was (left at 0 here)
 #define CALSTAT_LOAD  0x001
 #define CALSTAT_OPEN  0x002
 #define CALSTAT_SHORT 0x004
@@ -103,6 +105,22 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 // Bands, modes and results: as in nanovna.h
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #define DT_BAND_COUNT     26   // with ADS-B 978 and 1090
+#ifdef DT_DEEPVNA
+// DT-2.0's features, as the H4 has them (nanovna.h), switched on for the DeepVNA 101 only:
+// Custom range (any start and stop, asked for by tritius64 in #52), the PORT 2 screens and
+// the THRU step (S21 through the codec's IN1, as stock 1.0.5 measures it), Tune Mode that
+// does not borrow another range's calibration, and the resonance marks on the charts.
+// The switches themselves are in the Makefile (DEEPVNA=1), not here: dt_screens.c is compiled
+// on its own and must see the same screen data as dt_ui.c.
+#if !defined(DT_CUSTOM_RANGE) || !defined(DT_S21) || !defined(DT_TUNE_UNCAL) || !defined(DT_RES_MARK)
+#error "DeepVNA: build with make DEEPVNA=1 (it sets DT_CUSTOM_RANGE, DT_S21, DT_TUNE_UNCAL and DT_RES_MARK)"
+#endif
+#define DT_BAND_CUSTOM    DT_BAND_COUNT
+#define DT_BANDS_ALL      (DT_BAND_COUNT + 1)
+extern freq_t dt_custom_lo, dt_custom_hi;
+#else
+#define DT_BANDS_ALL      DT_BAND_COUNT
+#endif
 #define DT_BAND_HF_FIRST    0
 #define DT_BAND_VU_FIRST   10
 #define DT_BAND_LORA_FIRST 16
@@ -110,7 +128,7 @@ typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 enum { DT_MODE_BAND = 0, DT_MODE_CW, DT_MODE_DIGI, DT_MODE_SSB, DT_MODE_AM, DT_MODE_FM, DT_MODE_COUNT };
 enum { DT_ITU_R1 = 1, DT_ITU_R2 = 2, DT_ITU_R3 = 3 };
 typedef struct { uint8_t flags, stamp; float swr, r, x; freq_t f_dip, bw_lo, bw_hi; } dt_result_t;
-extern const dt_band_t dt_bands[DT_BAND_COUNT];
+extern const dt_band_t dt_bands[DT_BANDS_ALL];
 extern int8_t dt_mode;
 extern int8_t dt_itu;
 freq_t dt_band_lo(int b);
@@ -123,6 +141,21 @@ typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo
 #define DT_CABLE_SHORT   0x02
 #define DT_CABLE_LOADED  0x04
 #define DT_CABLE_ALIAS   0x08
+#ifdef DT_S21
+// PORT 2 (S21): loss or gain through whatever joins PORT 1 to PORT 2 (as nanovna.h)
+float dt_s21_db(int i);
+float dt_s21_db_at(freq_t f);
+void  dt_s21_window(int b, int wide, freq_t *lo, freq_t *hi);
+int   dt_s21_slot(freq_t lo, freq_t hi, freq_t wlo, freq_t whi, int need_thru);
+enum { DT_FILT_NOSIG = 1, DT_FILT_FLAT, DT_FILT_BAND, DT_FILT_LOW, DT_FILT_HIGH, DT_FILT_NOTCH };
+typedef struct {
+  uint8_t type;
+  float peak_db, notch_db;
+  freq_t f_peak, f_notch;
+  freq_t f_lo, f_hi;
+} dt_filter_t;
+void  dt_filter_analyze(dt_filter_t *r, float ref);
+#endif
 #define DT_CFG_FLAGS_RAW  config._reserved[1]
 #define DT_FLAG_Z75       0x10
 #define DT_CAL_IMPORTED 0xD1
@@ -411,7 +444,7 @@ static void apply_error_term(float d[2], float c[3][2]) {
 }
 #endif
 // Error terms at f, from the stored calibration's own frequency grid
-static void cal_interpolate(freq_t f, float c[3][2]) {
+static void cal_interpolate_terms(freq_t f, float (*c)[2], int k0, int k1) {
   int n = cal_sweep_points, i = 0;
   float t = 0;
   if (n < 2 || f <= cal_frequency0) i = 0;
@@ -423,14 +456,21 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
     t = (float)(uint32_t)(pos % span) / (float)span;
     if (i > n - 2) { i = n - 2; t = 1; }
   }
-  for (int k = 0; k < 3; k++)
+  for (int k = k0; k < k1; k++)
     for (int j = 0; j < 2; j++) {
       float a = cal_data[k][i][j], b = n > 1 ? cal_data[k][i + 1][j] : a;
-      c[k][j] = a + (b - a) * t;
+      c[k - k0][j] = a + (b - a) * t;
     }
 }
+static void cal_interpolate(freq_t f, float c[3][2]) { cal_interpolate_terms(f, c, 0, 3); }
 
-// One sweep into measured[0]. Returns false if a key or touch cut it short.
+#ifdef DT_S21
+// PORT 2 is read only when it is wanted: a PORT 2 screen is open (dt_s21_wanted(), after dt_ui.c),
+// or the THRU step is being measured. Otherwise a sweep takes as long as it always did.
+static bool dt_s21_wanted(void);
+static bool s21_force;
+#endif
+// One sweep into measured[0] (and, with PORT 2, measured[1]). Returns false if a key or touch cut it short.
 static bool sweep(bool break_on_operation) {
 #ifdef DT_DEEPVNA
   dt_sweep_fresh = false;
@@ -442,6 +482,10 @@ static bool sweep(bool break_on_operation) {
       cal_frequency0 > cal_frequency1 || frequency0 < cal_frequency0 || frequency1 > cal_frequency1)) return false;
 #endif
   bool same_grid = cal_frequency0 == frequency0 && cal_frequency1 == frequency1 && cal_sweep_points == n;
+#ifdef DT_S21
+  bool s21 = s21_force || dt_s21_wanted();
+  bool s21_apply = apply && (cal_status & CALSTAT_ET);
+#endif
   for (int i = 0; i < n; i++) {
     freq_t f = getFrequency(i);
     cf_t g;
@@ -464,6 +508,24 @@ static bool sweep(bool break_on_operation) {
 #endif
     }
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
+#ifdef DT_S21
+    if (s21) {
+      cf_t t;
+      if (!rf_measure_s21(&t, sweep_nsamp) || !isfinite(t.re) || !isfinite(t.im)) return false;
+      float u[2] = {t.re, t.im};
+      if (s21_apply) {                               // S21a = (S21m - Ex) * Et (Et kept inverted), as the H4
+        float e[2][2];
+        if (same_grid) { e[0][0] = cal_data[ETERM_ET][i][0]; e[0][1] = cal_data[ETERM_ET][i][1];
+                         e[1][0] = cal_data[ETERM_EX][i][0]; e[1][1] = cal_data[ETERM_EX][i][1]; }
+        else cal_interpolate_terms(f, e, ETERM_ET, ETERM_EX + 1);
+        float mr = u[0] - e[1][0], mi = u[1] - e[1][1];
+        u[0] = mr * e[0][0] - mi * e[0][1];
+        u[1] = mi * e[0][0] + mr * e[0][1];
+        if (!isfinite(u[0]) || !isfinite(u[1])) return false;
+      }
+      measured[1][i][0] = u[0]; measured[1][i][1] = u[1];
+    }
+#endif
     if (break_on_operation) {
       input_poll();
       if (operation_requested) return false;
@@ -519,14 +581,29 @@ static bool cal_collect(int type) {
     [CAL_LOAD]  = {CALSTAT_LOAD,  (uint16_t)~(CALSTAT_APPLY)},
     [CAL_OPEN]  = {CALSTAT_OPEN,  (uint16_t)~(CALSTAT_ES | CALSTAT_ER | CALSTAT_APPLY)},
     [CAL_SHORT] = {CALSTAT_SHORT, (uint16_t)~(CALSTAT_ES | CALSTAT_ER | CALSTAT_APPLY)},
+#ifdef DT_S21
+    [CAL_THRU]  = {CALSTAT_THRU,  (uint16_t)~(CALSTAT_ET | CALSTAT_APPLY)},   // PORT 1 to PORT 2 with the cable
+    [CAL_ISOLN] = {CALSTAT_ISOLN, (uint16_t)~(CALSTAT_APPLY)},
+#endif
   };
+#ifdef DT_S21
+  if (type < 0 || type > CAL_ISOLN) return false;
+  bool port2 = type >= CAL_THRU;                          // read from measured[1]
+#else
   if (type < 0 || type > CAL_SHORT) return false;            // one port: no THRU or ISOLATION here
+#endif
   // Nothing about the calibration changes until the raw sweep has succeeded (SP6VWN's RC1)
   uint16_t saved_status = cal_status;
   uint32_t saved_nsamp = sweep_nsamp;
   cal_status &= ~CALSTAT_APPLY;
   sweep_nsamp = NSAMP_CAL;
+#ifdef DT_S21
+  s21_force = port2;
+#endif
   bool ok = sweep(false);                               // APPLY is off: raw readings
+#ifdef DT_S21
+  s21_force = false;
+#endif
   sweep_nsamp = saved_nsamp;
   cal_status = saved_status;
   if (!ok) return false;
@@ -536,7 +613,11 @@ static bool cal_collect(int type) {
   }
   cal_status &= how[type].clr;
   cal_status |= how[type].set;
+#ifdef DT_S21
+  memcpy(cal_data[type], measured[port2 ? 1 : 0], sizeof measured[0]);
+#else
   memcpy(cal_data[type], measured[0], sizeof measured[0]);
+#endif
   return true;
 }
 #else
@@ -561,12 +642,21 @@ static void cal_collect(int type) {
 #endif
 #ifdef DT_DEEPVNA
 static bool cal_done(void) {
-  // All three parts measured, on this grid, and a solution that is finite at every point (SP6VWN's RC1)
+  // All three parts measured, on this grid, and a solution that is finite at every point (SP6VWN's RC1).
+  // With PORT 2, the THRU step comes after: then OPEN, SHORT and LOAD were already solved into
+  // Ed, Es and Er (their raw readings are gone), and only the THRU is new.
   const unsigned required = CALSTAT_LOAD | CALSTAT_OPEN | CALSTAT_SHORT;
-  if ((cal_status & required) != required || sweep_points < 2 || sweep_points > SWEEP_POINTS_MAX ||
+  if (sweep_points < 2 || sweep_points > SWEEP_POINTS_MAX ||
       cal_sweep_points != sweep_points || cal_frequency0 != frequency0 ||
       cal_frequency1 != frequency1 || frequency0 >= frequency1) return false;
-  for (int i = 0; i < sweep_points; ++i) {
+  bool osl = (cal_status & required) == required;
+#ifdef DT_S21
+  bool solved = (cal_status & (CALSTAT_LOAD | CALSTAT_ES | CALSTAT_ER)) == (CALSTAT_LOAD | CALSTAT_ES | CALSTAT_ER);
+  if (!osl && !(solved && (cal_status & CALSTAT_THRU))) return false;
+#else
+  if (!osl) return false;
+#endif
+  for (int i = 0; osl && i < sweep_points; ++i) {
     float or_ = cal_data[CAL_OPEN][i][0] - cal_data[CAL_LOAD][i][0];
     float oi = cal_data[CAL_OPEN][i][1] - cal_data[CAL_LOAD][i][1];
     float sr = cal_data[CAL_SHORT][i][0] - cal_data[CAL_LOAD][i][0];
@@ -586,6 +676,26 @@ static bool cal_done(void) {
     cal_status &= ~CALSTAT_OPEN;
     eterm_set(ETERM_ES, 0, 0); eterm_calc_er(1);
   } else if (cal_status & CALSTAT_SHORT) { eterm_set(ETERM_ES, 0, 0); eterm_calc_er(-1); }
+#ifdef DT_S21
+  // Isolation is not measured: Ex = 0. Et = 1 / (S21 through the THRU cable - Ex), kept inverted as
+  // the H4 does (eterm_calc_et in main.c); no THRU: Et = 1, and the PORT 2 screens ask for one.
+  if (!(cal_status & CALSTAT_ISOLN)) eterm_set(ETERM_EX, 0, 0);
+  if (cal_status & CALSTAT_THRU) {
+    for (int i = 0; i < sweep_points; i++) {
+      float tr = cal_data[CAL_THRU][i][0] - cal_data[ETERM_EX][i][0];
+      float ti = cal_data[CAL_THRU][i][1] - cal_data[ETERM_EX][i][1];
+      float sq = tr * tr + ti * ti;
+      if (!(sq > 0) || !isfinite(sq)) return false;     // nothing reached PORT 2 at this point
+      cal_data[ETERM_ET][i][0] = tr / sq;
+      cal_data[ETERM_ET][i][1] = -ti / sq;
+    }
+    cal_status &= ~CALSTAT_THRU;
+    cal_status |= CALSTAT_ET;
+  } else if (osl) {
+    eterm_set(ETERM_ET, 1, 0);                          // a new PORT 1 calibration has no THRU yet
+    cal_status &= ~CALSTAT_ET;
+  }
+#endif
   cal_status |= CALSTAT_APPLY;
   return true;
 }
@@ -829,6 +939,12 @@ void dt_ui_start(void);
 void dt_ui_enter(void);
 #include "../vna_modules/dt_analyzer.c"
 #include "../vna_modules/dt_ui.c"
+#ifdef DT_S21
+// PORT 2 is wanted on the PORT 2 screens: Loss / Gain (a chart), Filter Check and Choke Check
+static bool dt_s21_wanted(void) {
+  return U.view == V_FILTER || U.view == V_CHOKE || (U.view == V_CHART && U.chart == DT_CHART_LOSS);
+}
+#endif
 #include "callsign.c"
 
 static void drive_sector(uint32_t sector, uint8_t *buf) { spi_flash_read(sector * 512u, buf, 512); }
