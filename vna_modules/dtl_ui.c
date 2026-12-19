@@ -135,7 +135,7 @@ static void l_touch_wait_up_or_cmd(void) {
 
 static void l_rotate(void) { lcd_set_rotation((L_CFG_FLAGS & L_FLAG_ROT_ALT) ? L_ROT_PORTRAIT_ALT : L_ROT_PORTRAIT); }
 
-#include "dt_fonts.h"
+#include "dtl_fonts.h"   // Lite's subset of the H4 fonts (tools/dtlfont.py)
 
 //------------------------------------------------------------------------------
 // Drawing helpers. Text uses the H4's smooth fonts (Atkinson Hyperlegible, see
@@ -185,9 +185,14 @@ static int l_font_h(int size) {
   if (!h[i]) h[i] = l_font_box(i == 0 ? &dt_font_smallb : i == 1 ? &dt_font_big : &dt_font_huge).h;
   return h[i];
 }
+#ifndef L_MISSING
+#define L_MISSING(f, c) do {} while (0)     // the simulator records characters a font lacks
+#endif
 static int l_width_f(const dt_font_t *f, const char *s) {
   int w = 0;
-  for (; !L_END(*s); s++) { const dt_glyph_t *g = l_glyph(f, (uint8_t)*s); if (g) w += g->adv; }
+  // A string of nothing but missing characters is 0 wide and l_text returns
+  // before drawing, so the check has to be here too
+  for (; !L_END(*s); s++) { const dt_glyph_t *g = l_glyph(f, (uint8_t)*s); if (g) w += g->adv; if (!g || !g->adv) L_MISSING(f, *s); }
   return w;
 }
 #ifndef L_COUNT
@@ -231,7 +236,7 @@ DT_HOT static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t 
     int gx = 0, k = 0;
     for (const char *p = s; !L_END(*p); p++, k++) {
       const dt_glyph_t *g = l_glyph(f, (uint8_t)*p);
-      if (!g) continue;
+      if (!g || !g->adv) { L_MISSING(f, *p); if (!g) continue; }
       // glyph rows that fall in this strip: strip row r is glyph row (bx.top + r0 + r - yo)
       int gr0 = bx.top + r0 - g->yo, gr1 = gr0 + rh;
       if (gr0 < 0) gr0 = 0;

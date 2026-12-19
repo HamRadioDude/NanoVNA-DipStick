@@ -378,11 +378,13 @@ void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define __DFU_SOFTWARE_MODE__
 static int dfu_entered;
 static void ui_enter_dfu(void) { dfu_entered++; }
-#include "../../vna_modules/dt_fonts.c"
+#include "../../vna_modules/dtl_fonts.c"
 static long l_decoded;            // pixels l_text decoded (see L_COUNT in dtl_ui.c)
 #define L_COUNT(n) (l_decoded += (n))
 static const char *sim_keys[4];   // the soft key labels as last drawn (see L_KEYS_HOOK in dtl_ui.c)
 #define L_KEYS_HOOK(k) memcpy(sim_keys, (k), sizeof sim_keys)
+static int l_missing; static char l_missing_ch[64];   // characters drawn that a font lacks
+#define L_MISSING(f, c) do { if (l_missing < 63) l_missing_ch[l_missing] = (c); l_missing++; } while (0)
 #include "../../vna_modules/dtl_ui.c"
 #undef main
 
@@ -1023,6 +1025,8 @@ int main(int argc, char **argv) {
     cab_end = 1; L.cx_step = 0;
     attached = PART_ANTENNA; l_go(LV_MENU, 0);
   }
+  { char m[128]; snprintf(m, sizeof m, "every character drawn is in its font (missing: \"%s\")", l_missing_ch);
+    expect(m, l_missing == 0); }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
