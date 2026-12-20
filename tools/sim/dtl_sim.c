@@ -766,7 +766,11 @@ int main(int argc, char **argv) {
   }
   // issue #97: the settings live under Settings, as on the H4
   for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push();
-  expect("main menu: the screens, Calibrate, then Settings", l_list_len() == LM_MAIN_N && !strcmp(l_menu_label(LM_MAIN_N - 1), "Settings") && LM_MAIN_N <= L_ROWS + 1);
+  expect("main menu: the screens, Calibrate, then Settings", l_list_len() == LM_MAIN_N && !strcmp(l_menu_label(LM_MAIN_N - 1), "Settings") && LM_MAIN_N == 8 + (LM_SMITH >= 0)
+#ifdef DT_LITE_RLC
+    + 1
+#endif
+    );
   L.sel = LM_SET; push(); expect("Settings opens its own list", L.view == LV_SETTINGS && L.sel == 0 && l_list_len() == LM_SET_N);
   expect("Settings lists Generator to About", !strcmp(l_set_label(0), "Generator") && !strcmp(l_set_label(LM_SET_N - 1), "About"));
   long_push(); expect("long push in Settings: the main menu, on Settings", L.view == LV_MENU && L.sel == LM_SET);
@@ -868,8 +872,8 @@ int main(int argc, char **argv) {
     l_open_band(5); l_go(LV_CHECK, 0); loop_once(); loop_once();   // its SWR graph reaches into that strip
     long_push(); expect("back on the menu", L.view == LV_MENU);
     int ink = 0; for (int y = y0; y < L_KEYS_Y; y++) for (int x = 0; x < L_W; x++) if (fb[y][x][0] | fb[y][x][1] | fb[y][x][2]) ink++;
-#ifdef DT_LITE_SMITH
-    expect("under the list: only MORE BELOW (Settings is the ninth row on the Smith build, issue #118)", ink > 0 && LM_MAIN_N > L_ROWS);
+#if defined(DT_LITE_SMITH) || defined(DT_LITE_RLC)
+    expect("under the list: only MORE BELOW (issue #118)", ink > 0 && LM_MAIN_N > L_ROWS);
     { L.sel = LM_MAIN_N - 1; L.dirty = true; l_render();
       expect("at the last row the list has scrolled and Settings is on screen", L.top == LM_MAIN_N - L_ROWS && L.sel == LM_SET);
       screen("menu_more_above"); L.sel = 0; L.top = 0; L.dirty = true; l_render(); }
@@ -1023,6 +1027,69 @@ int main(int argc, char **argv) {
     cab_end = 1; L.cx_step = 0;
     attached = PART_ANTENNA; l_go(LV_MENU, 0);
   }
+#ifdef DT_LITE_RLC
+  printf("14. Component Test (series S11)\n");
+  {
+    char value[32]; bool valid;
+    l_open_band(5); l_go(LV_MENU, LM_COMPONENT);
+    memset(slot_used, 0, sizeof slot_used);
+    push();
+    expect("component opens at 7.1 MHz", L.view == LV_COMPONENT && L.tune_f == 7100000);
+    expect("uncalibrated result suppressed", !strcmp(l_component_value(value, &valid), "NOT CALIBRATED") && !valid && !strcmp(value, "--"));
+    l_back();
+    expect("component back restores band sweep", L.view == LV_MENU && L.sel == LM_COMPONENT && sweep_points == SWEEP_POINTS_MAX);
+    slots[0]._cal_frequency0 = slots[0]._frequency0 = 1500000;
+    slots[0]._cal_frequency1 = slots[0]._frequency1 = 31000000;
+    slots[0]._cal_status = CALSTAT_APPLY;
+    slots[0]._cal_sweep_points = slots[0]._sweep_points = 101;
+    slot_used[0] = true;
+    l_select();
+    expect("calibrated but waiting for fresh sweep", !strcmp(l_component_value(value, &valid), "WAITING") && !valid);
+#define COMPONENT_Z(r,x) do { \
+    float complex z = (r) + I*(x); \
+    float complex g = (z - 50.0f)/(z + 50.0f); \
+    for (int i = 0; i < sweep_points; i++) { measured[0][i][0] = crealf(g); measured[0][i][1] = cimagf(g); } \
+    dt_sweep_fresh = true; dt_ui_draw(REDRAW_PLOT); \
+} while (0)
+#define COMPONENT_VALUE(label,kind,formatted) do { \
+    const char *classification = l_component_value(value, &valid); \
+    expect(label, valid && !strcmp(classification, kind) && !strcmp(value, formatted)); \
+} while (0)
+    COMPONENT_Z(50.0f,0.0f);
+    COMPONENT_VALUE("50 ohm resistor", "RESISTIVE", "50.00 ohm");
+    COMPONENT_Z(5.0f,89.2212f);
+    COMPONENT_VALUE("2 uH inductance", "INDUCTIVE", "2.00 uH");
+    expect("series R and Q from S11", fabsf(L.tune_r - 5.0f) < 0.01f && fabsf(L.tune_x/L.tune_r - 17.844f) < 0.01f);
+    COMPONENT_Z(3.0f,-44.8324f);
+    COMPONENT_VALUE("500 pF capacitance", "CAPACITIVE", "500.00 pF");
+    COMPONENT_Z(2000.0f,0.0f);
+    expect("out of supported impedance range", !strcmp(l_component_value(value, &valid), "UNCERTAIN") && !valid);
+    COMPONENT_Z(-5.0f,20.0f);
+    expect("negative resistance rejected", !strcmp(l_component_value(value, &valid), "UNCERTAIN") && !valid);
+    L.tune_r = NAN;
+    expect("nonfinite reading rejected", !strcmp(l_component_value(value, &valid), "UNCERTAIN") && !valid);
+    COMPONENT_Z(50.0f,0.0f);
+    l_move(1);
+    expect("frequency step clears old measurement", !strcmp(l_component_value(value, &valid), "WAITING") && !valid);
+    dt_ui_draw(REDRAW_PLOT);
+    expect("stale redraw cannot republish old data", !L.component_ready);
+    l_touch(120,100); l_render();
+    expect("component frequency keypad", L.view == LV_KEYPAD && L.kp_target == 2 && !strcmp(sim_keys[0], "BACK"));
+    l_back(); expect("keypad back returns to components", L.view == LV_COMPONENT);
+    l_touch(120,100); strcpy(L.kp,"10"); l_kp_enter(1000000);
+    expect("new in-range frequency waits for sample", L.view == LV_COMPONENT && L.tune_f == 10000000 && L.component_cal && !L.component_ready);
+    COMPONENT_Z(5.0f,125.6637f);
+    COMPONENT_VALUE("2 uH at 10 MHz", "INDUCTIVE", "2.00 uH");
+    l_touch(120,100); strcpy(L.kp,"40"); l_kp_enter(1000000);
+    expect("frequency outside calibration", L.view == LV_COMPONENT && !L.component_cal && !L.component_ready);
+    COMPONENT_Z(50.0f,0.0f);
+    expect("uncalibrated fresh sample still suppressed", !strcmp(l_component_value(value, &valid), "NOT CALIBRATED") && !valid);
+    l_back();
+    expect("component exit restores band and points", L.view == LV_MENU && sweep_points == SWEEP_POINTS_MAX);
+#undef COMPONENT_Z
+#undef COMPONENT_VALUE
+  }
+#endif
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

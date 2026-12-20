@@ -46,7 +46,7 @@ void lcd_set_rotation(uint8_t r);
 #define C_BAD    RGB565(255, 60, 60)
 #define C_KEY    RGB565(40, 40, 40)
 
-enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH, LV_KEYPAD, LV_SETTINGS };
+enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH, LV_KEYPAD, LV_SETTINGS, LV_COMPONENT };
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
 // that had it on SERIAL before DipStick went in answers nothing over USB, and
 // the stock menu that changes it is gone (issue #20), so the menu lists it.
@@ -58,13 +58,20 @@ enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL
 #define LM_SMITH_E
 #define LM_SMITH_S
 #endif
+#ifdef DT_LITE_RLC
+#define LM_RLC_E LM_COMPONENT,
+#define LM_RLC_S "Component Test",
+#else
+#define LM_RLC_E
+#define LM_RLC_S
+#endif
 // One table for both lists: the main menu is the entries up to Settings, and
 // the Settings list is the ones after it (LM_GEN on), as on the H4 (issue #97)
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_SET, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_RLC_E LM_SET, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 #define LM_MAIN_N  LM_GEN                  // entries on the main menu
 #define LM_SET_N   (LM_COUNT - LM_GEN)     // entries under Settings
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Settings", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", LM_RLC_S "Settings", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -112,6 +119,9 @@ static struct {
   float cx_z0;
   dt_cable_t cx;
   int16_t marker;                        // SWR chart marker point
+#ifdef DT_LITE_RLC
+  bool component_cal, component_ready;
+#endif
   freq_t tune_f;
   float tune_swr, tune_r, tune_x, tune_best;
   dt_result_t res;
@@ -404,7 +414,12 @@ static void l_band_step(int dir) {
 }
 
 static void l_tune_apply(void) {
+#ifdef DT_LITE_RLC
+  L.component_cal = dt_tune_set(L.tune_f) >= 0 && l_cal_ok();
+  L.component_ready = false;
+#else
   dt_tune_set(L.tune_f);
+#endif
   L.tune_best = 0;
   L.live = true;
 }
@@ -419,6 +434,24 @@ static void l_tune_open(void) {
   dt_tune_reset();
   l_tune_apply();
   l_go(LV_TUNE, 0);
+}
+
+#ifdef DT_LITE_RLC
+static void l_component_open(void) {
+  L.tune_f = 7100000;
+  L.tune_step = 1;
+  dt_enter();
+  dt_tune_reset();
+  l_tune_apply();
+  l_go(LV_COMPONENT, 0);
+}
+#endif
+
+static uint8_t l_kp_back(void) {
+#ifdef DT_LITE_RLC
+  if (L.kp_target == 2) return LV_COMPONENT;
+#endif
+  return L.kp_target == 1 ? LV_CHECK : LV_TUNE;
 }
 
 static void l_tune_leave(void) {
@@ -458,10 +491,10 @@ static freq_t l_kp_value(uint32_t unit) {
   return whole * unit + frac;
 }
 static void l_kp_enter(uint32_t unit) {
-  uint8_t back = L.kp_target ? LV_CHECK : LV_TUNE;
+  uint8_t back = l_kp_back();
   if (!L.kp[0]) { l_go(back, 0); return; }       // nothing typed: back unchanged
   freq_t f = l_kp_value(unit);
-  if (L.kp_target) {                             // the TARGET: anywhere in the sweep on screen
+  if (L.kp_target == 1) {                             // the TARGET: anywhere in the sweep on screen
     if (f < frequency0 || f > frequency1) { L.kp_err = "Outside this band's sweep"; L.live = true; return; }
     dt_target_freq = f;
     l_go(back, 0);
@@ -852,6 +885,79 @@ static void l_check_screen(void) {
   } else for (int k = 0; k < 2; k++) l_fill(gx, grid[k], gw, 1, gcol[k]);
   l_keys("MENU", "BAND-", "BAND+", l_cal_ok() ? "BANDS" : "CAL");
 }
+
+#ifdef DT_LITE_RLC
+// Series equivalent impedance, derived from calibrated S11 at one frequency.
+// Not an LCR bridge: very small losses and impedances near an open/short
+// are particularly sensitive to calibration and fixture parasitics.
+static const char *l_component_value(char b[32], bool *ok) {
+  float r = L.tune_r, x = L.tune_x, ax = x < 0 ? -x : x;
+  uint32_t rb, xb;
+  memcpy(&rb, &r, sizeof rb);
+  memcpy(&xb, &x, sizeof xb);
+  bool finite = (rb & 0x7f800000u) != 0x7f800000u &&
+                (xb & 0x7f800000u) != 0x7f800000u;
+  bool valid = finite && L.component_cal && l_cal_ok() && L.component_ready &&
+               L.tune_f >= 10000 && frequency0 == L.tune_f && frequency1 == L.tune_f &&
+               r >= 0.0f && r <= 1000.0f && ax <= 1000.0f;
+  const char *kind = "WAITING";
+  strcpy(b, "--");
+  if (!L.component_cal || !l_cal_ok()) { kind = "NOT CALIBRATED"; }
+  else if (L.component_ready && !valid) { kind = "UNCERTAIN"; }
+  else if (valid) {
+    float w = 6.2831853f * (float)L.tune_f;
+    if (ax < 1.0f) {
+      kind = "RESISTIVE";
+      plot_printf(b, 32, "%.2f ohm", ARG_F(r));
+    } else if (x > 0) {
+      kind = "INDUCTIVE";
+      float v = x * 1.0e6f / w;
+      if (v < 1.0f) plot_printf(b, 32, "%.2f nH", ARG_F(v * 1000.0f));
+      else if (v >= 1000.0f) plot_printf(b, 32, "%.2f mH", ARG_F(v / 1000.0f));
+      else plot_printf(b, 32, "%.2f uH", ARG_F(v));
+    } else {
+      kind = "CAPACITIVE";
+      float v = 1.0e12f / (w * ax);
+      if (v >= 1.0e6f) plot_printf(b, 32, "%.2f uF", ARG_F(v / 1.0e6f));
+      else if (v >= 1000.0f) plot_printf(b, 32, "%.2f nF", ARG_F(v / 1000.0f));
+      else plot_printf(b, 32, "%.2f pF", ARG_F(v));
+    }
+  }
+  *ok = valid;
+  return kind;
+}
+
+static void l_component_screen(void) {
+  char b[32];
+  bool valid;
+  const char *kind = l_component_value(b, &valid);
+  float r = L.tune_r, x = L.tune_x, ax = x < 0 ? -x : x;
+  pixel_t c = valid ? C_ACCENT : C_WARN;
+  l_title("COMPONENT TEST", NULL);
+  if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  l_textf(8, 25, 0, 1, c, C_BG, L_W - 16, kind);
+  l_textf(8, 43, 0, 2, C_TEXT, C_BG, L_W - 16, b);
+  if (!l_live) l_hline(84, C_LINE);
+  if (!l_live) l_text(8, 88, 0, 1, C_MUTED, C_BG, "FREQUENCY (TAP)");
+  l_fmt_mhz(b, sizeof b, L.tune_f);
+  l_textf(8, 102, 0, 2, C_ACCENT, C_BG, L_W - 16, b);
+  plot_printf(b, sizeof b, "%u kHz", (unsigned)(l_tune_steps[L.tune_step] / 1000));
+  l_row(136, "STEP", b, C_TEXT);
+  if (valid) plot_printf(b, sizeof b, "%.2f ohm", ARG_F(r)); else strcpy(b, "--");
+  l_row(154, "SERIES R", b, C_TEXT);
+  if (valid) plot_printf(b, sizeof b, "%.2f ohm", ARG_F(x)); else strcpy(b, "--");
+  l_row(172, "SERIES X", b, C_TEXT);
+  if (valid && r >= 1.0f && ax >= 1.0f)
+    plot_printf(b, sizeof b, "%.1f", ARG_F(ax / r));
+  else strcpy(b, "--");
+  l_row(190, "EST. Q", b, C_TEXT);
+  l_text(8, 222, 0, 1, C_MUTED, C_BG, "PORT 1 - S11");
+  l_text(8, 238, 0, 1, C_MUTED, C_BG, "Series equivalent values");
+  l_text(8, 254, 0, 1, C_MUTED, C_BG, "Indicative measurement");
+  l_keys_plain("MENU", "STEP", "-", "+");
+}
+
+#endif
 
 static void l_tune_screen(void) {
   char b[32];
@@ -1261,7 +1367,7 @@ static void l_about_screen(void) {
 }
 
 static void l_keypad_screen(void) {
-  l_title(L.kp_target ? "ENTER TARGET" : "ENTER FREQUENCY", NULL);
+  l_title(L.kp_target == 1 ? "ENTER TARGET" : "ENTER FREQUENCY", NULL);
   if (!l_live) {
     l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
     for (int i = 0; i < 12; i++) {
@@ -1273,7 +1379,7 @@ static void l_keypad_screen(void) {
   }
   l_textf(L_W - 10, 30, 2, 3, C_TEXT, C_BG, L_W - 20, L.kp);
   l_textf(8, 68, 0, 1, L.kp_err ? C_WARN : C_MUTED, C_BG, L_W - 16, L.kp_err ? L.kp_err : "Type it, then press kHz or MHz.");
-  l_keys("BACK", L.kp_target ? "RESET" : NULL, "kHz", "MHz");    // RESET: the target back to the MODE's frequency
+  l_keys("BACK", L.kp_target == 1 ? "RESET" : NULL, "kHz", "MHz");    // RESET: the target back to the MODE's frequency
 }
 
 static void l_render(void) {
@@ -1286,6 +1392,9 @@ static void l_render(void) {
     case LV_CAL_SETUP: l_list("CALIBRATE", L_CAL_PRESETS, l_cal_label, l_cal_value); l_keys("MENU", "UP", "DOWN", "START"); break;
     case LV_CHECK:     l_check_screen(); break;
     case LV_TUNE:      l_tune_screen(); break;
+#ifdef DT_LITE_RLC
+    case LV_COMPONENT: l_component_screen(); break;
+#endif
     case LV_CHART:     l_chart_screen(); break;
 #ifdef DT_LITE_SMITH
     case LV_SMITH:     l_smith_screen(); break;
@@ -1316,9 +1425,12 @@ static void l_open_check(void) {
 static void l_back(void) {
   switch (L.view) {
     case LV_TUNE: l_tune_leave(); l_go(LV_MENU, LM_TUNE); break;
+#ifdef DT_LITE_RLC
+    case LV_COMPONENT: l_tune_leave(); l_go(LV_MENU, LM_COMPONENT); break;
+#endif
     case LV_HF: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_MENU, LM_HF); break;
     case LV_CAL_STEP: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_CAL_SETUP, L.cal_range); break;
-    case LV_KEYPAD: l_go(L.kp_target ? LV_CHECK : LV_TUNE, 0); break;   // (Tune Mode keeps running under its number pad)
+    case LV_KEYPAD: l_go(l_kp_back(), 0); break;   // (Tune Mode keeps running under its number pad)
     case LV_COAX:
       if (L.cx_step == 1 || L.cx_step == 2) { L.cx_step--; L.cx_err = 0; L.dirty = true; break; }
       l_go(LV_MENU, LM_COAX); break;
@@ -1356,6 +1468,9 @@ static void l_select(void) {
         case LM_CABLE: L.saved_coax = L_CFG_COAX; L.cab_done = 0; l_go(LV_CABLE, 0); break;
         case LM_COAX:  L.cx_step = 0; L.cx_err = 0; if (!L.cx_lstep) L.cx_lstep = 1; l_go(LV_COAX, 0); break;
         case LM_CAL:   l_go(LV_CAL_SETUP, 0); break;
+    #ifdef DT_LITE_RLC
+        case LM_COMPONENT: l_component_open(); break;
+#endif
         case LM_SET:   l_go(LV_SETTINGS, 0); break;
         case LM_GEN:   config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); config_save(); L.dirty = true; break;
         case LM_ROT:   L_CFG_FLAGS ^= L_FLAG_ROT_ALT; config_save(); l_rotate(); L.dirty = true; break;
@@ -1399,6 +1514,9 @@ static void l_select(void) {
     case LV_CHART: case LV_SMITH: case LV_ABOUT: l_back(); break;
     case LV_HF: l_hf_zoom(); break;
     case LV_KEYPAD: l_kp_enter(1000000); break;  // jog push: MHz
+#ifdef DT_LITE_RLC
+    case LV_COMPONENT:
+#endif
     case LV_TUNE: L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; break;
     case LV_CABLE: l_cable_measure(); break;
     case LV_COAX:                                // jog push: the main key
@@ -1416,6 +1534,9 @@ static void l_move(int dir) {
   switch (L.view) {
     case LV_CHECK: l_band_step(dir); break;
     case LV_CHART: case LV_SMITH: case LV_HF: L.marker += dir * (sweep_points > 60 ? 2 : 1); L.live = true; break;
+#ifdef DT_LITE_RLC
+    case LV_COMPONENT:
+#endif
     case LV_TUNE: {
       freq_t st = l_tune_steps[L.tune_step], f = L.tune_f;
       if (dir > 0 && f + st <= FREQUENCY_MAX) f += st;
@@ -1465,6 +1586,9 @@ static void l_key(int k) {
       if (k == 2) l_band_step(1);
       if (k == 3) { if (L.view == LV_CHECK && !l_cal_ok()) l_go(LV_CAL_SETUP, 0); else l_go(LV_BANDS, dt_band >= 0 ? dt_band : 0); }
       break;
+#ifdef DT_LITE_RLC
+    case LV_COMPONENT:
+#endif
     case LV_TUNE:                                   // MENU, STEP, -, +
       if (k == 0) l_back();
       if (k == 1) { L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; }
@@ -1511,7 +1635,7 @@ static void l_key(int k) {
     case LV_ABOUT: if (k == 0) l_back(); break;
     case LV_KEYPAD:                                 // BACK, RESET (the target only), kHz, MHz
       if (k == 0) l_back();
-      if (k == 1 && L.kp_target) { dt_mode_apply(); l_go(LV_CHECK, 0); }
+      if (k == 1 && L.kp_target == 1) { dt_mode_apply(); l_go(LV_CHECK, 0); }
       if (k == 2) l_kp_enter(1000);
       if (k == 3) l_kp_enter(1000000);
       break;
@@ -1536,6 +1660,9 @@ static void l_touch(int x, int y) {
     if (y >= L_KP_Y) l_kp_press(l_kp_keys[(y - L_KP_Y) / L_KP_ROW_H * 3 + x * 3 / L_W]);
     return;
   }
+#ifdef DT_LITE_RLC
+  if (L.view == LV_COMPONENT && y >= 88 && y < 132) { l_kp_open(2); return; }
+#endif
   if (L.view == LV_TUNE && y >= 88 && y < 132) { l_kp_open(0); return; }   // tap FREQUENCY: type it
   if (L.view == LV_CHECK) {
     // TARGET at y=116, MODE just under it (same layout as l_check_screen)
@@ -1610,9 +1737,19 @@ bool dt_ui_draw(uint16_t redraw) {
     // What is swept changed (update_frequencies() asks for REDRAW_PLOT too) and no sweep of
     // it has completed: measured[] still holds the old one, so show nothing until it has
     L.have = false;
+#ifdef DT_LITE_RLC
+    if (L.view == LV_COMPONENT || (L.view == LV_KEYPAD && L.kp_target == 2)) L.component_ready = false;
+#endif
     L.dirty = true;
   } else if (redraw & REDRAW_PLOT) {
     dt_sweep_fresh = false;
+#ifdef DT_LITE_RLC
+    if (L.view == LV_COMPONENT) {
+      dt_tune_read(&L.tune_swr, &L.tune_r, &L.tune_x);
+      L.component_ready = true;
+      L.live = true;
+    } else
+#endif
     if (L.view == LV_TUNE) {
       dt_tune_read(&L.tune_swr, &L.tune_r, &L.tune_x);
       if (L.tune_swr < 50.0f && (!L.tune_best || L.tune_swr < L.tune_best)) L.tune_best = L.tune_swr;

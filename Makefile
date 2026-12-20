@@ -281,6 +281,13 @@ endif
 ifeq ($(SMITH),1)
  UDEFS+= -DDT_LITE_SMITH
 endif
+# Optional DipStick Lite series RLC component test.
+ifeq ($(RLC),1)
+ ifneq ($(TARGET),F072)
+  $(error RLC requires TARGET=F072)
+ endif
+ UDEFS+= -DDT_LITE_RLC
+endif
 #Enable if use RTC and need auto select source LSE or LSI
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 # DipStick debug build (crash screen + dtlog): make TARGET=F303 DT_DEBUG=1
