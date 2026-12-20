@@ -302,9 +302,17 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
 
 // One sweep into measured[0]. Returns false if a key or touch cut it short.
 static bool sweep(bool break_on_operation) {
+  static freq_t avg_f0, avg_f1;
+  static uint16_t avg_pts, avg_cal, avg_have;
   int n = sweep_points;
   bool apply = (cal_status & CALSTAT_APPLY) != 0;
   bool same_grid = cal_frequency0 == frequency0 && cal_frequency1 == frequency1 && cal_sweep_points == n;
+  if (!break_on_operation || frequency0 != avg_f0 || frequency1 != avg_f1 ||
+      (uint16_t)n != avg_pts || cal_status != avg_cal) {
+    avg_f0 = frequency0; avg_f1 = frequency1;
+    avg_pts = (uint16_t)n; avg_cal = cal_status;
+    avg_have = 0;
+  }
   for (int i = 0; i < n; i++) {
     freq_t f = getFrequency(i);
     cf_t g;
@@ -318,7 +326,15 @@ static bool sweep(bool break_on_operation) {
       else cal_interpolate(f, c);
       apply_error_term(d, c);
     }
+    if (break_on_operation && (uint16_t)i < avg_have) {
+      float dr = d[0] - measured[0][i][0], di = d[1] - measured[0][i][1];
+      if (dr * dr + di * di < 0.0064f) {      // steady reading (< 0.08 step): smooth complex noise
+        d[0] = measured[0][i][0] + 0.30f * dr;
+        d[1] = measured[0][i][1] + 0.30f * di;
+      }
+    }
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
+    if (break_on_operation && avg_have <= (uint16_t)i) avg_have = (uint16_t)(i + 1);
     if (break_on_operation) {
       input_poll();
       if (operation_requested) return false;
