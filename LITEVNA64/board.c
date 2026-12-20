@@ -59,6 +59,7 @@ int lv_measure_s11(uint32_t hz, float *re, float *im)
 {
     *re = *im = 0;
     if (!clock_on_tcxo()) return -1;
+    capture_s11_only = 1;                            /* DipStick is one-port: S21 is never used, so its IF segment is not captured */
     if (measure_point(0, hz) < 0) return -1;
     float a = pts[0].s11.re, b = pts[0].s11.im;
     if (a != a || b != b || a > 1e6f || a < -1e6f || b > 1e6f || b < -1e6f) return -1;   /* no reference signal */
