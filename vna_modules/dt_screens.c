@@ -921,6 +921,13 @@ static void build_cal_step(const dt_model_t *m) {
       dt_text(50, y - 2, &dt_font_bodyb, T->warn, DT_LEFT, "PORT 2 HEARS NOTHING");
       p = cat(b, "Put the cable on both ports, or "); p = cat(p, m->keys[0] ? m->keys[0] : "SKIP"); cat(p, ".");   // SKIP, or BACK to a PORT 2 screen
       dt_text(50, y + 16, &dt_font_body, T->para, DT_LEFT, dt_strdup(b));
+#ifdef DT_DEEPVNA
+      {
+        extern int dt_thru_db;                        // dt_ui.c: how far PORT 2 read below an OPEN
+        p = cat(b, "PORT 2 level: "); if (dt_thru_db < 0) { *p++ = '-'; *p = 0; } p = dt_fmt_uint(p, (uint32_t)(dt_thru_db < 0 ? -dt_thru_db : dt_thru_db)); cat(p, " dB (needs -30)");
+        dt_text(50, y + 34, &dt_font_body, T->muted, DT_LEFT, dt_strdup(b));
+      }
+#endif
     } else {
       dt_frame(18, y + 2, 20, 20, 2, T->muted);
       dt_rect(27, y + 6, 2, 2, T->muted);
@@ -1319,6 +1326,14 @@ static void build_rx_chart(const dt_model_t *m) {
 // What a PORT 2 screen says when it cannot measure yet: the band's calibration has no THRU step
 // (need 1), or nothing calibrated covers the band (need 2)
 static void s21_need(const dt_model_t *m, int y) {
+#ifdef DT_DEEPVNA
+  if (m->s21_need == 3) {                             // (DeepVNA) above where PORT 2 works
+    dt_text(18, y, &dt_font_big, T->warn, DT_LEFT, "Not on this band");
+    wrap(18, y + 34, DT_W - 36, &dt_font_body, T->para,
+         "On the DeepVNA, PORT 2 works up to 600 MHz. Pick a band below that: HF, 2m, 70cm or 433 MHz.", 18);
+    return;
+  }
+#endif
   dt_text(18, y, &dt_font_big, T->warn, DT_LEFT, m->s21_need == 1 ? "Needs the THRU step" : "Not calibrated");
   int h = wrap(18, y + 34, DT_W - 36, &dt_font_body, T->para, m->s21_need == 1 ?
                "PORT 1 and PORT 2 have not been calibrated together. Press THRU: one reading, with a cable joining the two ports." :

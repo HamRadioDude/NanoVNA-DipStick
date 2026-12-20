@@ -96,7 +96,13 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
 #if defined(DT_FV2)
 #if defined(DT_DEEPVNA)           // DeepVNA 101: its own version number (the same number is in NANOVNA_F_V2/Makefile)
 #undef DT_FV2_VERSION
-#define DT_FV2_VERSION "V0.4-test4"
+#define DT_FV2_VERSION "V0.4-test6"
+#ifdef DT_DEEPVNA
+// The DeepVNA's PORT 2 hears nothing above about 840 MHz, in the stock firmware too (900-930 MHz
+// reads the same with and without a cable joining the ports, on two HW3.2 units, #52). Kept well
+// inside what works: HF, 2m, 70cm and 433 MHz.
+#define DT_S21_MAX_HZ 600000000u
+#endif
 #define DT_FV2_NAME "DeepVNA 101 port "
 #elif defined(DT_FV3)             // NanoVNA-F V3: its own version number (the same number is in NANOVNA_F_V2/Makefile)
 #undef DT_FV2_VERSION
@@ -1138,7 +1144,7 @@ static void dt_build_model(void) {
       if (U.s21_need) {
         M.cal = -1;
         if (U.s21_need == 1) M.s21_cal = dt_slot_name(dt_s21_cal(0));
-        dt_set_keys("BACK", U.s21_need == 1 ? "THRU" : "CAL", NULL, NULL);
+        dt_set_keys("BACK", U.s21_need == 1 ? "THRU" : U.s21_need == 2 ? "CAL" : NULL, NULL, NULL);
         break;
       }
       if (U.have && sweep_points >= 2) {
@@ -1204,7 +1210,7 @@ static void dt_build_model(void) {
     M.s21_need = U.s21_need;
     if (U.s21_need) {
       if (U.s21_need == 1) M.s21_cal = dt_slot_name(dt_s21_cal(0));
-      dt_set_keys("BACK", U.s21_need == 1 ? "THRU" : "CAL", NULL, NULL);
+      dt_set_keys("BACK", U.s21_need == 1 ? "THRU" : U.s21_need == 2 ? "CAL" : NULL, NULL, NULL);
       break;
     }
     M.fl_busy = U.fl_busy; M.fl_state = U.fl_state;
@@ -1777,6 +1783,9 @@ static void dt_cal_advance(void) {
 #ifdef DT_S21
   // PORT 2: the THRU step comes next, and may be skipped. The calibration is complete and saved
   // already, so skipping it (or switching off here) loses nothing.
+#ifdef DT_DEEPVNA
+  if (cal_frequency1 > DT_S21_MAX_HZ) { dt_go(V_CAL_DONE, 0); return; }   // no THRU where PORT 2 cannot hear
+#endif
   if (!U.cal_save_bad) { U.thru_slot = (int8_t)slot; U.thru_ret = 0; U.cal_step = 3; U.dirty = true; return; }
 #endif
   dt_go(V_CAL_DONE, 0);
@@ -2209,7 +2218,13 @@ static int dt_s21_cal(int thru) {
   return dt_s21_slot(l, h, wl, wh, thru);
 }
 // 0 ready, 1 the band's calibration has no THRU step, 2 nothing calibrated covers the band
-static uint8_t dt_s21_need(void) { return dt_s21_cal(1) >= 0 ? 0 : dt_s21_cal(0) >= 0 ? 1 : 2; }
+// 3 (DeepVNA): the band is above where PORT 2 works
+static uint8_t dt_s21_need(void) {
+#ifdef DT_DEEPVNA
+  if (U.view != V_CHOKE && dt_band >= 0 && dt_band_hi(dt_band) > DT_S21_MAX_HZ) return 3;
+#endif
+  return dt_s21_cal(1) >= 0 ? 0 : dt_s21_cal(0) >= 0 ? 1 : 2;
+}
 
 // The live sweep of Loss / Gain for the band in use: the band as Antenna Check sweeps it, or
 // wide, as far as the calibration reaches. Without a THRU step the band is left as it is.
@@ -2281,6 +2296,9 @@ static void dt_thru_skip(void) {
   load_properties(U.thru_slot);                    // the calibration as it was saved
   dt_thru_leave();
 }
+#ifdef DT_DEEPVNA
+int dt_thru_db = 0;                                 // the last THRU's level, for the warning (dt_screens.c)
+#endif
 static void dt_thru_measure(void) {
   U.cal_busy = 1; U.cal_warn = 0;
   dt_render();                                     // show "measuring" first
@@ -2295,6 +2313,25 @@ static void dt_thru_measure(void) {
     const float *t = cal_data[CAL_THRU][i], *e = cal_data[ETERM_ER][i];
     if (t[0] * t[0] + t[1] * t[1] < 1e-3f * (e[0] * e[0] + e[1] * e[1])) weak++;
   }
+#ifdef DT_DEEPVNA
+  {
+    // For the screen: how far PORT 2 sits below the reflection tracking term, the median over the
+    // sweep in whole dB, so owners can report it (the DeepVNA's PORT 2 is much weaker in its
+    // harmonic bands, and the limit above was set on the H4)
+    static int16_t d[SWEEP_POINTS_MAX];
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+      const float *t = cal_data[CAL_THRU][i], *e = cal_data[ETERM_ER][i];
+      float tt = t[0] * t[0] + t[1] * t[1], ee = e[0] * e[0] + e[1] * e[1];
+      if (!(ee > 0)) continue;
+      float r = tt > 0 ? 10.0f * log10f(tt / ee) : -199.0f;
+      int v = (int)(r < 0 ? r - 0.5f : r + 0.5f), j = m++;
+      while (j > 0 && d[j - 1] > v) { d[j] = d[j - 1]; j--; }
+      d[j] = (int16_t)v;
+    }
+    dt_thru_db = m ? d[m / 2] : -199;
+  }
+#endif
   if (weak > n / 2) { dt_thru_arm(); U.cal_warn = 6; U.dirty = true; return; }   // not kept
   cal_done();
   dt_cal_repair();
@@ -2305,6 +2342,7 @@ static void dt_thru_measure(void) {
 
 // What a PORT 2 screen cannot work without: the THRU step, or first a calibration for the band
 static void dt_s21_fix(uint8_t view) {
+  if (U.s21_need == 3) return;                     // above where PORT 2 works: nothing to fix
   if (U.s21_need == 1) { dt_thru_open(view); return; }
   int sel = view == V_CHOKE ? U.sel >= DT_CHOKE_HF : DT_CAL_SEL_BAND; // Choke Check: HF ALL or VHF/UHF
   for (int i = 0; view != V_CHOKE && i < DT_CAL_WIDE; i++)
