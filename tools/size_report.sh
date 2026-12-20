@@ -74,17 +74,25 @@ toolchain() {   # ELF -> the compiler strings GCC leaves in .comment, one per co
 # Rows: Target|Measure|Used|Limit   (Free = Limit - Used)
 rows=()
 
-# H4: the two limits the linker script checks (NANOVNA_STM32_F303/STM32F303xC.ld)
+# H4: the limits the linker script checks (NANOVNA_STM32_F303/STM32F303xC.ld)
 map=${h4%.elf}.map
 flash_org=$(awk '$1 == "flash0" {print $2; exit}' "$map")
 ram_org=$(awk '$1 == "ram0" {print $2; exit}' "$map")
 slot0=$(sed -n 's/.*ASSERT .*LOADADDR (\.data) + SIZEOF (\.data)) <= \(0x[0-9a-fA-F]*\)).*/\1/p' "$map" | head -n 1)
+partb_len=$(awk '$1 == "flash1" {print $3; exit}' "$map")
+partb_start=$(awk '$2 == "__dt_partb_start" {print $1; exit}' "$map")
+partb_end=$(awk '$2 == "__dt_partb_end" {print $1; exit}' "$map")
 ram_limit=$(awk '$2 == "DT_RAM_GUARANTEED" {print $1; exit}' "$map")
 heap=$(awk '$2 == "__heap_base__" {print $1; exit}' "$map")
 for v in flash_org ram_org slot0 ram_limit heap; do
   [ -n "${!v}" ] || { echo "could not read $v from $map" >&2; exit 1; }
 done
-rows+=("H4|Flash (image, up to stock calibration slot 0)|$(stat -c %s "${h4%.elf}.bin")|$((slot0 - flash_org))")
+if [ -n "${partb_len:-}" ] && [ -n "${partb_start:-}" ] && [ -n "${partb_end:-}" ]; then
+  rows+=("H4|Flash part A (up to stock calibration slot 0)|$(stat -c %s "${h4%.elf}.bin")|$((slot0 - flash_org))")
+  rows+=("H4|Flash part B (above stock calibration slot 0)|$((partb_end - partb_start))|$((partb_len))")
+else
+  rows+=("H4|Flash (image, up to stock calibration slot 0)|$(stat -c %s "${h4%.elf}.bin")|$((slot0 - flash_org))")
+fi
 rows+=("H4|Fixed RAM (data, bss, stacks)|$((heap - ram_org))|$((ram_limit))")
 
 # Lite: everything from tools/check_lite.sh (its symbol contract is its own CI
