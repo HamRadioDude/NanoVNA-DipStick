@@ -463,6 +463,18 @@ static void build_owner(const dt_model_t *m) { (void)m; }
 #define G_W 296
 #define G_H 92
 
+#ifdef DT_FREQ64
+// Chart axis ends: MHz with three decimals, or GHz from 1 GHz up. Whole numbers, so 6.3 GHz does not
+// come out as 6300.001 from float rounding.
+static bool axis_ghz(const dt_model_t *m) { return m->f0 >= 1000000000; }
+static char *axis_fmt(char *p, dt_hz_t hz, bool ghz) {
+  uint32_t u = ghz ? (uint32_t)((hz + 500000) / 1000000) : (uint32_t)((hz + 500) / 1000);   // MHz or kHz
+  p = dt_fmt_uint(p, u / 1000); *p++ = '.';
+  uint32_t f = u % 1000; *p++ = (char)('0' + f / 100); *p++ = (char)('0' + f / 10 % 10); *p++ = (char)('0' + f % 10); *p = 0;
+  return p;
+}
+#endif
+
 static int graph_x(const dt_model_t *m, dt_hz_t f) {
   if (m->f1 <= m->f0) return G_X;
   if (f < m->f0) f = m->f0;
@@ -651,10 +663,20 @@ static void build_check(const dt_model_t *m) {
     dt_polyline(pts, m->curve_n, 2, T->trace_color);
   }
   if (ok) dt_vline(graph_x(m, m->f_dip) - 1, G_Y, G_H, 2, T->strong);
+#ifdef DT_FREQ64
+  bool ghz = axis_ghz(m);
+  axis_fmt(b1, m->f0, ghz);
+  axis_fmt(b2, m->f1, ghz);
+#else
   dt_fmt_fixed(b1, m->f0 / 1e6f, 3);
   dt_fmt_fixed(b2, m->f1 / 1e6f, 3);
+#endif
   dt_text(G_X, G_Y + G_H + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b1));
+#ifdef DT_FREQ64
+  dt_text(DT_W / 2, G_Y + G_H + 4, &dt_font_small, T->muted, DT_CENTER, ghz ? "GHz" : "MHz");
+#else
   dt_text(DT_W / 2, G_Y + G_H + 4, &dt_font_small, T->muted, DT_CENTER, "MHz");
+#endif
   dt_text(G_X + G_W, G_Y + G_H + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b2));
 #endif
 }
@@ -1255,9 +1277,16 @@ static void chart_frame(const dt_model_t *m) {
   }
   dt_frame(x0, y0, w, h, 1, T->border);
   char b[16];
+#ifdef DT_FREQ64
+  bool ghz = axis_ghz(m);
+  axis_fmt(b, m->f0, ghz); dt_text(x0, y0 + h + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
+  dt_text(DT_W / 2, y0 + h + 4, &dt_font_small, T->muted, DT_CENTER, ghz ? "GHz" : "MHz");
+  axis_fmt(b, m->f1, ghz); dt_text(x0 + w, y0 + h + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b));
+#else
   dt_fmt_fixed(b, m->f0 / 1e6f, 3); dt_text(x0, y0 + h + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
   dt_text(DT_W / 2, y0 + h + 4, &dt_font_small, T->muted, DT_CENTER, "MHz");
   dt_fmt_fixed(b, m->f1 / 1e6f, 3); dt_text(x0 + w, y0 + h + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b));
+#endif
 }
 
 static void chart_marker(const dt_model_t *m) {
