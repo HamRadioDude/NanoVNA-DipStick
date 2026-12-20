@@ -146,7 +146,7 @@ const char *info_about[]={
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #elif defined(__DT_ANALYZER__)
   // one entry, two lines: every entry of this table costs fixed RAM, and the H4 has none to spare
-  "Dude Tested edition DT-2.01d debug (portrait screens)" VNA_SHELL_NEWLINE_STR    // keep in step with DT_VERSION in dt_ui.c
+  "Dude Tested edition DT-2.01d2 debug (portrait screens)" VNA_SHELL_NEWLINE_STR    // keep in step with DT_VERSION in dt_ui.c
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #endif
   "Donate support (NanoVNA-D, DiSlord):",
@@ -3619,6 +3619,9 @@ VNA_SHELL_FUNCTION(cmd_dtwhere)
                (unsigned)now, (unsigned)dt_crumb, (unsigned)dt_crumb_t, (unsigned)(now - dt_crumb_t), (unsigned)dt_crumb_n);
   shell_printf("point %d of %d wait %d op %x mode %x" VNA_SHELL_NEWLINE_STR,
                (int)p_sweep, (int)sweep_points, (int)wait_count, (unsigned)operation_requested, (unsigned)sweep_mode);
+  extern volatile uint16_t dt_i2c_stuck, dt_i2c_nack, dt_i2c_fail;
+  shell_printf("i2c %dk stuck %u nack %u failed %u" VNA_SHELL_NEWLINE_STR,
+               STM32_I2C_SPEED, (unsigned)dt_i2c_stuck, (unsigned)dt_i2c_nack, (unsigned)dt_i2c_fail);
   thread_t *tp = dt_sweep_tp;
   if (!tp) return;
   shell_printf("thread state %d waits on %x" VNA_SHELL_NEWLINE_STR, (int)tp->state, (unsigned)(uint32_t)tp->u.wtobjp);

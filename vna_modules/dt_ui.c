@@ -90,7 +90,7 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
 #ifdef DT_V2
 #define DT_VERSION "DT-1.17"      // the DipStick these ports were last brought up to; they show their own version
 #else
-#define DT_VERSION "DT-2.01d"      // shown on the H4's About screen (keep main.c's "info" text in step)
+#define DT_VERSION "DT-2.01d2"      // shown on the H4's About screen (keep main.c's "info" text in step)
 #endif
 #define DT_FV2_VERSION "V0.17"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)

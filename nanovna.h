@@ -230,7 +230,11 @@
 // XTAL frequency on si5351
 #define XTALFREQ                 26000000U
 // Define i2c bus speed, add predefined for 400k, 600k, 900k
+#ifdef DT_DEBUG
+#define STM32_I2C_SPEED          400     // the debug build: the rated speed of the chips on the bus (issue #325)
+#else
 #define STM32_I2C_SPEED          900
+#endif
 // Define default src impedance for xtal calculations
 #define MEASURE_DEFAULT_R        50.0f
 
