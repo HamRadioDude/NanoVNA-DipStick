@@ -24,7 +24,9 @@ typedef uint32_t systime_t;
 #define TRACES_MAX 4
 #define LCD_WIDTH 320
 #define LCD_HEIGHT 240
+#ifndef SPI_BUFFER_SIZE
 #define SPI_BUFFER_SIZE 2048
+#endif
 #define INFINITY_F INFINITY
 #define vna_isinff(x) isinf(x)
 #define vna_sqrtf(x) sqrtf(x)

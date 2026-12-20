@@ -779,7 +779,22 @@ void lcd_set_colors(uint16_t fg_idx, uint16_t bg_idx) {
 }
 
 void lcd_blitBitmap(uint16_t x, uint16_t y, uint16_t width, uint16_t height, const uint8_t *b) {
-#if 1 // Use this for remote desktop (in this case bulk operation send to remote)
+#ifdef DT_LITE_RAM_SMALL
+  // Decode complete bitmap rows in bounded strips, keeping remote desktop bulk updates.
+  if (!width || !height || width > SPI_BUFFER_SIZE) return;
+  unsigned rows = SPI_BUFFER_SIZE / width;
+  unsigned stride = (width + 7u) / 8u;
+  for (unsigned y0 = 0; y0 < height; y0 += rows) {
+    unsigned n = height - y0 < rows ? height - y0 : rows;
+    pixel_t *dst = spi_buffer;
+    for (unsigned r = 0; r < n; r++) {
+      const uint8_t *src = b + (y0 + r) * stride;
+      for (unsigned c = 0; c < width; c++)
+        *dst++ = src[c / 8] & (0x80u >> (c % 8)) ? foreground_color : background_color;
+    }
+    lcd_bulk(x, y + y0, width, n);
+  }
+#elif 1 // Use this for remote desktop (in this case bulk operation send to remote)
   pixel_t *buf = spi_buffer;
   uint32_t bits = 0;
   for (uint32_t c = 0; c < height; c++) {
@@ -934,7 +949,23 @@ void lcd_blitBitmapScale(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_
 int lcd_drawchar_size(uint8_t ch, int x, int y, uint8_t size) {
   const uint8_t *char_buf = FONT_GET_DATA(ch);
   uint16_t w = FONT_GET_WIDTH(ch);
-#if 1 // Use this for remote desctop (in this case bulk operation send to remote)
+#ifdef DT_LITE_RAM_SMALL
+  unsigned ww = w * (unsigned)size, hh = FONT_GET_HEIGHT * (unsigned)size;
+  if (!ww || !hh || ww > SPI_BUFFER_SIZE) return 0;
+  unsigned rows = SPI_BUFFER_SIZE / ww;
+  for (unsigned y0 = 0; y0 < hh; y0 += rows) {
+    unsigned n = hh - y0 < rows ? hh - y0 : rows;
+    pixel_t *dst = spi_buffer;
+    for (unsigned r = 0; r < n; r++) {
+      uint8_t bits = char_buf[(y0 + r) / size];
+      for (unsigned c = 0; c < w; c++) {
+        pixel_t color = (0x80u & (bits << c)) ? foreground_color : background_color;
+        for (unsigned j = 0; j < size; j++) *dst++ = color;
+      }
+    }
+    lcd_bulk(x, y + y0, ww, n);
+  }
+#elif 1 // Use this for remote desctop (in this case bulk operation send to remote)
   pixel_t *buf = spi_buffer;
   for (uint32_t c = 0; c < FONT_GET_HEIGHT; c++, char_buf++) {
     for (uint32_t i = 0; i < size; i++) {

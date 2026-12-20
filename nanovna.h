@@ -1380,7 +1380,11 @@ typedef uint16_t pixel_t;
 #define LCD_PIXEL_SIZE        2
 // Cell size, depends from spi_buffer size, CELLWIDTH*CELLHEIGHT*sizeof(pixel) <= sizeof(spi_buffer)
 #define CELLWIDTH  (64/DISPLAY_CELL_BUFFER_COUNT)
+#if defined(DT_LITE_RAM_SMALL) && defined(__DT_LITE__) && defined(DT_LITE_SMITH) && !defined(__USE_SD_CARD__)
+#define CELLHEIGHT (16)  // 1024 RGB565 pixels; 2048 bytes still fits FFT_SIZE=256
+#else
 #define CELLHEIGHT (32)
+#endif
 #endif
 
 // Define size of screen buffer in pixel_t (need for cell w * h * count)
