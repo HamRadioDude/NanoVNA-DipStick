@@ -7,17 +7,20 @@ a band, and read one big number. It is free.
 
 ### 1. Find your unit
 
-| Your unit | Does DipStick run on it? | What to do |
-|---|---|---|
-| **NanoVNA-H4** (4" screen) | **Yes** | [Install it on an H4](#install) |
-| **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
-| **NanoVNA-F V2** | Yes, but still experimental | [Read this first](#other-hardware-nanovna-f-v2-experimental) |
-| **NanoVNA-F V3** | Yes, but still experimental | [Read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
-| **NanoVNA-F** (the original) or **DeepVNA 101** | Yes, but still experimental | [Read this first](#other-hardware-the-original-nanovna-f-experimental) |
-| **SAA-2N** (NanoVNA V2_2) | Yes, ukbodypilot's port. Official support here is on the way | [Read this first](#other-hardware-nanovna-v2_2-saa-2n) |
-| **LiteVNA 64** | A first test file, still experimental | [Read this first](../../releases/tag/litevna64-0.1-test1) |
-| **NanoVNA-H4 PLUS** | Not yet | [Follow it here](../../issues/223) |
-| Anything else | No | |
+| Your unit | Does DipStick run on it? | Newest build | What to do |
+|---|---|---|---|
+| **NanoVNA-H4** (4" screen) | **Yes** | [DT-2.01](../../releases/tag/DT-2.01) | [Install it on an H4](#install) |
+| **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Lite 0.16](../../releases/tag/lite-0.16). In testing: [0.18 test 4](../../releases/tag/lite-0.18-test4) | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
+| **NanoVNA-F V2** | Yes, but still experimental | [V0.17](../../releases/tag/fv2-0.17). In testing, Rev.D only: [2.0 test 6](../../releases/tag/fv2-2.0-test6) | [Read this first](#other-hardware-nanovna-f-v2-experimental) |
+| **NanoVNA-F V3** | Yes, but still experimental | [V0.3 test 1](../../releases/tag/fv3-0.3-test1). In testing: [2.0 test 2](../../releases/tag/fv3-2.0-test2) | [Read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
+| **NanoVNA-F** (the original) or **DeepVNA 101** | Yes, but still experimental | [V0.2](../../releases/tag/f-0.2) | [Read this first](#other-hardware-the-original-nanovna-f-experimental) |
+| **SAA-2N** (NanoVNA V2_2) | Yes, ukbodypilot's port. Official support here is on the way | None here yet | [Read this first](#other-hardware-nanovna-v2_2-saa-2n) |
+| **LiteVNA 64** | A first test file, still experimental | [V0.1 test 1](../../releases/tag/litevna64-0.1-test1) | [Read this first](../../releases/tag/litevna64-0.1-test1) |
+| **NanoVNA-H4 PLUS** | Not yet | None | [Follow it here](../../issues/223) |
+| Anything else | No | | |
+
+DipStick 2.0 (the PORT 2 screens and Custom range) is released on the H4 only.
+On the other units it is in testing or not built yet.
 
 Not sure which one you have? The name is printed on the back of the unit, and
 it shows on the screen when you switch on. The
@@ -29,7 +32,7 @@ On a Windows PC it is three steps, and it makes a backup first, so you can go
 back to what you had:
 
 1. Download the kit for your unit:
-   [the H4 kit](../../releases/download/DT-1.17/DipStick-H4-DT-1.17-Windows-kit.zip) or
+   [the H4 kit](../../releases/download/DT-2.01/DipStick-H4-DT-2.01-Windows-kit.zip) or
    [the 2.8" H kit](../../releases/download/lite-0.16/DipStick-Lite-0.16-Windows-kit.zip).
 2. Unzip the folder.
 3. Double-click `install.bat` and follow the screen.
@@ -76,8 +79,9 @@ everything works counts as much as a bug report.
 
 | If you own | This would help | Report it on |
 |---|---|---|
-| An H4 | Try [DT-2.0 test 6](../../releases/tag/DT-2.0-test6). Or try an SD card formatted exFAT on the [DT-1.17.1 test file](../../releases/tag/DT-1.17.1-test1) | [#147](../../issues/147), [#277](../../issues/277) |
-| A 2.8" H | Try [Lite 0.18 test 3](../../releases/tag/lite-0.18-test3) | [#218](../../issues/218) |
+| An H4 | Install [DT-2.01](../../releases/tag/DT-2.01) and say how it goes, good or bad. Choke Check on 6m and 2m is the new part | [#147](../../issues/147) |
+| A 2.8" H | Try [Lite 0.18 test 4](../../releases/tag/lite-0.18-test4) | [#218](../../issues/218) |
+| A NanoVNA-F V2 with a Rev.D board | Try [DipStick 2.0 test 6](../../releases/tag/fv2-2.0-test6), the F V2 build with the PORT 2 screens. One Rev.D has run its bench builds: read its notes first | [#187](../../issues/187) |
 | A NanoVNA-F V2 with a Rev.C or C3 board | Tell us your screen ID and run a test file | [#214](../../issues/214), [#240](../../issues/240) |
 | A NanoVNA-F V3 | Try [V0.3 test 1](../../releases/tag/fv3-0.3-test1) and go through its checklist | [#296](../../issues/296) |
 | An original NanoVNA-F or a DeepVNA 101 | Run [V0.2](../../releases/tag/f-0.2) and say what works. Colors inverted? Run the [check file](../../releases/tag/f-check-1) | [#52](../../issues/52) |
@@ -98,20 +102,23 @@ an arrow pointing at the right connector.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: [DT-1.17](../../releases/tag/DT-1.17)** (tested on real H4s, hardware 4.2, 4.3_MS and 4.4_ZK). Test
+**Current version: [DT-2.01](../../releases/tag/DT-2.01)** (DT-2.0, tested on real H4s, with a simpler Choke Check). Test
 builds are on the Releases page as pre-releases; each one's notes say
 how far it has been tested, and [RELEASING.md](RELEASING.md) says how to
 report that one works. What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
-**Project status:** the H4 file is full, so the next version reworks where the
-firmware and the calibrations are stored to make room for new features. Bug
-fixes and test reports are welcome. Details: [issue #147](../../issues/147).
+**New in DT-2.01:** Choke Check has no JIG key any more. On 6m and 2m, MEASURE
+walks you through the two lead readings itself, and each theme has its own
+colors for good, okay and not effective.
 
-**Fixed in DT-1.17:** installing DT-1.16 over the stock firmware erased the
-factory calibration ([issue #127](../../issues/127)). If that happened to you
-and you kept the backup from the install steps, flash the backup, then
-DT-1.17, and the calibration is imported.
+**New in DT-2.0:** a Custom range for any frequency the band lists do not
+have, the PORT 2 screens (Loss / Gain, Filter Check and Choke Check),
+Everything, one rough calibration from 1.5 to 1000 MHz for the gaps between
+the ranges, and a mark on the Smith and R + jX charts where the antenna is
+resonant. The firmware is now in two parts, which made the room for them,
+so **the H4 file is a `.dfu` or a `.hex`, never a `.bin`**. An update from
+DT-1.x keeps your calibrations, saved results and settings.
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
 with annotated pictures of every screen.
@@ -189,6 +196,15 @@ velocity factor. Handy for odd or home-made transmission lines.
   and small tweaks. New features go to the H4 version first and come to Lite
   only if they fit. The H4 still has room to grow.
 
+### Community forks of Lite
+
+- **Italian edition, by iv3ote:**
+  [iv3ote/NanoVNA-DipStick-IT](https://github.com/iv3ote/NanoVNA-DipStick-IT),
+  DipStick Lite in Italian for the 2.8" NanoVNA-H, with an RLC measurement
+  mode and memory savings of his own. It is his project, not this one's:
+  it has not been built or tested here, and its questions and bugs go to his
+  page ([issue #333](../../issues/333)).
+
 ## Other hardware: NanoVNA-F V2 (experimental)
 
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
@@ -201,6 +217,13 @@ which you have on its Hardware line). Rename the file to `update.bin` and copy i
 update drive. F V2 units are built with several different LCD panels: check the
 screen ID note in its README before you install. Its README has the full install steps, how to go back to the stock
 firmware, and what is known about the hardware.
+
+**In testing, Rev.D only: [DipStick 2.0 test 6](../../releases/tag/fv2-2.0-test6).** It brings
+what DipStick 2.0 has on the H4 to the F V2: the PORT 2 screens (Loss / Gain, Filter
+Check, Choke Check), a Custom range, the Everything calibration and the resonance
+marks. **One Rev.D has run its bench builds so far**, and its PORT 2 measuring is new code,
+so read its notes before you try it. The Rev.C has too little space left for the PORT 2
+screens and gets the rest in a test file of its own.
 
 **User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](doc/DipStick-FV2-User-Manual.pdf).
 
@@ -262,6 +285,15 @@ done ([progress](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/v2-own-li
 When it is finished, a test file goes out here for ukbodypilot and every SAA-2N
 owner to try, with ukbodypilot credited as the port's author.
 
+### Other community ports
+
+- **SAA-2 and SAA-2N, by juanvelo:**
+  [Juanvelo/SAA2-DipStick](https://github.com/Juanvelo/SAA2-DipStick), his
+  own GPL v3 port for the Zeenko NanoVNA-SAA2 and SAA-2N, with an English
+  and Spanish screen. It is his project, not this one's: it has not been
+  built or tested here, and its questions and bugs go to his page
+  ([issue #194](../../issues/194)).
+
 ## Features
 
 In builds from this source, choose **Settings → Display value → Return loss**
@@ -285,6 +317,13 @@ are approximate. A saved 1.00 reads as **>52 dB**.
   ITU region (Settings → ITU region).
 - **Band presets**: 160m to 23cm, LoRa 433/868/915, Airband, MURS, Marine,
   GMRS/FRS and CB. Each shows which saved calibration covers it.
+- **Custom range** (from DT-2.0): the last row of BANDS. Type a
+  start and an end frequency and it works like a band of your own, for
+  anything the lists do not have. The sweep is exactly what you typed.
+  **Calibrate → Everything** is one rough calibration over 1.5 to 1000 MHz, used
+  only where no other calibration reaches, so a custom range opens without
+  calibrating first. Or tap TARGET in Antenna Check and type any frequency:
+  it goes to that band, or to a range around the frequency.
 - **Band ▲ / ▼**: the arrow keys either side of BAND in Antenna Check step to
   the next band (30m → 20m, 10m → 6m), no menus.
 - **Charts**: SWR, Smith (with the 2:1 circle) and R + jX across the band, with
@@ -300,6 +339,21 @@ are approximate. A saved 1.00 reads as **>52 dB**.
   needed). Enter the real length and it also works out the velocity factor;
   USE VF saves it as Cable Check's custom VF. Handy for unmarked coax and
   home-made transmission lines.
+- **PORT 2 screens** (H4, from DT-2.0), under Advanced. They measure
+  what gets from PORT 1 to PORT 2:
+  - **Loss / Gain**: the curve in dB with a marker, across the band or wide (a
+    third of the band's frequency to three times it). For filters, attenuators,
+    amplifiers, cable loss and chokes.
+  - **Filter Check**: connect a filter between the ports and it says what kind
+    it is (band-pass, low-pass, high-pass, notch), how much your band loses in
+    it, where it passes at 3 dB, and what it does at half, twice and three
+    times your frequency.
+  - **Choke Check**: how many dB a common-mode choke blocks on every HF band,
+    160m to 10m, with a rating and its impedance.
+
+  They need the **THRU step** of the calibration: one more reading with a cable
+  joining the two ports. The calibration steps offer it after LOAD (it can be
+  skipped), and a PORT 2 screen that finds it missing asks for it.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
   multiband antennas, each with a rating of up to five squares.
 - **Tune Mode**: one frequency, live. Big SWR with a five-square rating, impedance, series L or C, return
@@ -330,6 +384,13 @@ are approximate. A saved 1.00 reads as **>52 dB**.
 
 Hardware: **NanoVNA-H4** (STM32F303, 4" screen). For the 2.8" NanoVNA-H, see
 *DipStick Lite* above.
+
+> **DipStick 2.0 test builds install differently.** From 2.0 the H4 file is a
+> `.dfu` or a `.hex`, not a `.bin`, because the firmware is in two parts with
+> the stock firmware's factory calibration between them. The steps below are
+> for DT-1.x. For a 2.0 test build, follow the steps in that test release's
+> notes, and do not flash a `.bin` made from this source: it holds only the
+> first part.
 
 Flashing can't damage an H4: the update (DFU) mode is built into the chip and
 can't be erased, so a flash that goes wrong is always recoverable (see
@@ -417,6 +478,14 @@ whether yours is a 128 KB or a 256 KB unit.
 **After flashing**: switch it off and on. Check Settings → Generator chip
 matches your H4's oscillator chip; updates can reset it. Most new units are
 MS5351; hardware version **4.4_ZK** (on the back label) is **SWC5351**.
+
+**Updating to a newer DipStick** is the same thing again: download the newer
+file from [Releases](../../releases), put the H4 in update mode (Settings →
+Firmware update) and flash it the same way. Your calibrations, saved results
+and settings are kept. There is nothing to compile: the files on the Releases
+page are ready to flash. (If you do build from source, clone this repository.
+The stock NanoVNA-D source builds the stock firmware, and a unit flashed with
+it looks as if nothing had happened.)
 
 ### 128 KB units
 
@@ -595,8 +664,10 @@ Thank you to everyone who has tested, reported and built DipStick.
   on its main menu (PR #55), both run on a Rev.C unit.
 - **tanganyika**: the UK 60m allocation for ITU Region 1 (PR #78), the main
   menu's missing Coax Test note (PR #75), and one dfu-util section for every
-  system, with Linux steps (PR #81). Under review: 8 KB of memory freed on the
-  H4 (PR #224), a 4m band (PR #77) and a Resonance screen (PR #76).
+  system, with Linux steps (PR #81). In DT-2.0: 8 KB of memory freed on the
+  H4 (PR #224), the resonance marks on the Smith and R + jX charts, and Choke
+  Check on 6m and 2m with the lead readings that take the test leads out of
+  the result (from PR #76; a JIG key in DT-2.0, part of MEASURE from DT-2.01).
 - **Specter242**: the fix for PC programs freezing the H4 (pull request #35),
   the board name that lets NanoVNA-Saver sweep Lite to 1.5 GHz (PR #36), and the
   time limit on waiting for a touch to lift (from pull request #37).
@@ -618,10 +689,18 @@ Thank you to everyone who has tested, reported and built DipStick.
   DT-1.17 test builds: "This band only" picks a slot that does not overwrite
   another band's calibration and asks before replacing one (PR #140), band
   names in the calibration list, and the factory calibration kept through an
-  install. Also the storage layout proposal for a future version (issue #147).
+  install. In DT-2.0: the two-part layout that made room for it (issue #147),
+  first tried on his own H4, the fixes for "No load" flickering, for band
+  calibrations taking turns in one slot, for BACK before a band is chosen and
+  for "Measuring..." after a PC program, and the THRU step's note (PR #306).
+  Found, fixed and bench-tested in the last day before the release: Choke
+  Check rows in orange for no reason (PR #330), Filter Check showing another
+  band's result (PR #331), "No load" on every band straight after an update
+  (PR #329) and Firmware update hanging about one time in ten (PR #332).
 - **romeo-echo-mike**: the automatic build for the NanoVNA-F V2, V3 and
   NanoVNA-F (PR #169), and a series of NanoVNA-F V2 measurement and calibration
-  fixes under review (PRs #161 to #205).
+  fixes under review (PRs #161 to #205). The Tune Mode fix in DT-2.0, for a
+  frequency that no calibration covers, comes from his PR #165.
 - **slagathor34**: NanoVNA-F V2 Rev.D start-up hardening and synthesizer start
   fixes (PRs #153, #154), the Saved Results label overrun (PR #152), and the
   Rev.D brightness, landscape, call sign and USB console work (PR #160), all
@@ -666,7 +745,17 @@ Thank you to everyone who has tested, reported and built DipStick.
 - **superLost2**: a DipStick Lite right-edge text-clipping regression check (PR #87).
 - **TrashHauler**: round after round of DT-1.17 test builds on an H4 4.4_ZK,
   starting from a stock backup each time, and the band list that named the
-  wrong slot (issue #176).
+  wrong slot (issue #176). In DT-2.0: the test builds from test 6 on, with
+  the SD card checks on exFAT and FAT32, Choke Check compared with the stock
+  firmware on a real choke, and the reports behind "no calibration, no
+  verdict" and the Tune Mode calibration fix (issue #147).
+- **smolz**, **genmce**, **2metertuesday-Albert** and **kb8fjo**: ran the
+  DT-2.0 test builds on their own H4s. The read-backs from genmce and smolz
+  showed both parts written and the factory calibration untouched
+  (issue #147).
+- **Slushy90**: found that Antenna Check could say ON TARGET at a very high
+  SWR and fixed it on Lite (issue #324, PR #326). The same fix is in DT-2.0
+  and in the F V2 test builds.
 - **alekm**: a full run of the DT-1.17 test 4 checklist on hardware 4.2, and
   the finding that calibrations from older stock firmware are not imported
   (issue #176).

@@ -125,6 +125,31 @@ How it goes:
 
 ## House rules
 
+DipStick was made to be easy, not to do everything. A NanoVNA can do far more
+than DipStick shows, and for all of it the stock NanoVNA-D firmware is the one
+to run: switching back is always possible. These rules keep DipStick what it
+set out to be. They are about the project's direction, not about anyone's
+work.
+
+- **DipStick Lite is finished for now. Bug fixes will occur.** Lite cannot
+  hold everything, and it is not meant to. Features for the full DipStick
+  (the H4 and the units that share its screens) are still welcome.
+- **Want a Lite with something extra?** Build it in your own repository, give
+  it its own name, keep the license and the credits, and tell us: the README
+  links to community builds. Its questions and bugs then go to your page.
+  The options Lite already has (the Smith chart build, the SD card) stay.
+- **A change is for something.** Say what it lets a user do, or which fault it
+  fixes. A change that frees memory or reworks code with nothing waiting for
+  it is kept in mind, not merged: every change has to be tested on real
+  units, and that time is scarce.
+- **No new build options for optional features.** Each one is another
+  version of the firmware that somebody has to build, test and support, and
+  nobody owns a unit for every combination. A change that is worth having is
+  on for everyone. Options that pick a board (`REVC=1`, `V3=1`, `SCREEN=28`)
+  are a different thing and are fine.
+- **A feature has to explain itself on the screen.** If a key needs a
+  paragraph in the manual before it can be used, it is not ready. (The JIG key
+  of DT-2.0 worked, and was folded into MEASURE in DT-2.01 for this reason.)
 - **Space is tight.** On the H4 the firmware has room to grow before the
   calibration area, but fixed RAM must stay under **32 KB**: that is all an H4
   whose chip reports 128 KB is guaranteed, and the build stops if it goes over.
