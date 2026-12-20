@@ -694,6 +694,7 @@ static void start(void) {
     lv_sleep_ms(3000);
   }
   config_load();
+  if (config._brightness >= 10 && config._brightness <= 100) lv_backlight(config._brightness);   // the saved Settings > Brightness
   if (load_properties(0)) {                 // like NanoVNA-D: start on the first saved calibration, if there is one
     set_sweep_points(101);
     frequency0 = 13825000; frequency1 = 14525000;
