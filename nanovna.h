@@ -1101,8 +1101,12 @@ uint32_t dt_old_checksum(const uint32_t *p, uint32_t len);
 #ifdef DT_DEBUG
 void dt_logf(const char *fmt, ...);
 #define DT_LOG(...) dt_logf(__VA_ARGS__)
+// Where the sweep thread last was, for a unit that stops (issue #325): `dtlog` prints it
+extern volatile uint32_t dt_crumb, dt_crumb_t, dt_crumb_n;
+#define DT_CRUMB(n) do { dt_crumb = (n); dt_crumb_t = chVTGetSystemTimeX(); dt_crumb_n++; } while (0)
 #else
 #define DT_LOG(...) do {} while (0)
+#define DT_CRUMB(n) do {} while (0)
 #endif
 #define DT_CAL_IMPORTED 0xD1      // properties._reserved: calibration imported from the stock layout
 #define DT_CAL_STARTER  0xD3      // properties._reserved: built-in starter calibration (another unit's)

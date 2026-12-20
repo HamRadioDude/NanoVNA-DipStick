@@ -90,7 +90,7 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
 #ifdef DT_V2
 #define DT_VERSION "DT-1.17"      // the DipStick these ports were last brought up to; they show their own version
 #else
-#define DT_VERSION "DT-2.01"      // shown on the H4's About screen (keep main.c's "info" text in step)
+#define DT_VERSION "DT-2.01d"      // shown on the H4's About screen (keep main.c's "info" text in step)
 #endif
 #define DT_FV2_VERSION "V0.17"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
@@ -1442,6 +1442,7 @@ static void dt_render(void) {
   // 8020 bytes on the H4; a 64-bit host (the simulator) has bigger primitives
   // (pointers), so it gets the same room for points and text
   static uint32_t DT_CCM dt_gfx_mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];
+  DT_CRUMB(300 + U.view);
   DT_STEP("render v%d", U.view);
   dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
   dt_build_model();
@@ -2866,7 +2867,9 @@ static void dt_custom_use(void) {
 
 // Wait until nothing touches the screen
 static void dt_touch_wait_up(void) {
+  DT_CRUMB(220);
   while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10);
+  DT_CRUMB(221);
 }
 // After a tap has been handled. A console command waiting for this thread ends the wait: with a
 // touch sent over USB, the `release` that lifts it may be queued behind that command (issue #93).
@@ -2876,6 +2879,7 @@ static void dt_touch_wait_up(void) {
 // (suggested by Specter242, pull request #37).
 #define DT_TOUCH_WAIT_TICKS 200   // x 10 ms
 static void dt_touch_wait_up_or_cmd(void) {
+  DT_CRUMB(222);
   for (int t = 0; t < DT_TOUCH_WAIT_TICKS && touch_check() != EVT_TOUCH_NONE && !dt_console_waiting(); t++)
     chThdSleepMilliseconds(10);
 }
@@ -3403,6 +3407,7 @@ static void dt_jog_hold(int d) {
   systime_t t0 = chVTGetSystemTimeX(), last = t0;
   int n = 0;
   if (U.dirty) dt_render();
+  DT_CRUMB(240);
   while (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) {
     chThdSleepMilliseconds(10);
     systime_t now = chVTGetSystemTimeX();
@@ -3419,7 +3424,9 @@ static void dt_jog_hold(int d) {
 }
 
 static void dt_ui_input(void) {
+  DT_CRUMB(200);
   if (operation_requested & OP_LEVER) {
+    DT_CRUMB(201);
     uint16_t status = btn_check();
     if (status & EVT_BUTTON_SINGLE_CLICK) {
       if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) dt_back();
@@ -3438,14 +3445,20 @@ static void dt_ui_input(void) {
     if (d) { dt_move(d); dt_jog_hold(d); }
   }
   if (operation_requested & OP_TOUCH) {
+    DT_CRUMB(210);
     int status = touch_check();
     if (status == EVT_TOUCH_PRESSED) {
       int lx, ly;
+      DT_CRUMB(211);
       touch_position(&lx, &ly);
+      DT_CRUMB(212);
       dt_touch(lx, ly);
+      DT_CRUMB(213);
       dt_touch_wait_up_or_cmd();   // (not "until RELEASED": a routine run by the tap may have seen the release already)
     }
   }
+  DT_CRUMB(230);
   if (U.dirty && U.active) dt_render();
+  DT_CRUMB(231);
 }
 #endif // __DT_UI__

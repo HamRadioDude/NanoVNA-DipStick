@@ -121,6 +121,9 @@ static void update_frequencies(void);
 static int  set_frequency(freq_t freq);
 static void set_frequencies(freq_t start, freq_t stop, uint16_t points);
 DT_HOT static bool sweep(bool break_on_operation, uint16_t ch_mask);
+#ifdef DT_DEBUG
+static thread_t *dt_sweep_tp;        // the sweep thread, for dtwhere
+#endif
 static void transform_domain(uint16_t ch_mask);
 
 uint8_t sweep_mode = SWEEP_ENABLE;
@@ -143,7 +146,7 @@ const char *info_about[]={
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #elif defined(__DT_ANALYZER__)
   // one entry, two lines: every entry of this table costs fixed RAM, and the H4 has none to spare
-  "Dude Tested edition DT-2.01 (portrait screens)" VNA_SHELL_NEWLINE_STR    // keep in step with DT_VERSION in dt_ui.c
+  "Dude Tested edition DT-2.01d debug (portrait screens)" VNA_SHELL_NEWLINE_STR    // keep in step with DT_VERSION in dt_ui.c
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #endif
   "Donate support (NanoVNA-D, DiSlord):",
@@ -275,7 +278,9 @@ static THD_FUNCTION(Thread1, arg)
     bool completed = false;
     uint16_t mask = get_sweep_mask();
     if (sweep_mode&(SWEEP_ENABLE|SWEEP_ONCE)) {
+      DT_CRUMB(10);
       completed = sweep(true, mask);
+      DT_CRUMB(11);
       sweep_mode&=~SWEEP_ONCE;
     } else {
       __WFI();
@@ -287,6 +292,7 @@ static THD_FUNCTION(Thread1, arg)
 #endif
     // Run Shell command in sweep thread
     while (shell_function) {
+      DT_CRUMB(12);
       shell_function(shell_nargs - 1, &shell_args[1]);
       shell_function = 0;
       osalThreadDequeueNextI(&shell_thread, MSG_OK);
@@ -305,7 +311,9 @@ static THD_FUNCTION(Thread1, arg)
 #endif
     // Process UI inputs
     sweep_mode|= SWEEP_UI_MODE;
+    DT_CRUMB(13);
     ui_process();
+    DT_CRUMB(14);
     sweep_mode&=~SWEEP_UI_MODE;
     // Process collected data, calculate trace coordinates and plot only if scan completed
     if (completed) {
@@ -324,7 +332,9 @@ static THD_FUNCTION(Thread1, arg)
     request_to_redraw(REDRAW_BATTERY);
 #ifndef DEBUG_CONSOLE_SHOW
     // plot trace and other indications as raster
+    DT_CRUMB(15);
     draw_all();
+    DT_CRUMB(16);
 #endif
   }
 }
@@ -1231,6 +1241,7 @@ static bool sweep(bool break_on_operation, uint16_t mask)
     freq_t frequency = getFrequency(p_sweep);
     // Need made measure - set frequency
     if (mask & (SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE)) {
+      DT_CRUMB(100000 + p_sweep * 10 + 1);
       delay = set_frequency(frequency);
       interpolation_idx = mask & SWEEP_USE_INTERPOLATION ? -1 : p_sweep;
     }
@@ -1245,7 +1256,9 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       //================================================
       // Place some code thats need execute while delay
       //================================================
+      DT_CRUMB(100000 + p_sweep * 10 + 2);
       DSP_WAIT;
+      DT_CRUMB(100000 + p_sweep * 10 + 3);
       (*sample_func)(&data[0]);             // calculate reflection coefficient
       if (mask & SWEEP_APPLY_CALIBRATION)   // Apply calibration
         apply_CH0_error_term(data, c_data);
@@ -1260,7 +1273,9 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       //================================================
       // Place some code thats need execute while delay
       //================================================
+      DT_CRUMB(100000 + p_sweep * 10 + 4);
       DSP_WAIT;
+      DT_CRUMB(100000 + p_sweep * 10 + 5);
       (*sample_func)(&data[2]);              // Measure transmission coefficient
       if (mask & SWEEP_APPLY_CALIBRATION)    // Apply calibration
         apply_CH1_error_term(data, c_data);
@@ -3015,6 +3030,7 @@ typedef struct {
 VNA_SHELL_FUNCTION(cmd_dtlog);
 VNA_SHELL_FUNCTION(cmd_dtcal);
 VNA_SHELL_FUNCTION(cmd_dtstack);
+VNA_SHELL_FUNCTION(cmd_dtwhere);
 #endif
 static const VNAShellCommand commands[] =
 {
@@ -3022,6 +3038,7 @@ static const VNAShellCommand commands[] =
     {"dtlog"       , cmd_dtlog       , 0},
     {"dtcal"       , cmd_dtcal       , 0},
     {"dtstack"     , cmd_dtstack     , 0},
+    {"dtwhere"     , cmd_dtwhere     , 0},
 #endif
     {"scan"        , cmd_scan        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #ifdef ENABLE_SCANBIN_COMMAND
@@ -3525,6 +3542,9 @@ int main(void)
 /*
  * Startup sweep thread
  */
+#ifdef DT_DEBUG
+  dt_sweep_tp =
+#endif
   chThdCreateStatic(waThread1, sizeof(waThread1), NORMALPRIO-1, Thread1, NULL);
 
   while (1) {
@@ -3565,6 +3585,7 @@ void lcd_set_rotation(uint8_t r);
 #endif
 static char dt_log_buf[DT_LOG_SIZE];
 static uint16_t dt_log_len;
+volatile uint32_t dt_crumb, dt_crumb_t, dt_crumb_n;
 
 void dt_logf(const char *fmt, ...) {
   char line[80];
@@ -3584,6 +3605,26 @@ void dt_logf(const char *fmt, ...) {
   }
   memcpy(dt_log_buf + dt_log_len, line, n);
   dt_log_len += n;
+}
+
+// Where the sweep thread is, read from the shell's own thread, so it answers when that thread
+// has stopped (issue #325). The mark is the last DT_CRUMB passed: 10 to 16 are the steps of the
+// main loop, 100000 + point * 10 + step is inside a sweep, 200 and up is DipStick's own code.
+// The thread's state and the top of its saved stack say where it waits, read against the .elf.
+VNA_SHELL_FUNCTION(cmd_dtwhere)
+{
+  (void)argc; (void)argv;
+  uint32_t now = chVTGetSystemTimeX();
+  shell_printf("now %u mark %u at %u (%u ticks ago) passed %u" VNA_SHELL_NEWLINE_STR,
+               (unsigned)now, (unsigned)dt_crumb, (unsigned)dt_crumb_t, (unsigned)(now - dt_crumb_t), (unsigned)dt_crumb_n);
+  shell_printf("point %d of %d wait %d op %x mode %x" VNA_SHELL_NEWLINE_STR,
+               (int)p_sweep, (int)sweep_points, (int)wait_count, (unsigned)operation_requested, (unsigned)sweep_mode);
+  thread_t *tp = dt_sweep_tp;
+  if (!tp) return;
+  shell_printf("thread state %d waits on %x" VNA_SHELL_NEWLINE_STR, (int)tp->state, (unsigned)(uint32_t)tp->u.wtobjp);
+  const uint32_t *sp = (const uint32_t *)tp->ctx.sp;
+  for (int i = 0; i < 40; i += 4)
+    shell_printf("%08x %08x %08x %08x" VNA_SHELL_NEWLINE_STR, (unsigned)sp[i], (unsigned)sp[i + 1], (unsigned)sp[i + 2], (unsigned)sp[i + 3]);
 }
 
 VNA_SHELL_FUNCTION(cmd_dtlog)

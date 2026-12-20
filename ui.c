@@ -288,6 +288,7 @@ static uint16_t btn_check(void) {
 }
 
 static uint16_t btn_wait_release(void) {
+  DT_CRUMB(250);
   while (TRUE) {
     systime_t ticks = chVTGetSystemTimeX();
     systime_t dt = ticks - last_button_down_ticks;
