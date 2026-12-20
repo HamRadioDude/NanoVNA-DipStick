@@ -1933,7 +1933,11 @@ static void build_keypad(const dt_model_t *m) {
   const char *t = m->kp_text && *m->kp_text ? m->kp_text : NULL;
   dt_text(DT_W - 18, y + 10, &dt_font_title, t ? T->strong : T->muted, DT_RIGHT, t ? t : "0");
   if (m->kp_err) dt_text(18, y + h - 24, &dt_font_body, T->warn, DT_LEFT, m->kp_err);
+#ifdef DT_FREQ64
+  else dt_text(18, y + h - 24, &dt_font_small, T->muted, DT_LEFT, "Type it, then press kHz, MHz or GHz");
+#else
   else dt_text(18, y + h - 24, &dt_font_small, T->muted, DT_LEFT, "Type it, then press kHz or MHz");
+#endif
   // Keys
   for (int i = 0; i < 12; i++) {
     int c = i % 3, r = i / 3;

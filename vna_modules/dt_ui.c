@@ -1399,6 +1399,10 @@ static void dt_build_model(void) {
     M.kp_err = U.kp_err;
     if (U.kp_target) dt_set_keys("BACK", "RESET", "kHz", "MHz");      // RESET: the target back to the MODE's frequency
     else             dt_set_keys("BACK", "kHz", "MHz", NULL);
+#ifdef DT_FREQ64
+    if (U.kp_target) { M.keys[3] = "GHz"; M.keys[4] = "MHz"; }       // microwave: type 5.8, press GHz (MHz stays the main key)
+    else             { M.keys[2] = "GHz"; M.keys[3] = "MHz"; }
+#endif
 #ifdef DT_CUSTOM_RANGE
     if (U.kp_target >= 2) {                        // Custom range: its start or its end
       M.title = U.kp_target == 2 ? "ENTER START" : "ENTER END";
@@ -3396,13 +3400,23 @@ static void dt_key(int k) {
       if (k == 2) dt_kp_enter(1000000);
     }
 #endif
-    else if (U.kp_target) {                        // BACK, RESET, kHz, MHz
+    else if (U.kp_target) {                        // BACK, RESET, kHz, MHz (with GHz: BACK, RESET, kHz, GHz, MHz)
       if (k == 1) { dt_mode_apply(); dt_go(V_CHECK, 0); }
       if (k == 2) dt_kp_enter(1000);
+#ifdef DT_FREQ64
+      if (k == 3) dt_kp_enter(1000000000);         // GHz
+      if (k == 4) dt_kp_enter(1000000);
+#else
       if (k == 3) dt_kp_enter(1000000);
+#endif
     } else {                                       // BACK, kHz, MHz
       if (k == 1) dt_kp_enter(1000);
+#ifdef DT_FREQ64
+      if (k == 2) dt_kp_enter(1000000000);         // GHz
+      if (k == 3) dt_kp_enter(1000000);
+#else
       if (k == 2) dt_kp_enter(1000000);
+#endif
     }
     break;
   case V_HELP:
