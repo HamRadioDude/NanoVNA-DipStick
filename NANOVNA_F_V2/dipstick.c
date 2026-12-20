@@ -961,7 +961,8 @@ void dt_ui_enter(void);
 #ifdef DT_S21
 // PORT 2 is wanted on the PORT 2 screens: Loss / Gain (a chart), Filter Check and Choke Check
 static bool dt_s21_wanted(void) {
-  return U.view == V_FILTER || U.view == V_CHOKE || (U.view == V_CHART && U.chart == DT_CHART_LOSS);
+  // not while the screen only says what it needs (THRU, a calibration, or a band PORT 2 does not reach)
+  return !U.s21_need && (U.view == V_FILTER || U.view == V_CHOKE || (U.view == V_CHART && U.chart == DT_CHART_LOSS));
 }
 #endif
 #include "callsign.c"
