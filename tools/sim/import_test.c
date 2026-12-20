@@ -35,6 +35,11 @@ void flash_program_half_word_buffer(uint16_t *dst, uint16_t *data, uint16_t size
 int load_properties(uint32_t id) { return caldata_recall(id); }
 
 #include "../../data_storage.c"
+// dt_plot.c normally supplies these before including the analyzer. The
+// import test links only the calibration code, so declarations suffice.
+float swr(int i, const float *v);
+float resistance(int i, const float *v);
+float reactance(int i, const float *v);
 #define MEASURE_UPD_SWEEP  (1<<0)          // as vna_modules/dt_plot.c defines it before this include
 #include "../../vna_modules/dt_analyzer.c"
 

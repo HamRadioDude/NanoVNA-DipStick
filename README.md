@@ -585,8 +585,8 @@ cd NanoVNA-DipStick
 make TARGET=F303          # build/H4.bin  (DipStick, NanoVNA-H4)
 make TARGET=F072          # build/H.bin   (DipStick Lite, 2.8" NanoVNA-H)
 ```
-Needs `arm-none-eabi-gcc` (tested with 13.2). Run `make clean` between the two
-targets.
+Needs `arm-none-eabi-gcc` (tested with 13.2 and 15.2). You can switch between
+F303 and F072 without running `make clean`.
 With the unit in update mode, `make TARGET=F303 flash` (or `TARGET=F072`) writes
 the build with dfu-util.
 

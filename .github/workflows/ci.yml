@@ -142,8 +142,11 @@ jobs:
       - name: Build DipStick Lite (NanoVNA-H)
         run: |
           cp build/H4.dfu build/H4.hex .
-          make clean
+          # Exercise switching targets in the same build directory.
           make -j"$(nproc)" TARGET=F072
+          make -j"$(nproc)" TARGET=F303
+          cmp H4.dfu build/H4.dfu
+          cmp H4.hex build/H4.hex
           arm-none-eabi-size build/H.elf
           echo "- DipStick Lite: $(stat -c %s build/H.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
 

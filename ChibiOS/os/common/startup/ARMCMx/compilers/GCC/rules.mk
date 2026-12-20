@@ -86,9 +86,9 @@ ASRC	  := $(ACSRC)$(ACPPSRC)
 TSRC	  := $(TCSRC)$(TCPPSRC)
 SRCPATHS  := $(sort $(dir $(ASMXSRC)) $(dir $(ASMSRC)) $(dir $(ASRC)) $(dir $(TSRC)))
 
-# Various directories
-OBJDIR    := $(BUILDDIR)/obj
-LSTDIR    := $(BUILDDIR)/lst
+# H and H4 compile the same sources for different CPUs and flash layouts.
+OBJDIR    := $(BUILDDIR)/obj/$(PROJECT)
+LSTDIR    := $(BUILDDIR)/lst/$(PROJECT)
 
 # Object files groups
 ACOBJS    := $(addprefix $(OBJDIR)/, $(notdir $(ACSRC:.c=.o)))
@@ -147,9 +147,9 @@ else
 endif
 
 # Generate dependency information
-ASFLAGS  += -MD -MP -MF .dep/$(@F).d
-CFLAGS   += -MD -MP -MF .dep/$(@F).d
-CPPFLAGS += -MD -MP -MF .dep/$(@F).d
+ASFLAGS  += -MD -MP -MF $@.d
+CFLAGS   += -MD -MP -MF $@.d
+CPPFLAGS += -MD -MP -MF $@.d
 
 # Paths where to search for sources
 VPATH     = $(SRCPATHS)
@@ -306,6 +306,6 @@ clean:
 #
 # Include the dependency files, should be the last of the makefile
 #
--include $(shell mkdir .dep 2>/dev/null) $(wildcard .dep/*)
+-include $(wildcard $(OBJDIR)/*.o.d)
 
 # *** EOF ***
