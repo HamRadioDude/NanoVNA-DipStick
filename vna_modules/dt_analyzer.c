@@ -57,6 +57,13 @@ const dt_band_t dt_bands[DT_BANDS_ALL] = {
   { 968000000,  988000000, "ADS-B 978"},
   {1080000000, 1100000000, "ADS-B 1090"},
 #endif
+#ifdef DT_BAND_MW_FIRST
+  // Microwave (LiteVNA 64 only, DT_FREQ64): 13cm, 9cm, 6cm and the 5.8 GHz ISM band (WLAN, FPV video). Last again.
+  {2300000000U, 2450000000U, "13cm"},
+  {3300000000U, 3500000000U, "9cm"},
+  {5650000000ULL, 5850000000ULL, "6cm"},
+  {5725000000ULL, 5875000000ULL, "5.8G WLAN/FPV"},
+#endif
 #ifdef DT_CUSTOM_RANGE
   // The range the user typed (DT_BAND_CUSTOM). Its edges are dt_custom_lo and dt_custom_hi.
   {0, 0, "Custom"},

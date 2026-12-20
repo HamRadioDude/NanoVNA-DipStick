@@ -29,17 +29,17 @@
 //------------------------------------------------------------------------------
 // The NanoVNA-D names DipStick is written against
 //------------------------------------------------------------------------------
-typedef uint32_t freq_t;
+typedef uint64_t freq_t;                    // 32 bits stop at 4.29 GHz; the unit goes to 6.3 GHz (DT_FREQ64 in the shared files)
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 201
 #define SWEEP_POINTS_MIN 21
-#define SAVEAREA_MAX 5
+#define SAVEAREA_MAX 6                      // four 1-3 GHz and lower ranges, 3-6.3 GHz, and "This band only"
 #define TRACES_MAX 4
 #define LCD_WIDTH 480                       // the layout grid on its side: touch_position() answers in this
 #define LCD_HEIGHT 320
 #define SPI_BUFFER_SIZE (LV_W * 16)         // drawing band: 16 rows
 #define FREQUENCY_MIN 50000U
-#define FREQUENCY_MAX 3000000000U           // DipStick keeps frequencies in 32 bits; the unit itself goes on to 6.3 GHz
+#define FREQUENCY_MAX 6300000000ULL         // what the unit tunes (aether/vna.h FREQ_MAX)
 #define INFINITY_F INFINITY
 #define vna_isinff(x) isinf(x)
 #define vna_sqrtf(x) sqrtf(x)
@@ -97,7 +97,7 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 
 // Bands, modes and results: as in nanovna.h
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
-#define DT_BAND_COUNT     26   // with ADS-B 978 and 1090
+#define DT_BAND_COUNT     30   // with ADS-B 978 and 1090, then 13cm, 9cm, 6cm and 5.8 GHz WLAN/FPV
 // DipStick 2.0 (compile.sh, FEATURES): "Custom range" is a band whose edges the user types
 #define DT_BAND_CUSTOM    DT_BAND_COUNT
 #define DT_BANDS_ALL      (DT_BAND_COUNT + 1)
@@ -105,6 +105,7 @@ typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #define DT_BAND_VU_FIRST   10
 #define DT_BAND_LORA_FIRST 16
 #define DT_BAND_SVC_FIRST  19
+#define DT_BAND_MW_FIRST   26                // microwave bands, after ADS-B: saved results are kept by band index
 enum { DT_MODE_BAND = 0, DT_MODE_CW, DT_MODE_DIGI, DT_MODE_SSB, DT_MODE_AM, DT_MODE_FM, DT_MODE_COUNT };
 enum { DT_ITU_R1 = 1, DT_ITU_R2 = 2, DT_ITU_R3 = 3 };
 typedef struct { uint8_t flags, stamp; float swr, r, x; freq_t f_dip, bw_lo, bw_hi; } dt_result_t;
@@ -260,7 +261,7 @@ static void input_poll(void);
 
 static freq_t getFrequency(int i) {
   int n = sweep_points > 1 ? sweep_points - 1 : 1;
-  return frequency0 + (freq_t)((uint64_t)(frequency1 - frequency0) * (uint32_t)i / (uint32_t)n);
+  return frequency0 + (freq_t)((frequency1 - frequency0) * (uint32_t)i / (uint32_t)n);
 }
 static freq_t getFrequencyStep(void) { return sweep_points > 1 ? (frequency1 - frequency0) / (sweep_points - 1) : 0; }
 static freq_t get_sweep_frequency(int t) {
@@ -298,10 +299,10 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
   if (n < 2 || f <= cal_frequency0) i = 0;
   else if (f >= cal_frequency1) { i = n - 2; t = 1; }
   else {
-    uint32_t span = cal_frequency1 - cal_frequency0;
-    uint64_t pos = (uint64_t)(f - cal_frequency0) * (uint32_t)(n - 1);
+    uint64_t span = cal_frequency1 - cal_frequency0;
+    uint64_t pos = (f - cal_frequency0) * (uint32_t)(n - 1);
     i = (int)(pos / span);
-    t = (float)(uint32_t)(pos % span) / (float)span;
+    t = (float)(pos % span) / (float)span;
     if (i > n - 2) { i = n - 2; t = 1; }
   }
   for (int k = 0; k < 3; k++)
