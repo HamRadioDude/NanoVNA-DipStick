@@ -101,6 +101,9 @@ their website and keep it somewhere safe. That file is your way back.
 2. Switch the F V2 **off**. **Hold the middle key** (the square one) and switch
    it on, with the USB cable plugged into the computer. A small drive appears
    on the computer.
+   - **No drive on a Mac?** Some USB-C to USB-C cables don't connect in update
+     mode. A USB-A to USB-C cable with a USB-A to USB-C adapter on the Mac side
+     does, and the drive then shows up as "NO NAME", about 16 MB (issue #292).
 3. **Copy `update.bin` onto that drive.** If the computer asks whether to
    replace a file, say yes. Wait until the copy has finished, give it a few
    more seconds, then eject the drive.
@@ -134,6 +137,11 @@ of six register sets. DipStick V0.12 and later does the same:
 | `B08000` | NT35510-type set for 480 x 854 glass | No |
 | `xx82xx` | NT35510-type set | No |
 | anything else | The first panel's set, as V0.11 and earlier did | |
+
+Where these values come from: they are the register settings the stock
+firmware sends to each screen at start-up, read out of it so that DipStick
+sets each panel up exactly as the unit's own firmware does. They are hardware
+settings for the screen chips, not program code.
 
 If your unit shows `LCD:008000` and the picture is wrong, look on the update
 drive for a file called `lcd.txt`. If it is there, switch on holding the right

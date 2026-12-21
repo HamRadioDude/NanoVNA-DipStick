@@ -33,10 +33,24 @@ jobs:
           arm-none-eabi-size build/H4.elf
           heap=$(grep -oP '0x[0-9a-f]+(?=\s+__heap_base__ = )' build/H4.map | head -1)
           ram=$(( heap - 0x20000000 ))
-          bin=$(stat -c %s build/H4.bin)
           echo "### Size" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Firmware: $bin bytes (limit 145408: stock calibration slot 0; the linker checks it)" >> "$GITHUB_STEP_SUMMARY"
+          # The H4 image is in two parts around the stock calibration slot. This checks the
+          # parts, the .dfu and the .hex against each other and fails the build if they disagree.
+          python3 tools/check_h4_parts.py build > parts.txt || { cat parts.txt; exit 1; }
+          cat parts.txt
+          sed -n 's/^Part /- Part /p' parts.txt >> "$GITHUB_STEP_SUMMARY"
           echo "- Fixed RAM: $ram bytes (limit 32768, guaranteed on 128 KB-reporting H4s)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The SD card buffers start on a multiple of 4
+        run: |
+          # FatFs reads and writes these a word or two at a time, and a two-word access anywhere
+          # else stops the processor (issue #262)
+          for s in DirBuf spi_buffer; do
+            a=$(arm-none-eabi-nm build/H4.elf | awk -v s="$s" '$3 == s { print $1 }')
+            [ -n "$a" ] || { echo "$s is not in H4.elf"; exit 1; }
+            [ $(( 0x$a % 4 )) -eq 0 ] || { echo "$s is at 0x$a, which is not a multiple of 4"; exit 1; }
+            echo "$s at 0x$a"
+          done
 
       - name: Run the simulator tests
         working-directory: tools/sim
@@ -59,6 +73,17 @@ jobs:
           mkdir -p out
           ./dt_sim_v2 | tee sim_v2.log
           grep -q "ALL PASSED" sim_v2.log
+
+      - name: Run the simulator tests for the NanoVNA V2_2 2.8" port (DT_V2_28)
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDT_V2 -DDT_V2_28 -I../.. -I../../vna_modules -o dt_sim_v2_28 dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+          mkdir -p out
+          ./dt_sim_v2_28 | tee sim_v2_28.log
+          grep -q "ALL PASSED" sim_v2_28.log
 
       - name: Run the simulator tests for the NanoVNA-F V2 port (DT_FV2)
         working-directory: tools/sim
@@ -131,7 +156,7 @@ jobs:
 
       - name: Build DipStick Lite (NanoVNA-H)
         run: |
-          cp build/H4.bin H4.bin
+          cp build/H4.dfu build/H4.hex .
           make clean
           make -j"$(nproc)" TARGET=F072
           arm-none-eabi-size build/H.elf
@@ -143,7 +168,7 @@ jobs:
       - name: Build DipStick Lite debug image (dtlog, dtstack)
         run: make -j"$(nproc)" TARGET=F072 DT_DEBUG=1 BUILDDIR=build_dbg
 
-      - name: Build NanoVNA-F V2 (Rev.D, Rev.C), F V3, and NanoVNA-F firmware
+      - name: Build NanoVNA-F V2 (Rev.D, Rev.C), F V3, DeepVNA 101, and NanoVNA-F firmware
         run: |
           make -C NANOVNA_F_V2 clean all
           echo "- F V2 Rev.D: $(stat -c %s NANOVNA_F_V2/build/NanoVNA-FV2_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
@@ -151,6 +176,8 @@ jobs:
           echo "- F V2 Rev.C: $(stat -c %s NANOVNA_F_V2/build/NanoVNA-FV2-RevC_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
           make -C NANOVNA_F_V2 clean all V3=1
           echo "- F V3: $(stat -c %s NANOVNA_F_V2/build/NanoVNA-FV3_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+          make -C NANOVNA_F_V2 clean all DEEPVNA=1
+          echo "- DeepVNA 101: $(stat -c %s NANOVNA_F_V2/build/DeepVNA-101_DipStick-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
           make -C NANOVNA_F clean all dipstick
           echo "- F check: $(stat -c %s NANOVNA_F/build/NanoVNA-F_DipStick-check-*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
           echo "- F DipStick: $(stat -c %s NANOVNA_F/build/NanoVNA-F_DipStick-V*.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
@@ -160,8 +187,60 @@ jobs:
         with:
           name: firmware-and-screens
           path: |
-            H4.bin
+            H4.dfu
+            H4.hex
             build/H.bin
             tools/sim/out/
             tools/sim/out_lite/
+          retention-days: 14
+
+  # On its own because it needs the two submodules; nothing else here does
+  nanovna-v2:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      - name: Install the ARM toolchain
+        # The download can hang: stop it after 5 minutes and try again, up to 3 times.
+        timeout-minutes: 16
+        run: |
+          for try in 1 2 3; do
+            if sudo timeout -k 10 300 sh -c 'apt-get update && apt-get install -y gcc-arm-none-eabi'; then
+              exit 0
+            fi
+            echo "Attempt $try did not finish"
+            sudo dpkg --configure -a || true
+          done
+          exit 1
+
+      - name: Build NanoVNA V2_2 (4" SAA-2N) firmware
+        run: |
+          make -C NANOVNA_V2 -j"$(nproc)"
+          echo "### NanoVNA V2" >> "$GITHUB_STEP_SUMMARY"
+          echo "- V2_2 4 inch: $(stat -c %s NANOVNA_V2/build/NanoVNA-V2_2-4inch_DipStick-*.bin) bytes (limit 180224)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the NanoVNA V2_2 firmware in the emulator
+        # The real .bin and .elf, host layer included: start-up keys, touch calibration, a walk
+        # through the menus, and the sweep guard after a band change. No pixel comparison.
+        timeout-minutes: 10
+        run: |
+          python3 -m venv /tmp/emu
+          /tmp/emu/bin/pip install -q -r NANOVNA_V2/tools/emu/requirements.txt
+          fw=$(ls NANOVNA_V2/build/NanoVNA-V2_2-4inch_DipStick-*.elf)
+          /tmp/emu/bin/python NANOVNA_V2/tools/emu/check.py "${fw%.elf}.bin" "$fw" --no-screens
+
+      - name: Build NanoVNA V2_2 (2.8") firmware
+        run: |
+          make -C NANOVNA_V2 SCREEN=28 -j"$(nproc)"
+          echo "- V2_2 2.8 inch: $(stat -c %s NANOVNA_V2/build28/NanoVNA-V2_2-2.8inch_DipStick-*.bin) bytes (limit 180224)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the firmware
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-nanovna-v2
+          path: |
+            NANOVNA_V2/build/*.bin
+            NANOVNA_V2/build28/*.bin
           retention-days: 14

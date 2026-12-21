@@ -22,8 +22,9 @@ blank screen and the other way round, so check the name before you flash.
 
 ## Will it run on my LiteVNA, VNA Air or another model?
 
-Not yet, unless it is in the table above. A LiteVNA 64 build is being worked on
-([issue #25](../../issues/25)). Each board needs its own port, and a port needs someone with that
+Not yet, unless it is in the table above. The LiteVNA 64 has a first test file
+([V0.1 test 1](../../releases/tag/litevna64-0.1-test1); reports in
+[issue #25](../../issues/25)). Each board needs its own port, and a port needs someone with that
 unit to test it. Look in [Issues](../../issues) for your model: if it is there,
 add a thumbs-up or offer to test; if not, open a feature request.
 
@@ -51,6 +52,22 @@ On the F V2, DipStick goes in through the unit's own update drive, which stays
 in place, and you go back to the stock firmware the same way.
 
 Like any third-party firmware, you install it at your own risk.
+
+## Can I install from my browser instead?
+
+Yes, at [nanovna-dipstick.com](https://nanovna-dipstick.com), made by
+RaveOfTheWaves of the DipStick team and still in beta. It runs in Chrome or
+Edge on a computer.
+
+- **H4 and 2.8" H:** it saves a backup of the unit, calibrations included, to
+  your computer first. It checks each file before writing it, and reads the
+  unit back afterwards to make sure the write is right. On Windows the browser
+  needs the same WinUSB driver as the kit: see the Zadig steps.
+- **F V2:** it gives you `update.bin` and walks you through copying it to the
+  unit's update drive.
+
+Problems with the site itself go to RaveOfTheWaves's installer project, linked
+at the bottom of the site.
 
 ## How do I go back to the stock firmware?
 
@@ -93,6 +110,42 @@ Make a backup first, then install with `dfu-util`. The
 dfu-util on Windows. Reported working on hardware 3.6_MS and on a unit sold as V3.7.
 If yours loses its calibrations at power-off afterwards, please say so on the
 issue.
+
+## Zadig fails with "Error 0x800b0109" on Windows
+
+Windows refused the certificate Zadig makes to sign the driver it installs, so
+this happens before DipStick or the NanoVNA are involved. One owner got past it
+in Device Manager: with the unit in update mode, right-click it, choose *Update
+driver*, *Browse my computer for drivers*, *Let me pick*, and pick the
+**STM32 BOOTLOADER** driver that is already on the computer
+([issue #208](../../issues/208)). Running Zadig as administrator did not help
+there. On a work or school computer, policy can block drivers like this
+altogether; then use another computer. Linux, a Mac or a Raspberry Pi need no
+driver at all.
+
+## The Windows kit sits at "Don't unplug the H" and never finishes
+
+An install usually takes well under a minute. If the kit is still on "Don't
+unplug the H" after a few minutes, the write has stopped partway. The unit is
+not damaged: its update mode is built into the chip, so an install that did not
+finish can always be done again.
+
+1. Unplug the unit, put it back in update mode, and run `install.bat` again
+   from the unzipped folder, with a short cable you know carries data.
+2. If it stops again, plug the unit in through a USB hub. On some newer
+   computers the unit is found, but the transfer then stops partway. ST, which
+   makes the unit's processor, lists this as a known problem with the
+   processor's update mode, and a hub between the computer and the unit is its
+   fix.
+3. Or install from your browser at
+   [nanovna-dipstick.com](https://nanovna-dipstick.com), made by RaveOfTheWaves
+   of the DipStick team and still in beta. It backs up the unit first, then
+   installs the same release files. It runs in Chrome or Edge and needs the
+   same driver as the kit.
+4. The [web installer by VU22DX](https://ds.vu22dx.com/) works too. It is not
+   part of this project, but it installs the same release files. It retries a
+   step the unit misses, and it has installed DipStick where the kit stalled
+   ([issue #293](../../issues/293)).
 
 ## What is the Generator chip setting, and which one do I pick?
 
