@@ -146,7 +146,7 @@ const char *info_about[]={
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #elif defined(__DT_ANALYZER__)
   // one entry, two lines: every entry of this table costs fixed RAM, and the H4 has none to spare
-  "Dude Tested edition DT-2.01d2 debug (portrait screens)" VNA_SHELL_NEWLINE_STR    // keep in step with DT_VERSION in dt_ui.c
+  "Dude Tested edition DT-2.01d3 debug (portrait screens)" VNA_SHELL_NEWLINE_STR    // keep in step with DT_VERSION in dt_ui.c
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #endif
   "Donate support (NanoVNA-D, DiSlord):",
@@ -3031,6 +3031,7 @@ VNA_SHELL_FUNCTION(cmd_dtlog);
 VNA_SHELL_FUNCTION(cmd_dtcal);
 VNA_SHELL_FUNCTION(cmd_dtstack);
 VNA_SHELL_FUNCTION(cmd_dtwhere);
+VNA_SHELL_FUNCTION(cmd_dti2c);
 #endif
 static const VNAShellCommand commands[] =
 {
@@ -3039,6 +3040,7 @@ static const VNAShellCommand commands[] =
     {"dtcal"       , cmd_dtcal       , 0},
     {"dtstack"     , cmd_dtstack     , 0},
     {"dtwhere"     , cmd_dtwhere     , 0},
+    {"dti2c"       , cmd_dti2c       , 0},
 #endif
     {"scan"        , cmd_scan        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #ifdef ENABLE_SCANBIN_COMMAND
@@ -3611,6 +3613,27 @@ void dt_logf(const char *fmt, ...) {
 // has stopped (issue #325). The mark is the last DT_CRUMB passed: 10 to 16 are the steps of the
 // main loop, 100000 + point * 10 + step is inside a sweep, 200 and up is DipStick's own code.
 // The thread's state and the top of its saved stack say where it waits, read against the .elf.
+// Debug 3 (issue #325): try the I2C bus other ways without a new build, and start the counts again.
+//   dti2c <kHz: 100, 400 or 900> <0 push-pull, 1 open-drain> <tries 1..9>
+extern volatile uint16_t dt_i2c_stuck, dt_i2c_nack, dt_i2c_fail;
+extern uint8_t dt_i2c_tries;
+static uint16_t dt_i2c_khz = STM32_I2C_SPEED;
+VNA_SHELL_FUNCTION(cmd_dti2c)
+{
+  if (argc == 3) {
+    uint32_t k = my_atoui(argv[0]), od = my_atoui(argv[1]), n = my_atoui(argv[2]);
+    const uint32_t pins = (1u << GPIOB_I2C1_SCL) | (1u << GPIOB_I2C1_SDA);
+    dt_i2c_khz = k == 100 ? 100 : k == 900 ? 900 : 400;
+    i2c_set_timings(dt_i2c_khz == 100 ? STM32_I2C_TIMINGS(3U, 10U, 10U, 80U, 100U)
+                  : dt_i2c_khz == 900 ? STM32_I2C_TIMINGS(0U, 10U, 10U, 40U, 65U)
+                                      : STM32_I2C_TIMINGS(0U, 10U, 10U, 80U, 100U));
+    GPIOB->OTYPER = od ? GPIOB->OTYPER | pins : GPIOB->OTYPER & ~pins;
+    if (n >= 1 && n <= 9) dt_i2c_tries = (uint8_t)n;
+    dt_i2c_stuck = dt_i2c_nack = dt_i2c_fail = 0;
+  }
+  cmd_dtwhere(0, argv);
+}
+
 VNA_SHELL_FUNCTION(cmd_dtwhere)
 {
   (void)argc; (void)argv;
@@ -3619,9 +3642,9 @@ VNA_SHELL_FUNCTION(cmd_dtwhere)
                (unsigned)now, (unsigned)dt_crumb, (unsigned)dt_crumb_t, (unsigned)(now - dt_crumb_t), (unsigned)dt_crumb_n);
   shell_printf("point %d of %d wait %d op %x mode %x" VNA_SHELL_NEWLINE_STR,
                (int)p_sweep, (int)sweep_points, (int)wait_count, (unsigned)operation_requested, (unsigned)sweep_mode);
-  extern volatile uint16_t dt_i2c_stuck, dt_i2c_nack, dt_i2c_fail;
-  shell_printf("i2c %dk stuck %u nack %u failed %u" VNA_SHELL_NEWLINE_STR,
-               STM32_I2C_SPEED, (unsigned)dt_i2c_stuck, (unsigned)dt_i2c_nack, (unsigned)dt_i2c_fail);
+  shell_printf("i2c %dk %s tries %d stuck %u nack %u failed %u" VNA_SHELL_NEWLINE_STR,
+               (int)dt_i2c_khz, (GPIOB->OTYPER >> GPIOB_I2C1_SDA) & 1 ? "open-drain" : "push-pull", (int)dt_i2c_tries,
+               (unsigned)dt_i2c_stuck, (unsigned)dt_i2c_nack, (unsigned)dt_i2c_fail);
   thread_t *tp = dt_sweep_tp;
   if (!tp) return;
   shell_printf("thread state %d waits on %x" VNA_SHELL_NEWLINE_STR, (int)tp->state, (unsigned)(uint32_t)tp->u.wtobjp);

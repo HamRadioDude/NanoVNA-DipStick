@@ -38,6 +38,7 @@ void i2c_start(void) {
 // wait has a limit, a bus that sticks is freed (nine clocks and a STOP by hand, the peripheral
 // restarted) and the transfer is tried once more. dtwhere prints the counts.
 volatile uint16_t dt_i2c_stuck, dt_i2c_nack, dt_i2c_fail;
+uint8_t dt_i2c_tries = 3;                // debug 3: one more try than debug 2; dti2c changes it
 #define DT_I2C_SPINS 400000u            // far longer than a transfer takes
 static void i2c_spin(void) { for (volatile int i = 0; i < 40; i++) ; }
 static void i2c_unstick(void) {
@@ -62,7 +63,7 @@ static bool i2c_wait(uint32_t mask, bool set) {
 
 bool i2c_transfer(uint8_t addr, const uint8_t *w, size_t wn)
 {
-  for (int go = 0; go < 2; go++) {
+  for (int go = 0; go < dt_i2c_tries; go++) {
     const uint8_t *p = w; size_t n = wn; bool ok = true;
     if (!i2c_wait(I2C_ISR_BUSY, false)) i2c_unstick();
     VNA_I2C->CR1|= I2C_CR1_PE;
