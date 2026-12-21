@@ -443,6 +443,11 @@ static void build_check(const dt_model_t *m) {
   if (m->uncal) {
     dt_text(18, y + 5, &dt_font_bodyb, T->warn, DT_LEFT, "NOT CALIBRATED");
     dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, "Readings are rough. Press CAL to calibrate.");
+#ifdef DT_LITEVNA
+  } else if (ok && !(m->flags & DTM_FLAT) && m->swr > 2.0f) {   // no point of the sweep is under 2:1: nothing to shorten or lengthen
+    dt_text(18, y + 5, &dt_font_bodyb, T->warn, DT_LEFT, "NO RESONANCE IN BAND");
+    dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, "None under 2:1. Another band, or no antenna.");
+#endif
   } else if (ok && !(m->flags & DTM_FLAT)) {
     float ratio = (float)m->f_dip / (float)m->target;
     float pct = (ratio < 1.0f ? 1.0f - ratio : ratio - 1.0f) * 100.0f;
