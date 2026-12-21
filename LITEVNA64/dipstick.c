@@ -544,11 +544,14 @@ static void lcd_set_rotation(uint8_t r) {
 static void lcd_bulk(int x, int y, int w, int h) { lv_blit_swapped(x, y, w, h, spi_buffer); }
 
 //------------------------------------------------------------------------------
-// The jog. Left and right move. The push (PB12) selects, and held for KEY_HOLD_MS it is
-// "back". Holding right still selects and holding left still goes back, as before.
+// The jog. Left and right move, and held they go on moving. The push (PB12) selects, and held
+// for KEY_HOLD_MS it is "back".
 //------------------------------------------------------------------------------
 #define KEY_DEBOUNCE_MS 20
 #define KEY_HOLD_MS     600
+#define KEY_REPEAT_FIRST_MS 400
+#define KEY_REPEAT_MS       120
+static uint32_t key_rep;                    // when a held left or right moves on next (0 = none held)
 static uint8_t key_wait_up;                 // a hold was acted on: nothing more until the jog is let go
 static uint8_t key_hold_left;               // that hold was to the left, or a long push
 static int get_buttons(void) { return 0; }  // nothing counts as "still held": a hold is the push here, not a repeat
@@ -556,7 +559,13 @@ static int get_buttons(void) { return 0; }  // nothing counts as "still held": a
 static uint16_t btn_check(void) {
   int k = lv_keys();
   if (key_wait_up) { if (!k) key_wait_up = 0; return 0; }
-  if (!k) return 0;
+  if (!k) { key_rep = 0; return 0; }
+  if (key_rep && !(k & LV_KEY_PUSH)) {      // left or right held: it goes on scrolling, as repeated taps would
+    if ((int32_t)(lv_ms() - key_rep) < 0) return 0;
+    key_rep = lv_ms() + KEY_REPEAT_MS;
+    key_hold_left = 0;
+    return (k & LV_KEY_RIGHT) ? EVT_UP : EVT_DOWN;
+  }
   lv_sleep_ms(KEY_DEBOUNCE_MS);
   k = lv_keys();
   if (!k) return 0;
@@ -568,14 +577,8 @@ static uint16_t btn_check(void) {
     key_hold_left = 0;
     return EVT_BUTTON_SINGLE_CLICK;
   }
-  for (uint32_t t0 = lv_ms(); lv_keys();) {
-    if (lv_ms() - t0 >= KEY_HOLD_MS) {
-      key_hold_left = (k & LV_KEY_LEFT) != 0;
-      key_wait_up = 1;
-      return EVT_BUTTON_SINGLE_CLICK;
-    }
-    lv_sleep_ms(5);
-  }
+  key_rep = lv_ms() + KEY_REPEAT_FIRST_MS;  // a move at once; held on, it repeats after a short wait
+  key_hold_left = 0;
   return (k & LV_KEY_RIGHT) ? EVT_UP : EVT_DOWN;
 }
 // After btn_check reported the push: was it the long one?
