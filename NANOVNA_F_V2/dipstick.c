@@ -845,9 +845,10 @@ static int touch_sample(void) {
   touch_px = TC_X0 + (a - config.touch[1]) * (TC_X1 - TC_X0) / config.touch[2];
   touch_py = TC_Y0 + (b - config.touch[3]) * (TC_Y1 - TC_Y0) / config.touch[4];
 #ifdef DT_DEEPVNA
-  // The calibration maps the panel to the picture as it stood then: touch_ok is 2 when that was
-  // turned over (Settings > Screen > Flipped), 1 when upright (and for calibrations saved before
-  // this was recorded). Here the position becomes the panel's own, upright one.
+  // The calibration maps the panel to the picture as it stood then. It is done upright now (as on
+  // the F V2, 203193e); touch_ok 2 is one that V0.4-test4 to test6 saved with the screen turned over
+  // (Settings > Screen > Flipped). Here the position becomes the panel's own, upright one, and
+  // dt_ui.c turns it with the picture.
   if (config.touch_ok == 2) { touch_px = LCD_W - 1 - touch_px; touch_py = LCD_H - 1 - touch_py; }
 #endif
   return 1;
@@ -867,29 +868,26 @@ static int touch_check(void) {
 }
 // DipStick wants the position on the H4's landscape grid and turns it upright itself
 static void touch_position(int *x, int *y) {
-  int tx = touch_px, ty = touch_py;
-#ifdef DT_DEEPVNA
-  if (lcd_flipped) { tx = LCD_W - 1 - tx; ty = LCD_H - 1 - ty; }                // the picture's pixel under the finger
-#endif
-  int px = tx * 2 / DT_SCALE2, py = (ty - UI_Y0) * 2 / DT_SCALE2;   // layout pixels, portrait
+  int px = touch_px * 2 / DT_SCALE2, py = (touch_py - UI_Y0) * 2 / DT_SCALE2;   // layout pixels, portrait
   if (px < 0) px = 0;
   if (px > 319) px = 319;
   if (py < 0) py = 0;
   if (py > DT_H - 1) py = DT_H - 1;
-#ifdef DT_DEEPVNA
-  // dt_ui.c turns this back with the H4's 480-line layout in mind, and the DeepVNA's is DT_H
-  // (532) lines: flipped, answer so that its turn lands on the layout pixel found above
-  if (lcd_flipped) { *x = LCD_WIDTH - 1 - py; *y = px; return; }
-#endif
   *x = py;
   *y = LCD_HEIGHT - 1 - px;
 }
 
+#ifdef DT_DEEPVNA
+static void dt_apply_rotation(void);
+#endif
 static void cross(int x, int y, uint16_t c) { fill(x - 24, y - 2, 49, 5, c); fill(x - 2, y - 24, 5, 49, c); }
 // Three targets: top left, top right, bottom left. Any key skips (touch stays off until it is done).
 static void ui_touch_cal_exec(void) {
   static const int16_t tx[3] = {TC_X0, TC_X1, TC_X0}, ty[3] = {TC_Y0, TC_Y0, TC_Y1};
   int raw[3][2];
+#ifdef DT_DEEPVNA
+  lcd_set_flipped(0);                               // calibrated upright, as on the F V2 (203193e)
+#endif
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 300, &dt_font_big, C_ACCENT, C_BG, 1, "Touch calibration");
   text(LCD_W / 2, 350, &dt_font_body, C_TEXT, C_BG, 1, "Touch the centre of each yellow cross");
@@ -929,15 +927,14 @@ static void ui_touch_cal_exec(void) {
     if (abs(bx) > 400 && abs(by) > 400) {
       config.touch[0] = swap; config.touch[1] = raw[0][ux]; config.touch[2] = bx;
       config.touch[3] = raw[0][uy]; config.touch[4] = by;
-#ifdef DT_DEEPVNA
-      config.touch_ok = lcd_flipped ? 2 : 1;        // which way up the picture was (touch_sample)
-#else
       config.touch_ok = 1;
-#endif
       config_save();
     }
   }
 out:
+#ifdef DT_DEEPVNA
+  dt_apply_rotation();                              // the screen as Settings has it again
+#endif
   last_button = (uint16_t)get_buttons();
   last_button_down_ticks = now_ms();
   request_to_redraw(REDRAW_ALL);

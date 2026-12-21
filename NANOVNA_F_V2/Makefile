@@ -31,9 +31,9 @@ RF      = rf_v3.c
 OUT     = build/NanoVNA-FV3_DipStick-$(V3VERSION)
 endif
 
-DVVERSION = V0.4-test6
+DVVERSION = V0.4-test7
 ifeq ($(DEEPVNA),1)
-DEFS   += -DDT_DEEPVNA -DDT_CUSTOM_RANGE -DDT_S21 -DDT_TUNE_UNCAL -DDT_RES_MARK   # for every file: dt_screens.c too
+DEFS   += -DDT_DEEPVNA -DDT_CUSTOM_RANGE -DDT_S21 -DDT_TUNE_UNCAL -DDT_RES_MARK -DDT_ADVICE_GATE   # for every file: dt_screens.c too (DT_ADVICE_GATE: #324)
 LD      = link_deepvna.ld
 RF      = rf_deepvna.c
 OUT     = build/DeepVNA-101_DipStick-$(DVVERSION)
