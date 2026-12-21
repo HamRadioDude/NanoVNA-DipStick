@@ -162,6 +162,9 @@ static uint32_t scratch[8020 / 4];
 #ifndef DT_SCALE2
 #define DT_SCALE2 2             // 3: the NanoVNA-F V2's 480 x 720 (build with dt_fonts_x15.c)
 #endif
+#ifdef DT_FV2
+#define DT_TUNE_UNCAL           // as NANOVNA_F_V2/dipstick.c: Tune Mode drops another range's calibration where none covers f (#165)
+#endif
 #ifdef DT_V2_28
 #define SIM_DW 240
 #define SIM_DH 320
@@ -470,7 +473,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "CUSTOM"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "CUSTOM", "FILTER", "CHOKE", "PC"};
 
 // Every soft-key label must be drawable in the key font (dt_screens.c soft_keys: dt_font_bodyb).
 // The fonts are subsets (tools/dtfont.py), and a character outside the subset has an empty glyph,
@@ -729,6 +732,9 @@ static void fv2_callsign(void) {
   cs_mkdisk(8, "CALLSIGNTXT", ex, strlen(ex)); expect("read from a drive with a partition table", cs_is(ex));
   cs_mkdisk(0, "CALLSIG2TXT", ex, strlen(ex)); expect("another file is not shown", cs_is(""));
   cs_file(fifty, 50); { char w[51]; memcpy(w, fifty, 50); w[50] = 0; expect("50 characters are shown", cs_is(w)); }
+  { char w52[53]; memcpy(w52, fifty, 50); w52[50] = '\r'; w52[51] = '\n'; w52[52] = 0;
+    char w[51]; memcpy(w, fifty, 50); w[50] = 0;
+    cs_file(w52, 52); expect("50 characters plus CRLF are shown", cs_is(w)); }
   cs_file(fifty, 51); expect("51 are not", cs_is(""));
   cs_file("", 0); expect("an empty file shows nothing", cs_is(""));
   { const char *t = "\xEF\xBB\xBF N0CALL\r\nAl\xC3\xA9x\t\x01 X\r\n"; cs_file(t, strlen(t));
@@ -751,6 +757,53 @@ static void fv2_callsign(void) {
   dt_go(V_SETTINGS, 0); dt_build_model(); expect("only on the main menu", !M.owner);
   dt_owner[0] = 0;
 }
+// The PC CONNECTED screen: a program on the computer wins over the screen, and a key gives the screen back
+static void pc_mode(void) {
+  printf("PC connected screen\n");
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once();
+  int band = dt_band;
+  dt_pc_command("info");
+  expect("a command from the PC: PC CONNECTED, from Antenna Check", U.view == V_PC && dt_pc_active());
+  dt_build_model();
+  expect("it shows the last command", M.pc_cmd && !strcmp(M.pc_cmd, "info") && M.pc_sweeps == 0);
+  expect("no soft keys on it: the computer ends it", M.keys[0] == NULL && M.keys[1] == NULL && M.keys[2] == NULL && M.keys[3] == NULL && M.keys[4] == NULL);
+  push(); jog(1); long_push();
+  expect("keys do nothing while the computer has it", U.view == V_PC && dt_pc_active() && dt_band == band);
+  dt_pc_command("scan 1000000 2000000 101 3");
+  systime_t t0 = chVTGetSystemTimeX();
+  dt_build_model();
+  expect("a scan counts as a sweep", U.view == V_PC && dt_pc_active() && M.pc_sweeps == 1);
+  dt_pc_command("scan 1000000 2000000 101 0b001");
+  dt_build_model();
+  expect("a scan for frequencies only is not a second sweep (NanoVNA-Saver sends two scans a sweep)", M.pc_sweeps == 1);
+  dt_pc_command("scan 1000000 2000000 101 0b110");
+  dt_build_model();
+  expect("its data scan is", M.pc_sweeps == 2);
+  t0 = chVTGetSystemTimeX();
+  snap("fv2_pc_connected");
+  expect("a tick that does not end it says so", !dt_pc_tick(t0 + 2999, 1));
+  expect("2.999 s of quiet: still PC CONNECTED", U.view == V_PC && dt_pc_active());
+  expect("the tick that ends it says so (the console's pause ends with it)", dt_pc_tick(t0 + 3000, 1));
+  expect("and only that one", !dt_pc_tick(t0 + 3001, 1));
+  expect("3 s of quiet: back to Antenna Check", U.view == V_CHECK && dt_band == band && !dt_pc_active());
+  dt_pc_command("scan 1000000 2000000 1024 3"); t0 = chVTGetSystemTimeX();
+  dt_pc_done(t0 + 5000);                          // a scan that took 5 s: the quiet counts from its end
+  expect("a long scan: the 3 s count from when it finished", !dt_pc_tick(t0 + 7999, 1) && U.view == V_PC);
+  expect("3 s after it finished: back", dt_pc_tick(t0 + 8000, 1) && U.view == V_CHECK);
+  dt_pc_command("version"); t0 = chVTGetSystemTimeX();
+  dt_pc_tick(t0 + 10, 0);
+  expect("cable pulled: back at once", U.view == V_CHECK && !dt_pc_active());
+  dt_go(V_SETTINGS, 3); loop_once();
+  dt_pc_command("frequencies");
+  tap(DT_W / 2, DT_H / 2); tap(DT_W / 2, DT_H - 10);
+  expect("a touch does nothing either, even where BACK used to be", U.view == V_PC && dt_pc_active());
+  dt_pc_command("a very long command line that goes on and on");
+  dt_build_model();
+  expect("the command shown is cut to 24 characters", M.pc_cmd && strlen(M.pc_cmd) == 24);
+  t0 = chVTGetSystemTimeX(); dt_pc_tick(t0 + 3000, 1);
+  expect_view(V_SETTINGS, 3);
+}
+
 static int dt_sim_fv2(void) {
   printf("FV2. NanoVNA-F V2 build\n");
   dt_ui_start(); loop_once();
@@ -800,6 +853,14 @@ static int dt_sim_fv2(void) {
   res[0] = (typeof(res[0])){14.175e6, 52, 12}; loop_once(); loop_once();
   snap("fv2_check_compare");
   keyl("CLEAR"); loop_once(); snap("fv2_check_on_target");
+#ifdef DT_ADVICE_GATE
+  // A best SWR that is still HI gives no trim advice (#324): resonant in the band, but 28:1 at best
+  res[0] = (typeof(res[0])){14.2e6, 1400, 12}; loop_once(); loop_once(); dt_build_model();
+  expect("a dip in the band whose best SWR is 10 or more, and not flat (the case that said ON TARGET)",
+         (M.flags & DTM_VALID) && !(M.flags & (DTM_OPEN | DTM_FLAT | DTM_DIP_BELOW | DTM_DIP_ABOVE)) && M.swr >= 10.0f);
+  snap("fv2_check_high_no_dip");
+  res[0] = (typeof(res[0])){14.175e6, 52, 12}; loop_once(); loop_once();
+#endif
 
   printf("23cm on the 1 to 3 GHz calibration\n");
   res[0] = (typeof(res[0])){1270.0e6, 55, 20};
@@ -834,6 +895,19 @@ static int dt_sim_fv2(void) {
   expect("number pad open with 14.074 typed", U.view == V_KEYPAD && !strcmp(U.kp, "14.074"));
   snap("fv2_keypad");
   keyl("MHz"); expect_view(V_TUNE, 0);
+#ifdef DT_TUNE_UNCAL
+  { // No calibration covers the frequency: measured uncalibrated, not with another range's calibration (#165)
+    bool used[SAVEAREA_MAX]; memcpy(used, slot_used, sizeof used);
+    for (int s6; (s6 = dt_find_cal_slot(600000000, 600000000)) >= 0; ) slot_used[s6] = false;
+    expect("Tune Mode at 14.074 MHz is applying its calibration", U.tune_cal >= 0 && (cal_status & CALSTAT_APPLY));
+    U.tune_f = 600000000; dt_tune_apply(); loop_once(); dt_build_model();
+    expect("Tune Mode where no calibration covers the frequency: warned, and none applied", U.tune_cal < 0 && M.uncal && !(cal_status & CALSTAT_APPLY));
+    snap("fv2_tune_uncal");
+    memcpy(slot_used, used, sizeof used);
+    U.tune_f = 14074000; dt_tune_apply(); loop_once(); dt_build_model();
+    expect("back at 14.074 MHz its own calibration is applied again", U.tune_cal >= 0 && !M.uncal && (cal_status & CALSTAT_APPLY));
+  }
+#endif
 
   printf("Charts\n");
   dt_select_band(5); dt_band = 5;
@@ -865,10 +939,22 @@ static int dt_sim_fv2(void) {
   dt_go(V_SETTINGS, 0); dt_build_model();
   { int other = 0;
     for (int i = 0; i < M.n_items; i++)
-      if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip") ||
-          !strcmp(M.items[i].label, "Screen") || !strcmp(M.items[i].label, "Firmware update")) other++;
-    expect("six settings, none for hardware the F V2 lacks", M.n_items == 6 && other == 0); }
+      if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Generator chip") ||
+          !strcmp(M.items[i].label, "Firmware update")) other++;
+    expect("eight settings, none for hardware the F V2 lacks", M.n_items == 8 && other == 0); }
   expect("touch calibration is the F V2's own", !strcmp(M.items[S_TOUCH].value, "3 crosses"));
+  expect("screen starts Ports on top", !strcmp(M.items[S_SCREEN].value, "Ports on top"));
+  dt_go(V_SETTINGS, S_BRIGHT); push();
+  expect("brightness 70 -> 75", config._brightness == 75 && brightness_set == 75);
+  push(); push(); expect("brightness 100 -> 25 wraps", config._brightness == 25); push(); push();
+  dt_go(V_SETTINGS, S_SCREEN); push(); dt_build_model();
+  expect("screen flipped", rotation == DT_ROT_PORTRAIT_ALT && !strcmp(M.items[S_SCREEN].value, "Flipped"));
+  { q_touch_x = DT_H - 1 - (DT_KEYS_Y + 16); q_touch_y = 280; q_touch_phase = 1;
+    operation_requested |= OP_TOUCH; dt_ui_input(); loop_once();
+    expect_view(V_MENU, M_SETTINGS); }
+  dt_go(V_SETTINGS, S_SCREEN); push(); dt_build_model();
+  expect("screen back", rotation == DT_ROT_PORTRAIT && !strcmp(M.items[S_SCREEN].value, "Ports on top"));
+  dt_go(V_SETTINGS, 0); dt_build_model();
   snap("fv2_settings");
   dt_go(V_ABOUT, 0); dt_build_model();
 #ifdef DT_FV2_REVC
@@ -887,13 +973,17 @@ static int dt_sim_fv2(void) {
   dt_go(V_SETTINGS, S_TOUCH); dt_build_model();
   { int runs = touch_cal_runs; row(S_TOUCH, list_row_h());
     expect("touch calibration by a tap starts only once the finger is up", touch_cal_runs == runs + 1 && touch_cal_finger_down == 0); }
-  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_tune_open(); loop_once(); keyl("FREQ");
+  dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_tune_open(); loop_once();
+  tap(290, DT_STATUS_H + 100 + 25); expect_view(V_KEYPAD, 0);
+  expect("tapping Tune Mode's frequency types nothing, not even over the 3 key (#292)", U.kp[0] == 0);
+  keyl("BACK"); expect_view(V_TUNE, 0); keyl("FREQ");
   strcpy(U.kp, "9000"); keyl("MHz"); dt_build_model();
   expect("too high a frequency: the message does not name the H4", U.view == V_KEYPAD && U.kp_err && !strstr(U.kp_err, "H4"));
   keyl("BACK");
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
   fv2_callsign();
+  pc_mode();
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

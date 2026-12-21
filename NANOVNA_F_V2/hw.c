@@ -11,8 +11,11 @@
  *   Battery  PC0 (ADC channel 10), half the battery voltage
  *   Flash    1 MB in two banks; the second bank (0x08080000) is free for us
  *
- * Rev.C (DT_FV2_REVC): GigaDevice Cortex-M3 (very likely a GD32F103VE) at 84 MHz, 512 KB flash,
- * 64 KB RAM, another screen (ID 008000). The Artery-only register bits must not be used there.
+ * Rev.C (DT_FV2_REVC): GigaDevice GD32F103VET6 (Cortex-M3, seen on a REV:C board) at 72 MHz, 512 KB flash,
+ * 64 KB RAM, seen with screen IDs 008000 and 004000. Artery-only register bits must not be used.
+ *
+ * Backlight & buzzer across F V2 and F V3: PA2 (TIM2_CH3) drives backlight PWM, and PA10 (TIM1_CH3)
+ * is the passive buzzer (kept low).
  *
  * Original NanoVNA-F (DT_F1, built with DT_FV2_REVC from ../NANOVNA_F): NEVER RUN ON A REAL UNIT. From
  * the maker's public source (github.com/flyoob/NanoVNA-F, GPL v3): STM32F103VE, 12.288 MHz crystal,
@@ -34,9 +37,14 @@
  */
 #include <string.h>
 #include "hw.h"
+#if defined(DT_FV2_REVC) && !defined(DT_F1)
+/* Rev.C: a screen that reads ID 00 00 00 is reset and set up in lcd_init, as the stock firmware does
+   (issue 238: it stayed white). Run on two such units with the screen test build. */
+#define DT_REVC_SCREEN_SETUP
+#endif
 #if defined(DT_DEEPVNA)
 #include "deepvna_lcd.h"
-#elif !defined(DT_FV2_REVC)
+#elif !defined(DT_FV2_REVC) || defined(DT_REVC_SCREEN_SETUP)
 #include "otm8009a_init.h"
 #include "lcd_panels.h"
 #endif
@@ -46,6 +54,7 @@
 #define RCC_CIR     REG(0x40021008)
 #define RCC_AHBENR  REG(0x40021014)
 #define RCC_APB2ENR REG(0x40021018)
+#define RCC_APB1ENR REG(0x4002101C)
 #define RCC_MISC2   REG(0x40021054)   /* Artery: bits 5:4 = smooth clock switching */
 #define FLASH_ACR   REG(0x40022000)
 #define AFIO_MAPR   REG(0x40010004)
@@ -56,6 +65,13 @@
 #define FSMC_BCR1   REG(0xA0000000)
 #define FSMC_BTR1   REG(0xA0000004)
 #define FSMC_BWTR1  REG(0xA0000104)
+#define TIM2_CR1    REG(0x40000000)
+#define TIM2_EGR    REG(0x40000014)
+#define TIM2_CCMR2  REG(0x4000001C)
+#define TIM2_CCER   REG(0x40000020)
+#define TIM2_PSC    REG(0x40000028)
+#define TIM2_ARR    REG(0x4000002C)
+#define TIM2_CCR3   REG(0x4000003C)
 #define LCD_CMD (*(volatile uint16_t *)0x60000000)
 #define LCD_DAT (*(volatile uint16_t *)0x60020000)
 
@@ -144,13 +160,26 @@ static void enc_sample(void) {
 void SysTick_Handler(void) { enc_sample(); }         /* its vector is in startup.c; enabled for hardware 3.2 only */
 #endif
 
+#if defined(DT_FV2_USB) && !defined(DT_HOST_TEST)
+#include "usb.h"
+#define USB_SERVE() usb_poll()        /* the USB port is also served from every wait (slagathor34's Rev.D work), */
+#define USB_HOLD()  usb_hold()        /* and its interrupt held off while flash is erased or written */
+#define USB_FREE()  usb_release()
+#else
+#define USB_SERVE() ((void)0)
+#define USB_HOLD()  ((void)0)
+#define USB_FREE()  ((void)0)
+#endif
 void delay_ms(uint32_t ms) {
   while (ms--) {                      /* SysTick wraps once per millisecond; poll its flag */
     SYST_CVR = 0;
     while (!(SYST_CSR & (1u << 16))) {}
     IWDG_KR = 0xAAAA;                 /* feed the watchdog in case the bootloader started it */
+    USB_SERVE();                      /* (it never waits or calls back into here) */
   }
 }
+
+void wdt_feed(void) { IWDG_KR = 0xAAAA; }
 
 void udelay(uint32_t us) {
   uint32_t ticks = us * (cpu_hz / 1000000u), rvr = SYST_RVR + 1, last = SYST_CVR, el = 0;
@@ -220,12 +249,13 @@ int hw_clock_init(void) {
       RCC_CFGR &= ~3u;
     }
 #elif defined(DT_FV2_REVC)
-    /* 12 MHz x 7 = 84 MHz, APB1 /2, APB2 /1, ADC = APB2 /8 = 10.5 MHz */
-    RCC_CFGR = (5u << 18) | (1u << 16) | (4u << 8) | (3u << 14);
+    /* 12 MHz x 6 = 72 MHz, as the stock firmware runs it: USB = PLL / 1.5 = 48 MHz (bits 23:22 = 0),
+       APB1 /2, APB2 /1, ADC = APB2 /8 = 9 MHz (rf.c). Bit 27 must stay 0: on the GD32 it is PLLMF[4]. */
+    RCC_CFGR = (4u << 18) | (1u << 16) | (4u << 8) | (3u << 14);
     RCC_CR |= 1u << 24;
     if (wait_set(&RCC_CR, 1u << 25, 1u << 25, 3000000)) {
       RCC_CFGR |= 2;
-      if (wait_set(&RCC_CFGR, 0xC, 8, 3000000)) { systick(84000000); return 1; }
+      if (wait_set(&RCC_CFGR, 0xC, 8, 3000000)) { systick(72000000); return 1; }
       RCC_CFGR &= ~3u;
     }
 #else
@@ -261,7 +291,11 @@ int hw_clock_init(void) {
 void hw_gpio_init(void) {
   RCC_APB2ENR |= 1 | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6);  /* AFIO, GPIOA-E */
   RCC_AHBENR |= 1 << 8;                                                    /* FSMC */
+#if defined(DT_FV3) || defined(DT_F1)
   AFIO_MAPR = (AFIO_MAPR & ~(7u << 24)) | (2u << 24);   /* SWD on, JTAG off: frees PB3, PB4 */
+#else
+  AFIO_MAPR = (AFIO_MAPR & ~((7u << 24) | (3u << 8))) | (2u << 24);   /* SWD on, JTAG off (PB3/4), TIM2 on PA0-3 */
+#endif
   /* Screen bus: D0-D15, NOE, NWE, NE1, A16 (RS) */
   static const uint8_t pd[] = {0, 1, 4, 5, 7, 8, 9, 10, 11, 14, 15};
   for (unsigned i = 0; i < sizeof pd; i++) pin_mode(GPIOD, pd[i], PM_AF50);
@@ -297,8 +331,25 @@ void hw_gpio_init(void) {
   PIN_LO(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT2);
   PIN_HI(GPIOA, 2); pin_mode(GPIOA, 2, PM_OUT2);
 #else
-  /* Backlight PA10 on */
+  /* Backlight PA2 on TIM2_CH3 (10 kHz PWM). */
+#ifdef DT_FV2_REVC
+  /* Rev.C: PA10 is the buzzer (seen on a real Rev.C, #166): kept low */
+  PIN_LO(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT2);
+#else
+  /* Rev.D: PA10 stays on as in V0.17 and earlier, until a Rev.D shows whether it is the buzzer or the
+     backlight. Held steady it makes no sound, and if it is the backlight the screen stays lit. */
   PIN_HI(GPIOA, 10); pin_mode(GPIOA, 10, PM_OUT50);
+#endif
+  RCC_APB1ENR |= 1u;
+  pin_mode(GPIOA, 2, PM_AF50);
+  TIM2_CR1 = 0;
+  TIM2_PSC = cpu_hz / 1000000u - 1;
+  TIM2_ARR = 99;
+  TIM2_CCMR2 = 0x0068;
+  TIM2_CCER = 0x0100;
+  TIM2_CCR3 = 100;
+  TIM2_EGR = 1;
+  TIM2_CR1 = 0x81;
 #endif
   /* Keys PC7, PC8, PC9: inputs with pull-down */
   G_BSRR(GPIOC) = (1u << (7 + 16)) | (1u << (8 + 16)) | (1u << (9 + 16));
@@ -499,7 +550,7 @@ void backlight_set(int pct) {
   pin_mode(GPIOA, 2, PM_AF50);
 }
 #else
-#ifndef DT_FV2_REVC
+#if !defined(DT_FV2_REVC) || defined(DT_REVC_SCREEN_SETUP)
 static void lcd_send_otm(void) {
   unsigned n = sizeof otm_init / sizeof otm_init[0] - 2;   /* last two words are an end marker */
   for (unsigned i = 0; i < n;) {
@@ -574,11 +625,50 @@ void lcd_init(void) {
     else                                          lcd_send_otm();
   }
 #endif
+#ifdef DT_REVC_SCREEN_SETUP
+  /* Rev.C (issue 238): a unit whose screen reads 00 00 00 stayed white, because nothing
+     was sent to it here. Only that ID is set up here (it worked on two such units with the screen
+     test build); every other ID is left as the bootloader set it, as before, so screens that already
+     work (00 40 00, 00 80 00, the C3's B0 80 00) are not touched. As the stock firmware does at
+     start-up: reset the panel (PD13), read the ID again and pick the register set by ID. An ID
+     still unknown gets the set the stock firmware uses for unknown IDs, or the first panel's set
+     with the right key held at power-on. */
+  if (lcd_id[0] == 0x00 && lcd_id[1] == 0x00 && lcd_id[2] == 0x00) {
+    lcd_alt = (G_IDR(GPIOC) >> 7) & 1;
+    PIN_HI(GPIOD, 13); pin_mode(GPIOD, 13, PM_OUT50);
+    PIN_LO(GPIOD, 13); delay_ms(10);
+    PIN_HI(GPIOD, 13); delay_ms(120);
+    lcd_read_id();
+    uint8_t a = lcd_id[0], b = lcd_id[1], c = lcd_id[2];
+    if (b == 0x82)                                LCD_SEND(lcd_nt_82);
+    else if (a == 0xA0 && b == 0x80)              LCD_SEND(lcd_nt_a0);
+    else if (a == 0xB0 && b == 0x80 && c == 0x00) LCD_SEND(lcd_nt_b0);
+    else if (a == 0x00 && b == 0x40 && c == 0x00) lcd_send_otm();
+    else if (lcd_alt)                             lcd_send_otm();
+    else                                          LCD_SEND(lcd_nt_default);
+  }
+#endif
   /* DipStick's orientation: native portrait 480 x 800, ports on top. */
   lcd_reg(0x3600, 0x00);
   lcd_reg(0x3A00, 0x55);                              /* 16-bit colour */
   delay_ms(10);
 }
+
+#if !defined(DT_FV3) && !defined(DT_F1)
+void lcd_brightness(int pct) {
+#ifdef DT_F1
+  (void)pct;
+#else
+  if (pct < 10) pct = 10;
+  if (pct > 100) pct = 100;
+  TIM2_CCR3 = (uint32_t)pct;
+#endif
+}
+
+void lcd_set_orient(int flipped) {
+  lcd_reg(0x3600, flipped ? 0xC0 : 0x00);
+}
+#endif
 
 static void lcd_window(int x, int y, int w, int h) {
   int x1 = x + w - 1, y1 = y + h - 1;
@@ -687,19 +777,18 @@ void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px) {
   for (int32_t n = (int32_t)w * h; n > 0; n--, px++) LCD_DAT = (uint16_t)((*px >> 8) | (*px << 8));
 }
 
-/* ---- clock: timer 6 counts tenths of a millisecond, we add up the steps ---- */
-#define RCC_APB1ENR REG(0x4002101C)
+/* ---- clock: timer 6 counts quarter milliseconds (16.38 s wrap), we add up the steps ---- */
 #define TIM6_CR1    REG(0x40001000)
 #define TIM6_EGR    REG(0x40001014)
 #define TIM6_CNT    REG(0x40001024)
 #define TIM6_PSC    REG(0x40001028)
 #define TIM6_ARR    REG(0x4000102C)
-static uint32_t t_acc;       /* tenths of a millisecond since start */
+static uint32_t t_acc;       /* quarter milliseconds since start */
 static uint16_t t_last;
 void time_init(void) {
   RCC_APB1ENR |= 1u << 4;
   TIM6_CR1 = 0;
-  TIM6_PSC = cpu_hz / 10000u - 1;     /* the timer clock equals the core clock here */
+  TIM6_PSC = cpu_hz / 4000u - 1;      /* 4 kHz: exact integer at 168, 84 and 64 MHz */
   TIM6_ARR = 0xFFFF;
   TIM6_EGR = 1;
   TIM6_CR1 = 1;
@@ -709,7 +798,8 @@ uint32_t now_ms(void) {
   uint16_t c = (uint16_t)TIM6_CNT;
   t_acc += (uint16_t)(c - t_last);
   t_last = c;
-  return t_acc / 10u;
+  IWDG_KR = 0xAAAA;
+  return t_acc / 4u;
 }
 
 /* ---- touch panel (XPT2046 type), bit-banged: SCK PB3, MISO PB4, MOSI PB5, CS PD6 ---- */
@@ -789,6 +879,7 @@ static int fl_wait(void) {
   __asm volatile ("dsb"); spin(40);               /* the busy flag may come up late */
 #endif
   for (uint32_t n = 0; n < 4000000u; n++) {
+    if ((n & 0x3FF) == 0x3FF) USB_SERVE();   /* an erase takes tens of milliseconds: the USB port is not left alone that long */
     uint32_t st = FL_STS2;
     if (!(st & 1)) {                              /* not busy */
       FL_STS2 = 0x34;                             /* clear done and error flags */
@@ -818,6 +909,7 @@ int flash2_erase(uint32_t addr, uint32_t len) {
 #endif
   if (!fl_inside(addr, len) || (addr & (FLASH2_SECTOR - 1))) return 0;
   int ok = 1;
+  USB_HOLD();                                     /* no interrupt while the flash controller is busy: fl_wait serves the port */
   fl_unlock();
   /* whole-register writes: nothing left over from the step before can start an erase */
   for (uint32_t a = addr; a < addr + len && ok; a += FLASH2_SECTOR) {
@@ -828,6 +920,7 @@ int flash2_erase(uint32_t addr, uint32_t len) {
     FL_CTRL2 = 0;
   }
   FL_CTRL2 = 0x80;                                /* lock again */
+  USB_FREE();
   for (const uint32_t *p = (const uint32_t *)addr; ok && p < (const uint32_t *)(addr + len); p++) ok = *p == 0xFFFFFFFFu;
   return ok;
 }
@@ -838,6 +931,7 @@ int flash2_write(uint32_t addr, const void *data, uint32_t len) {
   if (!fl_inside(addr, len) || (addr & 1)) return 0;
   const uint8_t *d = (const uint8_t *)data;
   int ok = 1;
+  USB_HOLD();
   fl_unlock();
   FL_CTRL2 = 1;                                   /* program */
   for (uint32_t i = 0; i < len && ok; i += 2) {
@@ -847,6 +941,7 @@ int flash2_write(uint32_t addr, const void *data, uint32_t len) {
   }
   FL_CTRL2 = 0;
   FL_CTRL2 = 0x80;
+  USB_FREE();
   for (uint32_t i = 0; ok && i < len; i++) ok = ((const uint8_t *)addr)[i] == d[i];
   return ok;
 }
@@ -902,7 +997,7 @@ int bat_pin_mv(void) {
     wait_set(&ADC2_SR, 2, 2, 200000);
     sum += ADC2_DR & 0xFFF;
   }
-  return sum / 16 * 3300 / 4095;
+  return sum * 3300 / (16 * 4095);
 }
 
 /* ---- small number formatting (no printf) ---- */

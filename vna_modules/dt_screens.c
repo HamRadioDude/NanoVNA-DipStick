@@ -351,6 +351,24 @@ static void rating(int x_right, int y, int s, int n) {
   for (int i = 0; i < 5; i++) dt_rect(x + i * pitch, y, s, s, i < n ? on : off);
 }
 
+#ifdef DT_SWR_COLORS
+// SWR in green, yellow and red: 1.5 : 1 and under, up to 2 : 1, over 2 : 1 (SP6VWN's DEV05, #299).
+// On the DT and DAY themes only: NIGHT keeps to its reds, PHOSPHOR to its greens, and CB SAFE to
+// blue and orange, which is the point of it. The yellow and red are Choke Check's (build_list).
+static bool swr_tri(void) { return T == &dt_themes[0] || T == &dt_themes[2]; }
+static dt_color_t swr_yellow(void) { return T == &dt_themes[2] ? DT_RGB(170, 110, 0) : DT_RGB(255, 208, 0); }
+static dt_color_t swr_red(void) { return T == &dt_themes[2] ? DT_RGB(196, 30, 30) : DT_RGB(255, 82, 70); }
+#else
+static bool swr_tri(void) { return false; }
+static dt_color_t swr_yellow(void) { return T->text; }
+static dt_color_t swr_red(void) { return T->warn; }
+#endif
+// The colour for a verdict on swr: green when good, else mid or hi as the theme has always had them
+static dt_color_t swr_tone(float swr, dt_color_t mid, dt_color_t hi) {
+  if (swr_tri()) return swr <= 1.5f ? T->good : swr <= 2.0f ? swr_yellow() : swr_red();
+  return swr <= 1.5f ? T->good : swr <= 2.0f ? mid : hi;
+}
+
 static void build_list(const dt_model_t *m, int row_h) {
   int y = DT_STATUS_H;
   // Lists don't scroll: if this one would run under the keys, tighten the rows
@@ -391,10 +409,13 @@ static void build_list(const dt_model_t *m, int row_h) {
     if (it->value) {
 #endif
       dt_color_t vc = it->value_good ? T->good : it->value_warn ? T->warn : (sel ? T->accent_text : T->muted);
+      // An SWR between 1.5 and 2 (value_warn 4) and over 2 (5): yellow and red where the theme has them
+      if (it->value_warn == 4) vc = swr_tri() ? swr_yellow() : (sel ? T->accent_text : T->muted);
+      if (it->value_warn == 5) vc = swr_tri() ? swr_red() : T->warn;
 #ifdef DT_S21
       // Choke Check rates a band three ways and shows them as green, yellow and red: good, okay,
       // not effective (value_warn 2 and 3). The Night theme keeps to its own reds.
-      if (it->value_warn >= 2) {
+      if (it->value_warn == 2 || it->value_warn == 3) {
         bool day = T == &dt_themes[2];
         if (T == &dt_themes[1]) vc = it->value_warn == 2 ? T->text : T->warn;
         else if (it->value_warn == 2) vc = day ? DT_RGB(170, 110, 0) : DT_RGB(255, 208, 0);
@@ -482,13 +503,14 @@ static void build_check(const dt_model_t *m) {
   } else {
     float ts = m->t_swr;                             // the big number: SWR where you'll operate
     if (ts < 9.995f) dt_fmt_fixed(b1, ts, 2); else strcpy(b1, "HI");
-    dt_text(14, y + 4, &dt_font_huge, DT_ROUGH(m) ? T->muted : T->strong, DT_LEFT, dt_strdup(b1));
+    dt_text(14, y + 4, &dt_font_huge, DT_ROUGH(m) ? T->muted : (swr_tri() && !(m->flags & DTM_FLAT)) ? swr_tone(ts, 0, 0) : T->strong,
+            DT_LEFT, dt_strdup(b1));
     const char *tag; dt_color_t tc;
     if (DT_ROUGH(m))           { tag = "NO CAL"; tc = T->warn; }   // a number, but no verdict on it
     else if (m->flags & DTM_FLAT) { tag = "FLAT"; tc = T->warn; }
     else if (ts <= 1.5f)       { tag = "GOOD"; tc = T->good; }
-    else if (ts <= 2.0f)       { tag = "OK";   tc = T->text; }
-    else                       { tag = "HIGH"; tc = T->warn; }
+    else if (ts <= 2.0f)       { tag = "OK";   tc = swr_tone(ts, T->text, T->text); }
+    else                       { tag = "HIGH"; tc = swr_tone(ts, T->warn, T->warn); }
     dt_text(DT_W - 14, y + 26, &dt_font_big, tc, DT_RIGHT, tag);
     dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, DT_ROUGH(m) ? "rough reading" : m->ref_label ? m->ref_label :
             ts <= 1.5f ? "under 1.5 : 1" : ts <= 2.0f ? "under 2 : 1" : "over 2 : 1");
@@ -504,7 +526,7 @@ static void build_check(const dt_model_t *m) {
     char *p = m->swr < 9.995f ? dt_fmt_fixed(b1, m->swr, 2) : cat(b1, "HI");
     if (m->flags & DTM_DIP_BELOW)      { cat(p, " at low edge");  bc = T->warn; }
     else if (m->flags & DTM_DIP_ABOVE) { cat(p, " at high edge"); bc = T->warn; }
-    else { p = cat(p, " at "); dt_fmt_freq(p, m->f_dip); }
+    else { p = cat(p, " at "); dt_fmt_freq(p, m->f_dip); if (swr_tri() && !DT_ROUGH(m)) bc = swr_tone(m->swr, 0, 0); }
   }
   row(y, rh, "BEST SWR", ok ? dt_strdup(b1) : "-", bc); y += rh;
   if (ok) {
@@ -658,9 +680,9 @@ static void build_tune(const dt_model_t *m) {
     dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT, "Check coax and connector");
   } else {
     if (m->swr < 9.995f) dt_fmt_fixed(b1, m->swr, 2); else strcpy(b1, "HI");
-    dt_text(14, y + 4, &dt_font_huge, DT_ROUGH(m) ? T->muted : T->strong, DT_LEFT, dt_strdup(b1));
+    dt_text(14, y + 4, &dt_font_huge, DT_ROUGH(m) ? T->muted : swr_tri() ? swr_tone(m->swr, 0, 0) : T->strong, DT_LEFT, dt_strdup(b1));
     const char *tag = DT_ROUGH(m) ? "NO CAL" : m->swr <= 1.5f ? "GOOD" : m->swr <= 2.0f ? "OK" : "HIGH";
-    dt_color_t tc = DT_ROUGH(m) ? T->warn : m->swr <= 1.5f ? T->good : m->swr <= 2.0f ? T->text : T->warn;
+    dt_color_t tc = DT_ROUGH(m) ? T->warn : swr_tone(m->swr, T->text, T->warn);
 #if DT_SMALL
     // 2.8": no room for the warning under the meter, so it takes the verdict's place
     // (a verdict on uncalibrated readings means little, as with the stars)
@@ -730,7 +752,7 @@ static void build_tune(const dt_model_t *m) {
   dt_rect(x0, y, w, bh, T->panel);
   if (ok) {
     int xe = meter_x(m->swr, x0, w);
-    dt_rect(x0, y, xe - x0 + 1, bh, DT_ROUGH(m) ? T->muted : m->swr <= 1.5f ? T->good : m->swr <= 2.0f ? T->accent : T->warn);
+    dt_rect(x0, y, xe - x0 + 1, bh, DT_ROUGH(m) ? T->muted : swr_tone(m->swr, T->accent, T->warn));
     if (m->tune_best > 0.0f) dt_vline(meter_x(m->tune_best, x0, w), y - 4, bh + 8, 2, T->strong);
   }
   static const float ticks[] = {1.0f, 1.5f, 2.0f, 3.0f};
@@ -1070,6 +1092,27 @@ static void qr_block(int x, int y, const dt_qr_t *q, int scale, const char *labe
   dt_bits(x + 2 * scale, y + 2 * scale, q->bits, q->n, q->stride, scale, DT_RGB(0, 0, 0));
   dt_text(x + side / 2, y + side + 4, &dt_font_small, T->muted, DT_CENTER, label);
 }
+
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1)   // the boards with the USB console
+// PC CONNECTED: the screen steps aside while a program on the computer drives the VNA
+static void build_pc(const dt_model_t *m) {
+  char b[48];
+  int y = DT_STATUS_H + 40;
+  dt_text(DT_W / 2, y, &dt_font_big, T->accent_text, DT_CENTER, "PC CONNECTED");
+  y += 50;
+  y += wrap(18, y, DT_W - 36, &dt_font_body, T->para, "A program on the computer is using the VNA.", 18) + 18;
+  dt_text(18, y, &dt_font_small, T->muted, DT_LEFT, "LAST COMMAND");
+  dt_text(18, y + 16, &dt_font_body, T->strong, DT_LEFT, m->pc_cmd ? m->pc_cmd : "");
+  y += 48;
+  dt_text(18, y, &dt_font_small, T->muted, DT_LEFT, "SWEEPS");
+  { char *p = b; uint32_t v = m->pc_sweeps, d = 10000; int any = 0;
+    for (; d; d /= 10) { int c = (int)(v / d % 10); if (c || any || d == 1) { *p++ = (char)('0' + c); any = 1; } }
+    *p = 0; }
+  dt_text(18, y + 16, &dt_font_body, T->strong, DT_LEFT, dt_strdup(b));
+  y += 56;
+  wrap(18, y, DT_W - 36, &dt_font_small, T->muted, "Stop the sweep on the computer to use DipStick again: this screen goes 3 s after its last command.", 15);
+}
+#endif
 
 static void build_about(const dt_model_t *m) {
   status_bar(m);
@@ -1447,7 +1490,7 @@ static void build_chart(const dt_model_t *m) {
     cat(p, " MHz");
     dt_text(18, y + ty, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b1));
     if (m->swr < 9.995f) dt_fmt_fixed(b2, m->swr, 2); else strcpy(b2, "HI");
-    dt_text(DT_W - 14, y + (DT_SMALL ? ty + 6 : 22), DT_SMALL ? &dt_font_big : &dt_font_title, m->swr <= 1.5f ? T->good : m->swr <= 2 ? T->text : T->warn, DT_RIGHT, dt_strdup(b2));
+    dt_text(DT_W - 14, y + (DT_SMALL ? ty + 6 : 22), DT_SMALL ? &dt_font_big : &dt_font_title, swr_tone(m->swr, T->text, T->warn), DT_RIGHT, dt_strdup(b2));
     dt_text(DT_W - 14, y + 6, &dt_font_small, T->muted, DT_RIGHT, "SWR");
     p = cat(b1, "Z ");
     p = dt_fmt_fixed(p, m->r, 1);
@@ -1989,6 +2032,9 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
 #ifdef DT_S21
     case DT_SCR_FILTER:   status_bar(m); build_filter(m); break;
+#endif
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1)
+    case DT_SCR_PC:       status_bar(m); build_pc(m); break;
 #endif
   }
 }

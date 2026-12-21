@@ -41,13 +41,16 @@
 #define C_BAD    RGB(255, 70, 70)
 #define C_KEY    RGB(45, 45, 45)
 
-extern uint32_t cpu_hz;          /* on the crystal 168000000 (Rev.C: 84000000), 64000000 on the fallback */
+extern uint32_t cpu_hz;          /* on the crystal 168000000 (Rev.C: 72000000), 64000000 on the fallback */
 int  hw_clock_init(void);        /* 1 = running from the crystal, 0 = internal oscillator fallback */
 void hw_gpio_init(void);
 void pin_mode(uint32_t port, int pin, uint32_t mode);
 void delay_ms(uint32_t ms);
+void wdt_feed(void);             /* in case the bootloader started the watchdog */
 void udelay(uint32_t us);
 void lcd_init(void);
+void lcd_brightness(int pct);
+void lcd_set_orient(int flipped);
 extern uint8_t lcd_id[3];      /* the screen's ID bytes (the bootloader shows them as "LCD:") */
 extern uint8_t lcd_alt;        /* 1 = right key held at power-on */
 void fill(int x, int y, int w, int h, uint16_t c);
@@ -62,7 +65,7 @@ int  buttons(void);              /* bit mask of the keys held now */
 void time_init(void);
 uint32_t now_ms(void);
 #if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
-static inline void spin(uint32_t n) { for (n /= 2; n; n--) __asm volatile ("nop"); }   /* half the clock, half the turns */
+static inline void spin(uint32_t n) { for (n /= 2; n; n--) __asm volatile ("nop"); }   /* under half the clock (72 MHz on Rev.C, 73.7 MHz on the DeepVNA), half the turns: waits run a little long, never short */
 #else
 static inline void spin(uint32_t n) { while (n--) __asm volatile ("nop"); }   /* about 20 ns a turn at 168 MHz */
 #endif

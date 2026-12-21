@@ -49,7 +49,8 @@ void lcd_set_flip(bool flip);
 
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV,
        V_CUSTOM,     // V_CUSTOM: BANDS > Custom range (only with DT_CUSTOM_RANGE)
-       V_FILTER, V_CHOKE };   // Filter Check and Choke Check on PORT 2 (only with DT_S21)
+       V_FILTER, V_CHOKE,    // Filter Check and Choke Check on PORT 2 (only with DT_S21)
+       V_PC };       // a program on the computer is using the VNA (F V2 USB console)
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -92,11 +93,11 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
 #else
 #define DT_VERSION "DT-2.0"       // shown on the H4's About screen (keep main.c's "info" text in step)
 #endif
-#define DT_FV2_VERSION "V0.17"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
+#define DT_FV2_VERSION "V0.18-test3"    // the NanoVNA-F V2 port's own version (the same number is in NANOVNA_F_V2/Makefile)
 #if defined(DT_FV2)
 #if defined(DT_DEEPVNA)           // DeepVNA 101: its own version number (the same number is in NANOVNA_F_V2/Makefile)
 #undef DT_FV2_VERSION
-#define DT_FV2_VERSION "V0.4-test7"
+#define DT_FV2_VERSION "V0.5-test1"
 #ifdef DT_DEEPVNA
 // The DeepVNA's PORT 2 hears nothing above about 840 MHz, in the stock firmware too (900-930 MHz
 // reads the same with and without a cable joining the ports, on two HW3.2 units, #52). Kept well
@@ -134,13 +135,22 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 }
 #endif
 // Settings entries
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+#define DT_FV2_DIMMER   // F V2 Rev.C and Rev.D: brightness and Screen (#166). Not yet the F V3 or the original NanoVNA-F;
+                       // the DeepVNA has its own (lcd_set_rotation, backlight_set in its hw.c)
+#endif
 #if defined(DT_DEEPVNA)
 // DeepVNA 101: like the F V2 (no SD card, no H4 generator chip, its own U-disk bootloader), but
 // with a dimmable backlight and a screen that can be turned over. Entries past S_COUNT are never listed.
 // Units: feet or metres for every length (Cable Check's M key sets the same), asked for by tritius64 in #52.
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_UNITS, S_ITU, S_ABOUT, S_COUNT, S_GEN = S_COUNT, S_BACKUP, S_RESTORE, S_DFU };
-#elif defined(DT_FV2)
+#elif defined(DT_FV2_DIMMER)
 // NanoVNA-F V2: no SD card, no H4 generator chip, firmware goes in through its own
+// U-disk bootloader. Entries past S_COUNT are never listed (their code stays as is);
+// they reuse S_COUNT's number on, so every index stays inside M.items[].
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_GEN = S_COUNT, S_BACKUP, S_RESTORE, S_DFU };
+#elif defined(DT_FV2)
+// NanoVNA-F V3 and the original NanoVNA-F: no SD card, no H4 generator chip, firmware goes in through its own
 // U-disk bootloader, and the screen has one way up. Entries past S_COUNT are never
 // listed (their code stays as is); they reuse S_COUNT's number on, so every index
 // stays inside M.items[].
@@ -399,6 +409,57 @@ static void dt_tune_leave(void);
 static int dt_sd_restore(uint8_t mark);
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1)   // the boards with the USB console
+#define DT_PC_MODE
+// PC CONNECTED (the F V2's USB console): a command from the computer takes the screen, and DipStick's own
+// sweeping stops (dipstick.c). Keys and touch do nothing meanwhile: the computer ends it. 3 s after its
+// last command finished, or once the USB link is down (a bus reset), the screen comes back as it was.
+#define DT_PC_QUIET_MS 3000u
+static void dt_render(void);
+static struct { bool active; uint8_t view, sel; systime_t last; uint16_t sweeps; char cmd[25]; } dt_pc;
+bool dt_pc_active(void) { return dt_pc.active; }
+// A scan that measures counts as a sweep: no mask (stock style, then data), or one asking for S11 or S21.
+// NanoVNA-Saver's frequencies-only scan (mask 0b001) that goes with each sweep is not counted.
+static bool dt_pc_is_sweep(const char *l) {
+  if (strncmp(l, "scan", 4) || (l[4] != ' ' && l[4])) return false;
+  const char *last = NULL; int words = 0;
+  for (const char *p = l + 4; *p; p++) if (*p != ' ' && (p[-1] == ' ')) { last = p; words++; }
+  if (words < 4) return true;
+  unsigned m = 0;
+  if (last[0] == '0' && (last[1] == 'b' || last[1] == 'B')) for (const char *p = last + 2; *p == '0' || *p == '1'; p++) m = m * 2 + (unsigned)(*p - '0');
+  else for (const char *p = last; *p >= '0' && *p <= '9'; p++) m = m * 10 + (unsigned)(*p - '0');
+  return (m & 6) != 0;
+}
+void dt_pc_command(const char *line) {
+  if (!dt_pc.active) {
+    dt_pc.active = true;
+    dt_pc.view = U.view; dt_pc.sel = U.sel;          // put back as it was: no dt_go, so Tune Mode, pickers and the rest keep their state
+    U.view = V_PC;
+  }
+  size_t n = 0;
+  for (; line[n] && n < sizeof dt_pc.cmd - 1; n++) dt_pc.cmd[n] = line[n];
+  dt_pc.cmd[n] = 0;
+  if (dt_pc_is_sweep(line)) dt_pc.sweeps++;
+  dt_pc.last = chVTGetSystemTimeX();
+  U.dirty = true;
+}
+static void dt_pc_leave(void) {
+  if (!dt_pc.active) return;
+  dt_pc.active = false;
+  if (U.view == V_PC) { U.view = dt_pc.view; U.sel = dt_pc.sel; }
+  U.dirty = true;
+}
+// A command has finished (a long scan can take seconds): the quiet counts from here
+void dt_pc_done(uint32_t now_ms) { if (dt_pc.active) dt_pc.last = now_ms; }
+// true on the call that ends PC mode: the console's session ends with it (dipstick.c undoes pause)
+bool dt_pc_tick(uint32_t now_ms, int usb_up) {
+  bool ended = dt_pc.active && (!usb_up || now_ms - dt_pc.last >= DT_PC_QUIET_MS);
+  if (ended) dt_pc_leave();
+  if (U.dirty && U.active) dt_render();
+  return ended;
+}
+#endif
+
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
@@ -626,7 +687,11 @@ static const char *const dt_menu_notes[] = {
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
   "Step-by-step open, short and load calibration on PORT 1.",
   "The Smith and R + jX charts and Coax Test, for when you want more than SWR.",
+#if defined(DT_FV2_DIMMER) || defined(DT_DEEPVNA)
+  "Theme, brightness, screen orientation, jog direction, touch calibration and reference.",
+#else
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
+#endif
 };
 _Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one note per main menu entry");
 static const char *const dt_adv_notes[] = {
@@ -869,6 +934,9 @@ static void dt_build_model(void) {
         case 1: {
           if (!(U.multi_swr[i] < 5.0f)) {                  // no usable dip in this band
             M.items[i].value = "HIGH"; M.items[i].value_warn = 1;
+#ifdef DT_SWR_COLORS
+            M.items[i].value_warn = 5;
+#endif
             break;
           }
           char *p = dt_fmt_fixed(t, U.multi_swr[i], 2);
@@ -876,14 +944,22 @@ static void dt_build_model(void) {
           dt_fmt_fixed(p, U.multi_f[i] / 1e6f, U.multi_f[i] >= 100000000 ? 2 : 3);
           M.items[i].value = t;
           M.items[i].value_good = U.multi_swr[i] <= 1.5f;
+#ifdef DT_SWR_COLORS
+          M.items[i].value_warn = U.multi_swr[i] > 2.0f ? 5 : U.multi_swr[i] > 1.5f ? 4 : 0;   // red, yellow (build_list)
+#else
           M.items[i].value_warn = U.multi_swr[i] > 2.0f;
+#endif
           M.items[i].stars = dt_stars(U.multi_swr[i]);
           break;
         }
         case 2: M.items[i].value = "NO CAL"; M.items[i].value_warn = 1; break;
         case 3: M.items[i].value = "scanning..."; break;
 #ifdef DT_DEEPVNA
+#ifdef DT_SWR_COLORS
+        case 4: M.items[i].value = "RF ERROR"; M.items[i].value_warn = 5; break;   // a failed reading: red
+#else
         case 4: M.items[i].value = "RF ERROR"; M.items[i].value_warn = 1; break;
+#endif
 #endif
         default: M.items[i].value = "-"; break;
       }
@@ -1039,10 +1115,10 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_LIST; M.title = "SETTINGS";
     M.items[S_THEME].label = "Theme";               M.items[S_THEME].value = dt_themes[M.theme].name;
     M.items[S_BRIGHT].label = "Brightness";         M.items[S_BRIGHT].value = bright;
-#if defined(DT_V2) && !defined(DT_DEEPVNA) && DT_SMALL
+#if defined(DT_V2) && !defined(DT_DEEPVNA) && !defined(DT_FV2_DIMMER) && DT_SMALL
     // The 2.8" V2_2's panel is not turned: the default rotation is upright
     M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Flipped" : "Normal";
-#elif defined(DT_V2) && !defined(DT_DEEPVNA)
+#elif defined(DT_V2) && !defined(DT_DEEPVNA) && !defined(DT_FV2_DIMMER)
     // The SAA-2N's panel sits the other way round from the H4's: its upright
     // view is the alternative rotation, which the V2 host sets as its default
     M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Normal" : "Flipped";
@@ -1081,6 +1157,8 @@ static void dt_build_model(void) {
            : U.sel == S_UNITS ? "Feet or metres for cable lengths everywhere. Cable Check's M key changes the same setting."
            : U.sel == S_SCREEN ? "Pick Flipped if the picture is upside down with the ports on top. Touch and the knob follow."
            : "CHANGE steps through each setting. Jog direction: if turning the knob moves the wrong way.";
+#elif defined(DT_FV2_DIMMER)
+           : "CHANGE steps through each setting. Screen turns it upside down; Jog swaps left and right keys.";
 #elif defined(DT_FV2)
            : "CHANGE steps through each setting. Jog direction swaps what the left and right keys do.";
 #elif defined(DT_V2)
@@ -1091,6 +1169,13 @@ static void dt_build_model(void) {
     dt_set_keys("MENU", "UP", "DOWN", "CHANGE");
     break;
   }
+#ifdef DT_PC_MODE
+  case V_PC:
+    M.screen = DT_SCR_PC; M.title = "PC";
+    M.pc_cmd = dt_pc.cmd; M.pc_sweeps = dt_pc.sweeps;
+    dt_set_keys(NULL, NULL, NULL, NULL);
+    break;
+#endif
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
     M.stamp = U.about_taps >= 5;                     // easter egg: tap the About screen 5 times
@@ -3416,7 +3501,11 @@ static void dt_key(int k) {
 //------------------------------------------------------------------------------
 // Landscape touch coordinates (from the touch calibration) to portrait screen coordinates
 static void dt_touch_to_portrait(int lx, int ly, int *x, int *y) {
-  if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) { *x = ly; *y = DT_H - 1 - lx; }
+#if defined(DT_FV2_DIMMER) || defined(DT_DEEPVNA)
+  if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) { *x = ly; *y = DT_H - 1 - lx; }     // the F V2's and DeepVNA's portrait layout is 532 high
+#else
+  if (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) { *x = ly; *y = LCD_WIDTH - 1 - lx; }
+#endif
   else                                { *x = LCD_HEIGHT - 1 - ly; *y = lx; }
 }
 
@@ -3535,6 +3624,17 @@ static void dt_jog_hold(int d) {
 }
 
 static void dt_ui_input(void) {
+#ifdef DT_PC_MODE
+  if (U.view == V_PC) {                            // keys and touch are taken and do nothing: the computer ends this screen
+    if (operation_requested & OP_LEVER) {
+      uint16_t status = btn_check();
+      if (status & EVT_BUTTON_SINGLE_CLICK) btn_wait_release();
+    }
+    if ((operation_requested & OP_TOUCH) && touch_check() == EVT_TOUCH_PRESSED) dt_touch_wait_up_or_cmd();
+    if (U.dirty && U.active) dt_render();
+    return;
+  }
+#endif
   if (operation_requested & OP_LEVER) {
     uint16_t status = btn_check();
     if (status & EVT_BUTTON_SINGLE_CLICK) {

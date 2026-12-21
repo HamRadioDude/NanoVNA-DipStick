@@ -40,10 +40,48 @@ screen before installing: the Hardware line says `Rev.C` or `Rev.D`. See
 | ![Main menu](../doc/dt-fv2/menu.png) | ![Antenna Check](../doc/dt-fv2/antenna-check.png) | ![Charts](../doc/dt-fv2/charts.png) |
 
 Working: Antenna Check, Multi-band Scan, Tune Mode, Cable Check, Coax Test, the
-charts, the open / short / load calibration wizard, saved results, settings.
+charts, the open / short / load calibration wizard, saved results, settings
+(including backlight brightness and 180-degree screen flip).
 
-Not yet: brightness control (the backlight is full on), USB, PORT 2 (S21),
-turning the screen over.
+Not yet: PORT 2 (S21).
+
+## USB: PC programs such as NanoVNA-Saver
+
+Plug the unit into a computer while DipStick is running and it shows up as a
+serial port (USB ID `0483:5740`, named "DipStick NanoVNA-F V2"): `COM` something on
+Windows, `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem…` on a Mac. Windows 10 and later
+and Linux need no driver.
+
+**NanoVNA-Saver** finds it as a NanoVNA-F V2 and sweeps over it. Tested on a
+Rev.C unit with NanoVNA-Saver 0.7.3: a 50 ohm load read SWR 1.0, as it does on
+the unit's own screen, and an open read high. Calibrate on the unit first:
+NanoVNA-Saver reads the corrected values.
+
+While a program is using it, the unit shows **PC CONNECTED** with the last
+command and the number of sweeps, and DipStick's own sweeping stops. The keys
+and the touch screen do nothing then: stop the sweep in the program, and the
+screen you were on comes back 3 seconds after its last command.
+
+Things to know:
+
+- Each unit's USB serial number is its chip's unique ID, so two units on one
+  computer get separate ports, and each keeps its own port name or COM number.
+  On Rev.D this still needs testing: if yours shows `FV2-DIPSTICK` or the same
+  serial number as another unit, please report it.
+- Only PORT 1 is measured. On Rev.C the PORT 2 (S21) values read zero.
+- NanoVNA-Saver offers no screenshots: DipStick has no `capture` command.
+- Rev.D builds include the same USB code, but this version has not been tried on
+  a Rev.D unit yet. Please report how it goes. The F V3 build has no USB.
+
+For your own scripts, the console takes a line ending in Enter and answers
+like the NanoVNA family: `help` lists the commands, `info`, `version`,
+`scan <start Hz> <stop Hz> [points] [mask]`, `frequencies`, `data 0`, `pause`
+and `resume`. `scan` sends every point it measures (tried up to 301). The unit
+keeps up to 201 of them for `frequencies` and `data` afterwards; after a longer
+scan, those two answer with the screen's own sweep. `pause` lasts until
+`resume`, or until the computer has been quiet for 3 seconds.
+
+The USB port and console are slagathor34's (PR #160), brought to Rev.C.
 
 ## Installing, and going back
 
@@ -157,8 +195,12 @@ keeps both.
 | `dt_fonts_x15.c` | The DipStick fonts at one and a half times size (`tools/dtfont.py NANOVNA_F_V2 1.5`) |
 | `otm8009a_init.h` | Register set for the LCD panel with screen ID `004000` |
 | `lcd_panels.h` | Register sets for the other LCD panels, by screen ID |
+| `usb.c` | The USB serial port (Rev.C and Rev.D) |
+| `shell.c` | The console PC programs talk to over it |
 
-No interrupts and no RTOS: one loop sweeps, reads the keys and draws.
+No RTOS: one loop sweeps, reads the keys, runs the console's commands and
+draws. The only interrupt is USB's, which answers the computer while the loop
+is busy.
 
 ## NanoVNA-F V3 (experimental build)
 
@@ -193,7 +235,7 @@ Before you try it:
 - Range is 50 kHz to 3 GHz for now, reflection (port 1) only, like the F V2 port.
 - The start screen says which synthesizers it found (`LMX type` or `MAX type`).
   On MAX-type boards frequencies are rounded to 10 kHz, as those chips step.
-- The backlight runs at full brightness, and the buzzer is not used.
+- Backlight brightness is adjustable in Settings, and the buzzer is kept off.
 - The picture fills the panel: 480 x 798 of its 480 x 800 pixels.
 - Calibrate before you judge a reading: nothing is calibrated out of the box.
 
@@ -245,7 +287,7 @@ firmware's settings `0x08048000` to `0x0807FFFF`, second bank `0x08080000` (512 
 |---|---|
 | Keys left / middle / right (pressed = high) | PC9 / PC8 / PC7 |
 | LCD data, control | FSMC: PD0, 1, 4, 5, 7, 8, 9, 10, 11, 14, 15 and PE7 to PE15 |
-| LCD reset / backlight (timer 1 channel 3) | PD13 / PA10 |
+| LCD reset / backlight (timer 2 channel 3) / buzzer (timer 1 channel 3) | PD13 / PA2 / PA10 |
 | Touch SCK / MISO / MOSI / select | PB3 / PB4 / PB5 / PD6 |
 | SPI flash select | PE1 |
 | Battery, half its voltage (ADC channel 10) | PC0 |
