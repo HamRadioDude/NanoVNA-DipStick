@@ -44,7 +44,9 @@ void lv_backlight(int percent);
 
 #define LV_KEY_LEFT  1
 #define LV_KEY_RIGHT 2
-int  lv_keys(void);                    /* jog directions held now (its push cannot be read on this board) */
+#define LV_KEY_PUSH  4
+#define P_JOG_PUSH   0x1C              /* PB12 (port * 16 + pin, as in aether/hw.h): the jog push, low when pressed */
+int  lv_keys(void);                    /* jog directions and the push held now */
 int  lv_touch_raw(int *a, int *b);     /* 1 if pressed, with the controller's two 12-bit readings */
 int  lv_vbat_mv(void);
 

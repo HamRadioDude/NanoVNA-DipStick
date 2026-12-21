@@ -442,14 +442,13 @@ static void lcd_set_rotation(uint8_t r) {
 static void lcd_bulk(int x, int y, int w, int h) { lv_blit_swapped(x, y, w, h, spi_buffer); }
 
 //------------------------------------------------------------------------------
-// The jog. Its push cannot be read on this board (AetherVNA's NOTES.md), so, as
-// in AetherVNA's own menus: a click left or right moves, holding right is the
-// push (select), holding left is the long push (back).
+// The jog. Left and right move. The push (PB12) selects, and held for KEY_HOLD_MS it is
+// "back". Holding right still selects and holding left still goes back, as before.
 //------------------------------------------------------------------------------
 #define KEY_DEBOUNCE_MS 20
 #define KEY_HOLD_MS     600
 static uint8_t key_wait_up;                 // a hold was acted on: nothing more until the jog is let go
-static uint8_t key_hold_left;               // that hold was to the left
+static uint8_t key_hold_left;               // that hold was to the left, or a long push
 static int get_buttons(void) { return 0; }  // nothing counts as "still held": a hold is the push here, not a repeat
 
 static uint16_t btn_check(void) {
@@ -459,6 +458,14 @@ static uint16_t btn_check(void) {
   lv_sleep_ms(KEY_DEBOUNCE_MS);
   k = lv_keys();
   if (!k) return 0;
+  if (k & LV_KEY_PUSH) {                    // the push: short = select, long = back
+    for (uint32_t t0 = lv_ms(); lv_keys() & LV_KEY_PUSH;) {
+      if (lv_ms() - t0 >= KEY_HOLD_MS) { key_hold_left = 1; key_wait_up = 1; return EVT_BUTTON_SINGLE_CLICK; }
+      lv_sleep_ms(5);
+    }
+    key_hold_left = 0;
+    return EVT_BUTTON_SINGLE_CLICK;
+  }
   for (uint32_t t0 = lv_ms(); lv_keys();) {
     if (lv_ms() - t0 >= KEY_HOLD_MS) {
       key_hold_left = (k & LV_KEY_LEFT) != 0;

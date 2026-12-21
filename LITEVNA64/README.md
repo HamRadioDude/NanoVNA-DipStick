@@ -50,10 +50,12 @@ This port drives exactly the same pins, so the same limit applies.
 
 ## What works differently from the H4
 
-- **The jog has two directions only.** Pressing it in cannot be read on this
-  board (AetherVNA's notes). So, as in AetherVNA's own menus: a click left or
-  right moves, **holding right for half a second selects**, **holding left
-  goes back**. Holding does not repeat. Everything is also on the touch screen.
+- **The jog push is read** (PB12, low when pressed; AetherVNA's notes say it cannot
+  be read, but a probe build on a 64-0.3.3 unit showed that line change). A click
+  left or right moves, **a short push selects**, **a push held for 0.6 s goes back**.
+  Holding right still selects and holding left still goes back, in case a unit
+  wires the push differently. Holding does not repeat. Everything is also on the
+  touch screen.
 - **Touch works from the first start** with the touch map AetherVNA measured
   on its unit. If taps land off, run Settings > Touch calibration.
 - **Which way up:** the first start puts the top of the picture at what is

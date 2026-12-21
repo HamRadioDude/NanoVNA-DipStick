@@ -43,6 +43,7 @@ int lv_init(void)
     if (!clock_on_tcxo() && !clock_use_tcxo()) r |= LV_NO_CLOCK;
     madctl = MADCTL_UPRIGHT;
     lcd_init();
+    pin_input(P_JOG_PUSH, 1);              /* the push: PB12, low when pressed (found with a probe build on HW 64-0.3.3) */
     lcd_fill(0, 0, LV_W, LV_H, 0x0000);
     lv_backlight(100);
     vna_adc_init();
@@ -113,7 +114,7 @@ void lv_backlight(int percent)
 /* ---------- jog, touch, battery ---------- */
 int lv_keys(void)
 {
-    return (jog_left() ? LV_KEY_LEFT : 0) | (!pin_read(P_JOG_RIGHT) ? LV_KEY_RIGHT : 0);
+    return (jog_left() ? LV_KEY_LEFT : 0) | (!pin_read(P_JOG_RIGHT) ? LV_KEY_RIGHT : 0) | (!pin_read(P_JOG_PUSH) ? LV_KEY_PUSH : 0);
 }
 int lv_touch_raw(int *a, int *b)
 {
