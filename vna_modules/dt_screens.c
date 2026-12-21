@@ -342,11 +342,16 @@ int dt_stars(float swr) {                               // by the SWR as shown, 
 }
 
 // The rating: five squares, as on DipStick Lite, ending at x_right with their top at y. Each is s
-// wide and the first n are filled: always yellow (a deeper gold on the white Day theme), the rest dim.
+// wide and the first n are filled: yellow (a deeper gold on the white Day theme, and red on Night,
+// which shows nothing but reds), the rest dim.
 static void rating(int x_right, int y, int s, int n) {
   int pitch = s + s / 2 - 1;                           // 14 px squares step 20, 9 px ones step 12
   int x = x_right - 4 * pitch - s;
+#ifndef DT_V2
+  dt_color_t on = T == &dt_themes[2] ? DT_RGB(230, 165, 0) : T == &dt_themes[1] ? DT_RGB(255, 90, 74) : DT_RGB(255, 208, 0);
+#else                                                  // (the ports take Night's red with their next version)
   dt_color_t on = T == &dt_themes[2] ? DT_RGB(230, 165, 0) : DT_RGB(255, 208, 0);
+#endif
   dt_color_t off = T->rule == T->border ? T->muted : T->border;
   for (int i = 0; i < 5; i++) dt_rect(x + i * pitch, y, s, s, i < n ? on : off);
 }
@@ -409,19 +414,30 @@ static void build_list(const dt_model_t *m, int row_h) {
     if (it->value) {
 #endif
       dt_color_t vc = it->value_good ? T->good : it->value_warn ? T->warn : (sel ? T->accent_text : T->muted);
-      // An SWR between 1.5 and 2 (value_warn 4) and over 2 (5): yellow and red where the theme has them
-      if (it->value_warn == 4) vc = swr_tri() ? swr_yellow() : (sel ? T->accent_text : T->muted);
-      if (it->value_warn == 5) vc = swr_tri() ? swr_red() : T->warn;
 #ifdef DT_S21
-      // Choke Check rates a band three ways and shows them as green, yellow and red: good, okay,
-      // not effective (value_warn 2 and 3). The Night theme keeps to its own reds.
-      if (it->value_warn == 2 || it->value_warn == 3) {
-        bool day = T == &dt_themes[2];
-        if (T == &dt_themes[1]) vc = it->value_warn == 2 ? T->text : T->warn;
-        else if (it->value_warn == 2) vc = day ? DT_RGB(170, 110, 0) : DT_RGB(255, 208, 0);
-        else vc = day ? DT_RGB(196, 30, 30) : DT_RGB(255, 82, 70);
+      // Choke Check rates a band three ways: good, okay, not effective (value_warn 4, 2 and 3), and
+      // marks a row it could not rate (5). Each theme shows the four in its own way:
+      //   DT, Phosphor  green, yellow, red; orange for the mark (Phosphor's own "good" reads as white
+      //                 and its warning is green, so it borrows DT's)
+      //   Night         reds only, to keep night vision: brightest is best, dimmest is not effective
+      //   Day           the same hues, darkened for a white screen
+      //   CB Safe       blue, yellow, vermilion and purple, which stay apart for red-green color blindness
+      if (it->value_warn >= 2 && it->value_warn <= 5) {
+        static const dt_color_t ck[DT_THEME_COUNT][4] = {     // [theme][good, okay, not effective, not rated]
+          { DT_RGB(46, 224, 127),  DT_RGB(255, 208, 0),  DT_RGB(255, 82, 70),  DT_RGB(255, 158, 27) },
+          { DT_RGB(255, 138, 112), DT_RGB(200, 70, 58),  DT_RGB(150, 52, 43),  DT_RGB(255, 106, 85) },
+          { DT_RGB(11, 122, 59),   DT_RGB(170, 110, 0),  DT_RGB(196, 30, 30),  DT_RGB(184, 80, 0) },
+          { DT_RGB(46, 224, 127),  DT_RGB(255, 208, 0),  DT_RGB(255, 82, 70),  DT_RGB(255, 158, 27) },
+          { DT_RGB(77, 163, 255),  DT_RGB(240, 228, 66), DT_RGB(235, 100, 20), DT_RGB(214, 130, 180) },
+        };
+        int th = (int)(T - dt_themes);
+        vc = ck[th < DT_THEME_COUNT ? th : 0][it->value_warn == 4 ? 0 : it->value_warn == 2 ? 1 : it->value_warn == 3 ? 2 : 3];
       }
 #endif
+      // An SWR between 1.5 and 2 (value_warn 6) and over 2 (7): yellow and red where the theme has them
+      // (Multi-band; after Choke Check's 2 to 5, which these must not take)
+      if (it->value_warn == 6) vc = swr_tri() ? swr_yellow() : (sel ? T->accent_text : T->muted);
+      if (it->value_warn == 7) vc = swr_tri() ? swr_red() : T->warn;
       dt_text(r, y + (row_h - dt_font_small.height) / 2, &dt_font_small, vc, DT_RIGHT, it->value);
       if (it->stars) rating(r - dt_text_width(&dt_font_small, it->value) - 10, y + (row_h - 9) / 2, 9, it->stars);
     }
@@ -685,15 +701,21 @@ static void build_tune(const dt_model_t *m) {
     dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT, "Check coax and connector");
   } else {
     if (m->swr < 9.995f) dt_fmt_fixed(b1, m->swr, 2); else strcpy(b1, "HI");
-    dt_text(14, y + 4, &dt_font_huge, DT_ROUGH(m) ? T->muted : swr_tri() ? swr_tone(m->swr, 0, 0) : T->strong, DT_LEFT, dt_strdup(b1));
-    const char *tag = DT_ROUGH(m) ? "NO CAL" : m->swr <= 1.5f ? "GOOD" : m->swr <= 2.0f ? "OK" : "HIGH";
-    dt_color_t tc = DT_ROUGH(m) ? T->warn : swr_tone(m->swr, T->text, T->warn);
+#if DT_SMALL
+    dt_text(14, y + 4, &dt_font_huge, T->strong, DT_LEFT, dt_strdup(b1));
+    const char *tag = m->swr <= 1.5f ? "GOOD" : m->swr <= 2.0f ? "OK" : "HIGH";
+    dt_color_t tc = m->swr <= 1.5f ? T->good : m->swr <= 2.0f ? T->text : T->warn;
 #if DT_SMALL
     // 2.8": no room for the warning under the meter, so it takes the verdict's place
     // (a verdict on uncalibrated readings means little, as with the stars)
     if (m->uncal) { tag = "NO CAL"; tc = T->warn; }
 #endif
     dt_text(DT_W - 14, y + 26, &dt_font_big, tc, DT_RIGHT, tag);
+#else
+    dt_text(14, y + 4, &dt_font_huge, DT_ROUGH(m) ? T->muted : swr_tri() ? swr_tone(m->swr, 0, 0) : T->strong, DT_LEFT, dt_strdup(b1));
+    const char *tag = DT_ROUGH(m) ? "NO CAL" : m->swr <= 1.5f ? "GOOD" : m->swr <= 2.0f ? "OK" : "HIGH";
+    dt_text(DT_W - 14, y + 26, &dt_font_big, DT_ROUGH(m) ? T->warn : swr_tone(m->swr, T->text, T->warn), DT_RIGHT, tag);
+#endif
     if (m->tune_best > 0.0f && m->tune_best < 9.995f) {
       char *p = cat(b1, "best "); dt_fmt_fixed(p, m->tune_best, 2);
       dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b1));

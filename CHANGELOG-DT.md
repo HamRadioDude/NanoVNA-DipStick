@@ -1,6 +1,33 @@
 # Dude Tested firmware changelog
 
-## DT-2.0 (4" NanoVNA-H4, in testing)
+## DT-2.01 (4" NanoVNA-H4)
+DT-2.0 with a simpler Choke Check. Nothing else is changed, and an update keeps
+your calibrations, the THRU step in them, saved results and settings.
+- **Choke Check has no JIG key.** It was a second kind of zero to understand
+  beside the THRU step. On the 6m and 2m rows MEASURE now reads the leads
+  itself, in two steps the screen walks you through: clip the two leads
+  together and press MEASURE, part them and press MEASURE, then put the choke
+  between them and press MEASURE. On 160m to 10m nothing changes. The
+  measurement is the one tanganyika's JIG made (#76).
+- **A lead reading that cannot be right is refused**, with the reason: leads
+  that did not read as joined, or that still read as joined when they should be
+  apart. Before, a choke left between the leads could be taken as "joined",
+  and a choke could then show as gain (+21 dB was seen on 6m).
+- **A row the leads upset shows "leads?"** in place of a dB number, with no
+  squares, so it cannot pass for a rating.
+- **The lead readings are forgotten when Choke Check is opened again**, since
+  the leads may not be the same ones.
+- **Each theme has its own colors for the rating.** Green, yellow and red on DT
+  and Phosphor (Phosphor showed "good" as white and a warning as green);
+  darker on Day; blue, yellow and vermilion on CB Safe, which no longer sets
+  green against red; reds by brightness on Night, where the rating squares are
+  now red too.
+- Accepted on one unit: the lead steps ran on one H4 beside an F V2 Rev.D on
+  the same choke and leads, and the two agreed within a few dB. The released
+  file differs from the one that ran only in the theme colors, which were
+  checked in the simulator.
+
+## DT-2.0 (4" NanoVNA-H4)
 - **The firmware is in two parts, to make room.** DT-1.17 had 20 bytes to
   spare below the place where the stock firmware keeps its factory
   calibration. The file now goes around it: part A as before, the factory
@@ -9,7 +36,7 @@
   KJ5HST's, from issue #147, first tried on his H4.
 - **The H4 file is a `.dfu` or a `.hex`, not a `.bin`.** A `.bin` of both parts
   would carry zeros across the factory calibration and erase it. With
-  dfu-util: `dfu-util -a 0 -D NanoVNA-H4_DT-2.0.dfu`, then switch off and on.
+  dfu-util: `dfu-util -a 0 -D NanoVNA-H4_DipStick-DT-2.0.dfu`, then switch off and on.
 - **DipStick checks that both parts belong together.** If the second part is
   missing, cut short or from another build, the H4 says so on its screen and
   goes to update mode. Nothing is drawn from it.
@@ -138,6 +165,64 @@
   again.
 - Windows kit: another USB device with an update mode of its own, an audio
   interface for example, no longer stops the install. Reported by alekm.
+- **Rolling the wheel up raises the value too** (issue #315, ukbodypilot).
+  Rolling up moved up a list but moved a value down. Now up is up everywhere:
+  Tune Mode's frequency, Antenna Check's TARGET, the charts, Coax Test and
+  Cable Check's custom VF. Settings > Jog direction still reverses everything.
+- **Fixed: tapping the frequency in Tune Mode could type a digit** (issue
+  #292, found by ukeharley on an F V2). The tap that opened the number pad was
+  also read as a key on it.
+- **Fixed: Tune Mode on a frequency that no calibration covers** (issue #147,
+  reported by TrashHauler; the fix is from romeo-echo-mike's #165). Tune Mode
+  kept correcting with the calibration of another range, so an uncalibrated
+  custom range could read "No load" with anything connected. It now measures
+  uncalibrated there, under NOT CALIBRATED HERE, and loads the right
+  calibration again on the next frequency that has one.
+- **Fixed: ON TARGET at a very high SWR** (issue #324, found and fixed on Lite
+  by Slushy90, #326). The trim advice came from the lowest point of the sweep
+  whatever its SWR. With a best SWR of 10 or more, Antenna Check now says NO
+  DIP, with "Best SWR is 10 or more: no match here."
+- **Choke Check: green, yellow and red.** The dB figure of each band is green
+  for a good choke (30 dB or more), yellow for okay (20 to 29 dB) and red for
+  not effective (under 20 dB). Each band is rated by the dB as shown.
+- The THRU step's note names the key that is on the screen (#306 by KJ5HST).
+- Windows kit: libusb's license file is in the kit, and the README links the
+  source of dfu-util and libusb in the versions included.
+- **New: the Smith and R + jX charts mark resonance** (tanganyika, #76). A
+  ring where the reactance crosses zero, on the Smith chart's real axis and on
+  the R + jX chart's zero line, and under the chart the one nearest the
+  marker, for example "RESONANT 14.050 MHz  R 60 ohm  SWR 1.20". Up to four
+  are marked. Checked on a unit against the raw data by KJ5HST.
+- **New: Choke Check on 6m and 2m, with JIG** (tanganyika, #76). Two rows
+  after 10m, measured on the VHF/UHF calibration with its own THRU step. JIG
+  measures your test leads, joined and then apart, and takes them out of the
+  result, which matters on 2m. A row the leads upset is shown in orange. Not
+  yet confirmed with a known 2m choke on a unit: treat the 6m and 2m figures
+  as a guide until it is.
+- **Fixed: Choke Check rows in orange that had nothing wrong** (#330, KJ5HST).
+  With nothing joining the ports, rows turned orange at random, and an orange
+  row stayed orange for the next choke. A warning now belongs to the reading
+  that caused it, and a reading under -60 dB is not judged.
+- **Fixed: Filter Check showed the last band's result under the new band's
+  name** (#331, KJ5HST). Opened on another band, it asks for the filter again.
+- **Fixed: "No load" on every band straight after an update** (#329, KJ5HST).
+  When update mode was entered from the unit itself (Settings, Firmware
+  update, or `reset dfu`), the first start afterwards could measure with the
+  two receive paths swapped and read "No load" everywhere until the unit was
+  switched off and on. This was in DT-1.17 too.
+- **Fixed: Firmware update sometimes hung** on its text, and the computer
+  never saw the unit (#332, KJ5HST, about one time in ten on his H4). Update
+  mode now starts from a reset, as on the 2.8" H. Holding the jog in at
+  power-on works as before.
+- **Fixed: "press again" followed a tap to another row** (#228, reported by
+  TrashHauler). Rolling the wheel to another row already cleared it; a tap
+  did not.
+- **Windows kit: it shows that it is working and cannot wait for ever.** Each
+  step shows a row of dots and has a time limit. A transfer that stops partway
+  (#286, #293) is ended, and the window says so, says the H4 is not harmed and
+  how to try again. A dfu-util left over from an earlier try is stopped first
+  (#305). The kit no longer uses PowerShell: it checks the install by reading
+  each part back and comparing it with the `check-*.dat` files in the kit.
 
 ## DT-1.17 (4" NanoVNA-H4)
 Fixes only, no new features. Most of them came from KJ5HST's review of the H4
