@@ -389,10 +389,11 @@ uint16_t adc_single(int ch)
  * DC at the IF bin, so the result is the same (checked against dft3 by `raw`).
  * The samples are still stored for `raw`. */
 uint32_t capture_cycles, capture_seq, capture_retries;
+uint8_t capture_s11_only;                            /* 1: reference and port 1 only; the S21 segment (the last) is skipped */
 int capture3(int settle, uint16_t *buf, int *n_out, uint8_t *clip, cpx out[4])
 {
     static const uint8_t st[4][2] = { {1, 0}, {0, 0}, {0, 1}, {1, 0} };
-    int nseg = sweep_cfg.bracket ? 4 : 3, seg = SEG_N + settle, total = nseg * seg;
+    int nseg = sweep_cfg.bracket ? 4 : capture_s11_only ? 2 : 3, seg = SEG_N + settle, total = nseg * seg;
     if (settle < 0 || settle > 300) return -1;
     /* Each boundary is two stores of precomputed masks (PA6, PA7 on GPIOA):
      * a function call there cost a conversion per boundary from stage 21 on
@@ -499,7 +500,8 @@ int measure_point(int i, uint64_t f)
             r1  = c_add(c_mk(z[0].re * (2.0f / 3), z[0].im * (2.0f / 3)), c_mk(z[3].re / 3, z[3].im / 3));
             r2c = c_add(c_mk(z[0].re / 3, z[0].im / 3), c_mk(z[3].re * (2.0f / 3), z[3].im * (2.0f / 3)));
         }
-        a11 = c_add(a11, c_div(z[1], r1)); a21 = c_add(a21, c_div(z[2], r2c));
+        a11 = c_add(a11, c_div(z[1], r1));
+        if (!capture_s11_only || sweep_cfg.bracket) a21 = c_add(a21, c_div(z[2], r2c));
         aref += c_abs(z[0]);
         service();
     }
