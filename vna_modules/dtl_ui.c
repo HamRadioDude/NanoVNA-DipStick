@@ -85,8 +85,9 @@ static const l_calrange_t l_cal_ranges[] = {
   {"VHF/UHF",     45000000,  475000000, 1},
   {"LoRa/33cm",  800000000, 1000000000, 2},
   {"ADS-B",      940000000, 1120000000, 3},   // 978 and 1090 (chevybowtie, pull request #104)
+  {"23cm",      1210000000, 1330000000, 4},   // the whole 23cm view: 1240-1300 and half a band each side
 };
-#define L_CAL_PRESETS 4
+#define L_CAL_PRESETS 5
 static const uint8_t l_cal_type[3] = {CAL_OPEN, CAL_SHORT, CAL_LOAD};
 static const char *const l_cal_part[3] = {"OPEN", "SHORT", "LOAD"};
 
@@ -740,7 +741,7 @@ static const char *l_menu_value(int i) {
 static const char *l_set_label(int i) { return l_menu[LM_GEN + i]; }
 static const char *l_set_value(int i) { return l_menu_value(LM_GEN + i); }
 static const char *l_cal_value(int i) {
-  static const char *const span[L_CAL_PRESETS] = {"1.5-31 MHz", "45-475 MHz", "800-1000", "940-1120"};
+  static const char *const span[L_CAL_PRESETS] = {"1.5-31 MHz", "45-475 MHz", "800-1000", "940-1120", "1210-1330"};
   return span[i];
 }
 static const char *l_band_label(int i) { return dt_bands[i].name; }

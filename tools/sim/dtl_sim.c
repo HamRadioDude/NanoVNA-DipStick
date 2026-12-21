@@ -370,7 +370,7 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
   for (;;) { px(x0, y0, foreground_color); if (x0 == x1 && y0 == y1) break; int e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
 }
 #define plot_printf snprintf
-#define DT_LITE_VERSION "Lite 0.9"
+#define DT_LITE_VERSION "Lite 0.16-smith-23cm"
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
@@ -990,6 +990,24 @@ int main(int argc, char **argv) {
     expect("1090: calibrated, target 1090", dt_band == 25 && dt_band_cal_slot(25) == 3 && dt_target_freq == 1090000000U);
     screen("adsb_check_1090");
     expect("978 has a calibration too", dt_band_cal_slot(24) >= 0);
+  }
+  printf("12b. 23cm calibration\n");
+  {
+    int b = 0; while (b < DT_BAND_COUNT && strcmp(dt_bands[b].name, "23cm")) b++;
+    slot_used[4] = false;
+    expect("23cm: NO CAL before", b < DT_BAND_COUNT && dt_band_cal_slot(b) < 0);
+    int other[4]; for (int i = 0; i < 4; i++) other[i] = slot_used[i];
+    l_go(LV_MENU, 0); L.sel = LM_CAL; push(); jog(1); jog(1); jog(1); jog(1);
+    expect("23cm is the fifth range", L.view == LV_CAL_SETUP && L.sel == 4); screen("cal_setup_23cm");
+    push(); expect("sweeps 1210-1330 MHz", frequency0 == 1210000000U && frequency1 == 1330000000U);
+    attached = PART_OPEN; keyl("MEASURE"); attached = PART_SHORT; keyl("MEASURE"); attached = PART_LOAD; keyl("MEASURE");
+    expect("saved to slot 4", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[4]); screen("cal_done_23cm");
+    for (int i = 0; i < 4; i++) expect("other slots untouched", other[i] == slot_used[i]);
+    l_open_band(b); l_go(LV_CHECK, 0); loop_once(); loop_once();
+    expect("23cm opens calibrated on slot 4", dt_band == b && dt_band_cal_slot(b) == 4 && l_cal_ok()); screen("check_23cm");
+    expect("the LOAD reads 1.0 to 1.05", dt_swr_point(50) < 1.05f);
+    l_go(LV_ABOUT, 0); screen("about_23cm");
+    slot_used[4] = false;
   }
   printf("13. Cable Check on a short cable (issue #113)\n");
   {
