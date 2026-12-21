@@ -143,7 +143,11 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 // DeepVNA 101: like the F V2 (no SD card, no H4 generator chip, its own U-disk bootloader), but
 // with a dimmable backlight and a screen that can be turned over. Entries past S_COUNT are never listed.
 // Units: feet or metres for every length (Cable Check's M key sets the same), asked for by tritius64 in #52.
-enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_UNITS, S_ITU, S_ABOUT, S_COUNT, S_GEN = S_COUNT, S_BACKUP, S_RESTORE, S_DFU };
+// Antenna: the type Antenna Check turns its SHORTEN / LENGTHEN into a length for (robiaman's #241 Antenna Trim).
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_UNITS, S_ANT, S_ITU, S_ABOUT, S_COUNT, S_GEN = S_COUNT, S_BACKUP, S_RESTORE, S_DFU };
+#define DT_CFG_ANT config._reserved[3]   // 0 off, 1 dipole or inverted V, 2 quarter-wave vertical, 3 end-fed half-wave, 4 full-wave loop
+#define DT_ANT_COUNT 5
+static uint8_t dt_ant(void) { return DT_CFG_ANT < DT_ANT_COUNT ? DT_CFG_ANT : 0; }   // (erased flash reads 0xFF: off)
 #elif defined(DT_FV2_DIMMER)
 // NanoVNA-F V2: no SD card, no H4 generator chip, firmware goes in through its own
 // U-disk bootloader. Entries past S_COUNT are never listed (their code stays as is);
@@ -236,6 +240,9 @@ static struct {
   uint8_t view, sel, group;
   uint8_t cal_range;               // 0..2 presets, 3 = this band only
   uint8_t cal_step, cal_done, cal_warn, cal_busy, cal_save_bad;
+#ifdef DT_DEEPVNA
+  uint8_t save_err;                    // Antenna Check's SAVE failed: 1 no complete reading, 2 flash did not keep it
+#endif
   dt_result_t res;
   // multi-band scan
   uint8_t multi_group, multi_busy, multi_n;
@@ -462,6 +469,9 @@ bool dt_pc_tick(uint32_t now_ms, int usb_up) {
 
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
+#ifdef DT_DEEPVNA
+  U.save_err = 0;
+#endif
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
 #ifdef DT_S21
   // Loss / Gain sweeps its own range with its own calibration: leaving it (not for its help page)
@@ -663,7 +673,11 @@ static int dt_saved_add(void) {
   }
   r->curve_n = pts;
   r->check = dt_saved_sum(r);
+#ifdef DT_DEEPVNA
+  if (!DT_SAVED_WRITE(spi_buffer)) return -2;
+#else
   DT_SAVED_WRITE(spi_buffer);
+#endif
   return k;
 }
 
@@ -907,6 +921,9 @@ static void dt_build_model(void) {
       strcpy(lbl, "was "); dt_saved_text(lbl + 4, ref);
       M.ref_curve = ref->curve; M.ref_n = ref->curve_n; M.ref_f0 = ref->f0; M.ref_f1 = ref->f1; M.ref_label = lbl;
     }
+#ifdef DT_DEEPVNA
+    if (U.save_err) M.title = U.save_err == 1 ? "NOT SAVED: RF ERROR" : "NOT SAVED: FLASH ERROR";
+#endif
     M.f0 = frequency0; M.f1 = frequency1;
     M.target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
     M.mode = dt_band >= 0 ? dt_mode_name(dt_mode) : NULL;
@@ -921,6 +938,28 @@ static void dt_build_model(void) {
       int n = sweep_points < DT_CURVE_MAX ? sweep_points : DT_CURVE_MAX;
       for (int i = 0; i < n; i++) M.curve[i] = dt_swr_point(i * (sweep_points - 1) / (n - 1));
       M.curve_n = n;
+#ifdef DT_DEEPVNA
+      // Antenna trim (robiaman's #241, R10): a length for the antenna type in Settings. Its limits: a
+      // calibrated sweep with the dip inside it, 0.3 to 10 % off the target, and a length from the dip
+      // (468, 234 or 1005 / MHz in feet). Change = length x (1 - dip / target); a dipole's per end.
+      int at = dt_ant();
+      if (at && !M.uncal && M.cal != 2 && (U.res.flags & DTM_VALID) && U.res.swr < 9.995f && U.res.f_dip > 0 && M.target > 0 &&
+          !(U.res.flags & (DTM_OPEN | DTM_FLAT | DTM_DIP_BELOW | DTM_DIP_ABOVE))) {
+        float r = (float)U.res.f_dip / (float)M.target, pct = (r < 1.0f ? 1.0f - r : r - 1.0f) * 100.0f;
+        static const float k_ft[DT_ANT_COUNT] = {0, 468.0f, 234.0f, 468.0f, 1005.0f};
+        float d = k_ft[at] / (U.res.f_dip / 1e6f) * (r < 1.0f ? 1.0f - r : r - 1.0f);   // feet
+        if (at == 1) d *= 0.5f;
+        bool metres = (DT_CFG_FLAGS & DT_FLAG_METRES) != 0;
+        float v = d * (metres ? 30.48f : 12.0f);                                     // cm or inches
+        if (pct >= 0.3f && pct <= 10.0f && v >= 0.05f) {
+          static char t1[20];
+          char *p = dt_fmt_fixed(t1, v, v < 100.0f ? 1 : 0);
+          strcpy(p, metres ? " cm" : " in");
+          static const char *const t2[DT_ANT_COUNT] = {"", "each end, est.", "radiator, est.", "of the wire, est.", "of the loop, est."};
+          M.trim1 = t1; M.trim2 = t2[at];
+        }
+      }
+#endif
     }
     break;
   }
@@ -1138,6 +1177,8 @@ static void dt_build_model(void) {
     M.items[S_REF].label = "Reference";             M.items[S_REF].value = (DT_CFG_FLAGS & DT_FLAG_Z75) ? "75 " OHM : "50 " OHM;
 #ifdef DT_DEEPVNA
     M.items[S_UNITS].label = "Units";               M.items[S_UNITS].value = (DT_CFG_FLAGS & DT_FLAG_METRES) ? "Metres" : "Feet";
+    { static const char *const ant[DT_ANT_COUNT] = {"Off", "Dipole / V", "Vertical 1/4", "End-fed 1/2", "Loop"};
+      M.items[S_ANT].label = "Antenna trim";         M.items[S_ANT].value = ant[dt_ant()]; }
 #endif
     M.items[S_ITU].label = "ITU region";            M.items[S_ITU].value = dt_itu_name(dt_itu);
     { static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
@@ -1155,6 +1196,7 @@ static void dt_build_model(void) {
            : U.sel == S_TOUCH ? "Use the stylus or a fingernail, not a fingertip. A fingertip gives a rough calibration, and taps then land a little off."
 #if defined(DT_DEEPVNA)
            : U.sel == S_UNITS ? "Feet or metres for cable lengths everywhere. Cable Check's M key changes the same setting."
+           : U.sel == S_ANT ? "Antenna Check turns SHORTEN or LENGTHEN into a length for this kind of antenna. An estimate: cut a little less, then measure again."
            : U.sel == S_SCREEN ? "Pick Flipped if the picture is upside down with the ports on top. Touch and the knob follow."
            : "CHANGE steps through each setting. Jog direction: if turning the knob moves the wrong way.";
 #elif defined(DT_FV2_DIMMER)
@@ -3172,6 +3214,7 @@ static void dt_select(void) {
       case S_REF:    DT_CFG_FLAGS ^= DT_FLAG_Z75; break;
 #ifdef DT_DEEPVNA
       case S_UNITS:  DT_CFG_FLAGS ^= DT_FLAG_METRES; break;
+      case S_ANT:    DT_CFG_ANT = (uint8_t)((dt_ant() + 1) % DT_ANT_COUNT); break;
 #endif
       case S_ITU: {
         int r = dt_itu >= DT_ITU_R3 ? DT_ITU_R1 : dt_itu + 1;
@@ -3302,6 +3345,9 @@ static void dt_move(int dir) {
 static void dt_key(int k) {
   switch (U.view) {
   case V_CHECK:                                    // MENU, down, BAND or CLEAR, up, SAVE or CAL
+#ifdef DT_DEEPVNA
+    if (U.save_err) { U.save_err = 0; U.dirty = true; }   // the next key clears NOT SAVED
+#endif
     if (k == 0) dt_go(V_MENU, M_CHECK);
     if (k == 1) dt_band_step(-1);
     if (k == 2) {
@@ -3316,7 +3362,18 @@ static void dt_key(int k) {
           if (dt_band_lo(dt_band) >= dt_cal_ranges[i].lo && dt_band_hi(dt_band) <= dt_cal_ranges[i].hi) { sel = i; break; }
         dt_go(V_CAL_SETUP, sel);
       } else {                                      // SAVE, then show it in the list
+#ifdef DT_DEEPVNA
+        // From one whole sweep taken now: the key cut short the one under way, and measured[]
+        // holds its first points over the last sweep's (robiaman's #241: an incomplete sweep
+        // must not go into Saved Results). If it does not complete, nothing is saved.
+        dt_sweep_now(frequency0, frequency1, sweep_points);
+        if (!dt_sweep_fresh) { U.save_err = 1; U.dirty = true; break; }
+        dt_analyze(&U.res); U.have = true;
         int i = dt_saved_add();
+        if (i == -2) { U.save_err = 2; U.dirty = true; break; }
+#else
+        int i = dt_saved_add();
+#endif
         if (i >= 0) { U.del_armed = 0; dt_go(V_SAVED, i); }
       }
     }
