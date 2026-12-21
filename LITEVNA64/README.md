@@ -9,11 +9,20 @@ The LiteVNA ships with closed firmware. This port stands on
 [AetherVNA](https://github.com/aethersdr/AetherVNA), the AetherSDR project's
 clean-room open firmware for the LiteVNA 64: its start-up code, USB, signal
 sources, sampling and screen driver are used here (`aether/`) with one small
-change, a switch that skips the PORT 2 part of each reading, which DipStick does
-not use. DipStick takes the place of AetherVNA's own screens. See
+change, a switch that skips the PORT 2 part of a reading. The antenna screens use
+it to sweep faster; the PORT 2 screens read PORT 2 as AetherVNA does. DipStick
+takes the place of AetherVNA's own screens. See
 [issue #25](https://github.com/HamRadioDude/NanoVNA-DipStick/issues/25).
 
-**Status: V0.1 has run on three real units**, labelled HW version 64-0.3.1
+**Status: V2.0 test 1 brings DipStick 2.0 to this unit and has not run on a unit yet.**
+New in it: Custom range, the PORT 2 screens (Loss / Gain, Filter Check, Choke
+Check) with a THRU step in calibration, the resonance marks, and Tune Mode
+outside a calibration. Of these, only the antenna-side code has run on real
+units, in its V0.1 form; the PORT 2 readings on this hardware are untried.
+A calibration saved by V0.1 test 1 is not loaded (the reactance sign was put
+right since): calibrate again.
+
+**V0.1 has run on three real units**, labelled HW version 64-0.3.1
 (the port's own test unit, 2026-12-12), 64-0.3.2 and 64-0.3 (2026-12-13). All
 three report hardware revision 2 over USB. Each was flashed through Zeenko's
 bootloader with `lv_flash.py`, started, showed the DipStick menu, and passed
@@ -64,7 +73,9 @@ This port drives exactly the same pins, so the same limit applies.
   hold it, Settings > Screen turns it round.
 - **Frequencies stop at 3 GHz** (DipStick keeps them in 32 bits), as on the
   NanoVNA-F V2 and V2_2 ports. Calibration ranges: HF, VHF/UHF, LoRa/33cm and
-  1 to 3 GHz, plus "this band only".
+  1 to 3 GHz, plus "this band only" and a Custom range you type.
+- **No "Everything" calibration** (the H4's rough whole-range one): its slot is
+  this port's 1 to 3 GHz range.
 - **No starter calibrations.** Calibrate a range before trusting a reading.
 - **Sweeps are slower than on the H4**: AetherVNA's settling times are set for
   accuracy: by its figures about 19 ms a point below 100 MHz and 25 ms above
@@ -90,7 +101,7 @@ firmware* first.
 2. Put the unit in its bootloader: switch it on with the jog pressed in (the
    screen stays blank), or from a running DipStick use Settings > Firmware
    update, or the `bootloader` console command.
-3. Send `LiteVNA64_DipStick-V0.1-test2.bin` (on the
+3. Send `LiteVNA64_DipStick-V2.0-test1.bin` (on the
    [Releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases), or build it, below). `lv_flash.py` here does it from
    Windows, Linux or macOS (Python 3 with pyserial); it sends the same bytes
    as the open NanoVNA V2 project's `bootload_firmware.py`, checks that the
@@ -98,8 +109,8 @@ firmware* first.
    its bootloader:
    ```
    python LITEVNA64/lv_flash.py info  --port COM12
-   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1-test2.bin --dry-run
-   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1-test2.bin
+   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V2.0-test1.bin --dry-run
+   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V2.0-test1.bin
    ```
    Any other tool that speaks the NanoVNA V2 update protocol should do as well.
 4. The unit restarts by itself into DipStick.
@@ -181,7 +192,7 @@ Needs only `arm-none-eabi-gcc`.
 sh LITEVNA64/compile.sh        # or: make -C LITEVNA64
 ```
 
-gives `LITEVNA64/build/LiteVNA64_DipStick-V0.1-test2.bin` (about 126 KB; 74 KB
+gives `LITEVNA64/build/LiteVNA64_DipStick-V2.0-test1.bin` (about 145 KB; 74 KB
 of the 96 KB of RAM). If the compiler is not on the PATH, set `CROSS` to its
 prefix, for example `CROSS=~/.platformio/packages/toolchain-gccarmnoneeabi/bin/arm-none-eabi-`.
 
@@ -191,7 +202,7 @@ prefix, for example `CROSS=~/.platformio/packages/toolchain-gccarmnoneeabi/bin/a
 |---|---|
 | `aether/` | AetherVNA's files, unchanged, from commit `552a04f` (GPL-3.0-or-later, see `aether/LICENSE`): `main.c` (start-up, clocks, watchdog, boot guard, main loop), `usb.c`, `vna.c` (signal sources, sampling), `lcd.c` (screen, touch controller), `gpio.c`, `font5x7.c` and headers |
 | `board.c`, `board.h` | The only code that touches AetherVNA's: one raw S11 reading at a frequency, the screen turned upright, jog, touch, battery, flash. It also supplies the two functions AetherVNA's main loop calls for its own screens, which is how DipStick gets to run |
-| `dipstick.c` | The NanoVNA-D names DipStick is written against (sweep, one-port calibration, storage, input), after `NANOVNA_F_V2/dipstick.c` |
+| `dipstick.c` | The NanoVNA-D names DipStick is written against (sweep, calibration with the THRU step, storage, input), after `NANOVNA_F_V2/dipstick.c` |
 | `console.c` | The USB console |
 | `lv_flash.py` | Sends a firmware file through Zeenko's bootloader |
 | `dt_port_arrow.h` | The calibration wizard's "PORT 1" heading |

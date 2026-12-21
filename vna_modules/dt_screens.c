@@ -882,6 +882,11 @@ static void build_cal_step(const dt_model_t *m) {
   char *p;
 #ifdef DT_S21
   if (m->cal_thru) {                                  // the THRU step: both ports, and it may be skipped
+    // A host with its own picture of its ports draws the THRU too (the SAA-2N's ports are on a long side,
+    // either way round: NANOVNA_V2/dt/dt_port_arrow.h)
+#if defined(DT_HOST_PORT_ARROW) && !DT_SMALL
+    thru_arrow();
+#else
     // The cable as a picture: an arrow at each port (PORT 2 top left, PORT 1 top right), joined below
     static const int16_t arrow1[] = {281, 2, 305, 32, 291, 32, 291, 84, 271, 84, 271, 32, 257, 32};
     static const int16_t arrow2[] = {61, 2, 85, 32, 71, 32, 71, 84, 51, 84, 51, 32, 37, 32};
@@ -891,6 +896,7 @@ static void build_cal_step(const dt_model_t *m) {
     dt_text(92, 22, &dt_font_big, T->accent_text, DT_LEFT, "PORT 2");
     dt_text(250, 22, &dt_font_big, T->accent_text, DT_RIGHT, "PORT 1");
     dt_text(DT_W / 2, 50, &dt_font_small, T->muted, DT_CENTER, "joined by a cable");
+#endif
     cal_header(m, 92, "OPTIONAL");
     dt_text(18, 126, &dt_font_title, T->strong, DT_LEFT, "Connect the THRU");
     wrap(18, 168, DT_W - 36, &dt_font_body, T->para, "Join PORT 1 to PORT 2 with a short cable, then press MEASURE.", 18);

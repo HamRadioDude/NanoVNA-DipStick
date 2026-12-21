@@ -69,14 +69,30 @@ int lv_measure_s11(uint32_t hz, float *re, float *im)
 {
     *re = *im = 0;
     if (!clock_on_tcxo()) return -1;
-    /* DipStick is one-port: S21 is never used, so its IF segment is not captured. The flag stays
-     * set after this call. A feature that needs S21 (the PORT 2 screens, a choke test) must clear
-     * capture_s11_only before it measures. */
+    /* The antenna screens are one-port: the S21 IF segment is not captured, a third of the time
+     * saved. The PORT 2 screens and the THRU step use lv_measure_s11_s21() below, which captures it. */
     capture_s11_only = 1;
     if (measure_point(0, hz) < 0) return -1;
     float a = pts[0].s11.re, b = -pts[0].s11.im;
     if (a != a || b != b || a > 1e6f || a < -1e6f || b > 1e6f || b < -1e6f) return -1;   /* no reference signal */
     *re = a; *im = b;
+    return pts[0].flags;
+}
+/* The same reading with PORT 2: what arrives there, as a ratio to the reference, for the PORT 2
+ * screens and the THRU step. Its phase is mirrored like S11's (the note above), and is turned
+ * back the same way. Returns -1 when either reading is not a number. */
+int lv_measure_s11_s21(uint32_t hz, float *re, float *im, float *tre, float *tim)
+{
+    *re = *im = *tre = *tim = 0;
+    if (!clock_on_tcxo()) return -1;
+    capture_s11_only = 0;
+    int r = measure_point(0, hz);
+    capture_s11_only = 1;
+    if (r < 0) return -1;
+    float a = pts[0].s11.re, b = -pts[0].s11.im, c = pts[0].s21.re, d = -pts[0].s21.im;
+    if (a != a || b != b || a > 1e6f || a < -1e6f || b > 1e6f || b < -1e6f) return -1;   /* no reference signal */
+    if (c != c || d != d || c > 1e6f || c < -1e6f || d > 1e6f || d < -1e6f) return -1;
+    *re = a; *im = b; *tre = c; *tim = d;
     return pts[0].flags;
 }
 
