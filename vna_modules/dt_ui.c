@@ -761,7 +761,7 @@ static void __attribute__((noinline)) dt_res_find(int k) {
     gl = gi;
   }
   M.res_n = n;
-  M.res_f = frequency0 + (uint32_t)(bp * (float)getFrequencyStep() + 0.5f);
+  M.res_f = frequency0 + (freq_t)(bp * (float)getFrequencyStep() + 0.5f);
   dt_at_freq(M.res_f, &M.res_swr, &M.res_r, &x);              // the nearest point's
 }
 #endif

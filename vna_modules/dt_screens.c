@@ -85,6 +85,22 @@ char *dt_fmt_freq(char *p, dt_hz_t hz) {
   return cat(p, " Hz");
 }
 
+// A frequency for the marker lines: "14.2000 MHz", and from 1 GHz up (DT_FREQ64) "4.6000 GHz"
+static char *fmt_mark(char *b, dt_hz_t f) {
+#ifdef DT_FREQ64
+  if (f >= 1000000000) return cat(dt_fmt_fixed(b, f / 1e9f, 4), " GHz");
+#endif
+  return cat(dt_fmt_fixed(b, f / 1e6f, f < 100000000U ? (DT_SMALL ? 3 : 4) : 3), " MHz");
+}
+// Two edges, "4.370 " NDASH " 4.830 GHz": both in the unit of the upper one
+static char *fmt_edges(char *b, dt_hz_t lo, dt_hz_t hi, int dec_lo_under_100) {
+#ifdef DT_FREQ64
+  if (hi >= 1000000000) { b = dt_fmt_fixed(b, lo / 1e9f, 3); b = cat(b, " " NDASH " "); return cat(dt_fmt_fixed(b, hi / 1e9f, 3), " GHz"); }
+#endif
+  b = dt_fmt_fixed(b, lo / 1e6f, lo < 100000000U ? dec_lo_under_100 : 2); b = cat(b, " " NDASH " ");
+  return cat(dt_fmt_fixed(b, hi / 1e6f, hi < 100000000U ? dec_lo_under_100 : 2), " MHz");
+}
+
 //------------------------------------------------------------------------------
 // Shared pieces
 //------------------------------------------------------------------------------
@@ -1470,8 +1486,7 @@ static void build_chart(const dt_model_t *m) {
     if (m->s21_need) { s21_need(m, y + 12); soft_keys(m); return; }
     dt_text(18, y + 6, &dt_font_small, T->muted, DT_LEFT, "MARKER");
     if (ok) {
-      char *p = dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? (DT_SMALL ? 3 : 4) : 3);
-      cat(p, " MHz");
+      char *p = fmt_mark(b1, m->mk_f);
       dt_text(18, y + 22, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b1));
       bool gain = m->loss_mk > DB_GAIN, deep = m->loss_mk < -60.0f;   // deep: past what the H4 can tell from nothing
       dt_text(DT_W - 14, y + 6, &dt_font_small, T->muted, DT_RIGHT, gain ? "GAIN" : deep ? "LOSS, AT LEAST" : "LOSS");
@@ -1492,13 +1507,7 @@ static void build_chart(const dt_model_t *m) {
 #endif
   dt_text(18, y + 6, &dt_font_small, T->muted, DT_LEFT, "MARKER");
   if (ok) {
-#ifdef DT_FREQ64
-    char *p = m->mk_f >= 1000000000 ? dt_fmt_fixed(b1, m->mk_f / 1e9f, 4) : dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? (DT_SMALL ? 3 : 4) : 3);
-    cat(p, m->mk_f >= 1000000000 ? " GHz" : " MHz");
-#else
-    char *p = dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? (DT_SMALL ? 3 : 4) : 3);
-    cat(p, " MHz");
-#endif
+    char *p = fmt_mark(b1, m->mk_f);
     dt_text(18, y + ty, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b1));
     if (m->swr < 9.995f) dt_fmt_fixed(b2, m->swr, 2); else strcpy(b2, "HI");
     dt_text(DT_W - 14, y + (DT_SMALL ? ty + 6 : 22), DT_SMALL ? &dt_font_big : &dt_font_title, m->swr <= 1.5f ? T->good : m->swr <= 2 ? T->text : T->warn, DT_RIGHT, dt_strdup(b2));
@@ -1583,8 +1592,7 @@ static void build_filter(const dt_model_t *m) {
   if (!m->fl_state || m->fl_busy || m->fl_type == DTM_FILT_NOSIG) { soft_keys(m); return; }
   int rh = 29;
   if (m->fl_type == DTM_FILT_BAND || m->fl_type == DTM_FILT_NOTCH) {
-    p = dt_fmt_fixed(b1, m->fl_lo / 1e6f, m->fl_lo < 100000000U ? 3 : 2); p = cat(p, " " NDASH " ");
-    p = dt_fmt_fixed(p, m->fl_hi / 1e6f, m->fl_hi < 100000000U ? 3 : 2); cat(p, " MHz");
+    fmt_edges(b1, m->fl_lo, m->fl_hi, 3);
     row(y, rh, m->fl_type == DTM_FILT_BAND ? "PASSES" : "BLOCKS", dt_strdup(b1), T->text); y += rh;
     dt_fmt_freq(b1, m->fl_hi - m->fl_lo);
     row(y, rh, "WIDTH AT 3 dB", dt_strdup(b1), T->text); y += rh;
@@ -1601,7 +1609,7 @@ static void build_filter(const dt_model_t *m) {
     p = fmt_db(b1, m->fl_peak, false);
     row(y, rh, "LEAST LOSS", dt_strdup(b1), T->text); y += rh;
   } else {                                            // flat: a cable, an attenuator or an amplifier
-    p = dt_fmt_fixed(b1, m->fl_lo / 1e6f, 2); p = cat(p, " " NDASH " "); p = dt_fmt_fixed(p, m->fl_hi / 1e6f, 2); cat(p, " MHz");
+    fmt_edges(b1, m->fl_lo, m->fl_hi, 2);
     row(y, rh, "THE SAME WITHIN 3 dB", dt_strdup(b1), T->text); y += rh;
   }
   // What it does to half, twice and three times your frequency

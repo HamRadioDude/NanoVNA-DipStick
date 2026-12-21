@@ -141,7 +141,7 @@ typedef struct {
   // the one nearest the marker.
   uint8_t res_n, res_sel;
   float res_x[DT_RES_MAX];     // where: Smith, gamma (on the real axis); R + jX, 0 to 1 along the sweep
-  uint32_t res_f;
+  dt_hz_t res_f;
   float res_r, res_swr;
 #endif
   // cable check
@@ -198,14 +198,14 @@ typedef struct {
   const char *s21_cal;         // need 1: the calibration the THRU step would be added to
   // Loss / Gain (a chart: also f0, f1, band_lo, band_hi, chart_n, ca[], mk, mk_f)
   float loss_mk, loss_pk;      // dB at the marker; the least loss in the sweep
-  uint32_t loss_pk_f;
+  dt_hz_t loss_pk_f;
   // Filter Check
   uint8_t fl_state, fl_busy;   // 0 not measured yet, 1 measured
   uint8_t fl_type;             // DT_FILT_* (dt_analyzer.c)
   uint8_t fl_inside;           // the band in use is inside the passband
   float fl_loss;               // dB through it in the band in use (negative: a loss)
   float fl_peak;               // the least loss anywhere, or a notch's depth
-  uint32_t fl_lo, fl_hi, fl_f; // the 3 dB edges; a notch's deepest point
+  dt_hz_t fl_lo, fl_hi, fl_f;  // the 3 dB edges; a notch's deepest point
   float fl_blk[3];             // dB at half, twice and three times the band's center; above 0: not in the sweep
   const char *fl_blk_name[3];  // "80m  3.575 MHz"
 #endif

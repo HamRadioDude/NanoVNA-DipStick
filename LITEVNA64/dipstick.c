@@ -320,10 +320,10 @@ static int cal_pos(freq_t f, float *tp) {
   if (n < 2 || f <= cal_frequency0) i = 0;
   else if (f >= cal_frequency1) { i = n - 2; t = 1; }
   else {
-    uint32_t span = cal_frequency1 - cal_frequency0;
+    uint64_t span = cal_frequency1 - cal_frequency0;   // 64 bits: a range from 50 kHz to 6.3 GHz is wider than 32
     uint64_t pos = (uint64_t)(f - cal_frequency0) * (uint32_t)(n - 1);
     i = (int)(pos / span);
-    t = (float)(uint32_t)(pos % span) / (float)span;
+    t = (float)(pos % span) / (float)span;
     if (i > n - 2) { i = n - 2; t = 1; }
   }
   *tp = t;
