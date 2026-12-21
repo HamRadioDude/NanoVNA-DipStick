@@ -23,6 +23,9 @@
 #include "hw.h"
 #include "rf.h"
 #include "dt_gfx.h"
+#ifdef DT_FV2_USB
+#include "usb.h"
+#endif
 
 //------------------------------------------------------------------------------
 // The NanoVNA-D names DipStick is written against
@@ -35,7 +38,11 @@ typedef uint32_t systime_t;
 #define TRACES_MAX 4
 #define LCD_WIDTH 480                       // the layout grid on its side: touch_position() answers in this
 #define LCD_HEIGHT 320
+#ifdef DT_DEEPVNA
+#define SPI_BUFFER_SIZE (480 * 15)          // drawing band: 15 rows (64 KB RAM: one row less makes room for the USB console)
+#else
 #define SPI_BUFFER_SIZE (480 * 16)          // drawing band: 16 rows of real pixels
+#endif
 #define FREQUENCY_MIN 50000U
 #ifdef DT_F1
 #define FREQUENCY_MAX 1300000000U   // original NanoVNA-F: Si5351 harmonics
@@ -55,6 +62,9 @@ typedef uint32_t systime_t;
 #define MS2ST(ms) ((systime_t)(ms))
 #define __DT_ANALYZER__
 #define __DT_UI__
+#if !defined(DT_FV3) && !defined(DT_F1)
+#define __LCD_BRIGHTNESS__        // F V2 Rev.C and Rev.D only, so far (#166)
+#endif
 #define VNA_MODE(x) 0
 #define DT_LOG(...) do {} while (0)
 
@@ -71,6 +81,8 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define ETERM_ED 0                          // directivity, kept where LOAD was read
 #define ETERM_ES 1                          // source match, where OPEN was
 #define ETERM_ER 2                          // reflection tracking, where SHORT was
+#define ETERM_ET 3                          // transmission tracking, inverted, where THRU was (PORT 2)
+#define ETERM_EX 4                          // isolation, where ISOLN was (left at 0 here)
 #define CALSTAT_LOAD  0x001
 #define CALSTAT_OPEN  0x002
 #define CALSTAT_SHORT 0x004
@@ -103,6 +115,22 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 // Bands, modes and results: as in nanovna.h
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #define DT_BAND_COUNT     26   // with ADS-B 978 and 1090
+#ifdef DT_DEEPVNA
+// DT-2.0's features, as the H4 has them (nanovna.h), switched on for the DeepVNA 101 only:
+// Custom range (any start and stop, asked for by tritius64 in #52), the PORT 2 screens and
+// the THRU step (S21 through the codec's IN1, as stock 1.0.5 measures it), Tune Mode that
+// does not borrow another range's calibration, and the resonance marks on the charts.
+// The switches themselves are in the Makefile (DEEPVNA=1), not here: dt_screens.c is compiled
+// on its own and must see the same screen data as dt_ui.c.
+#if !defined(DT_CUSTOM_RANGE) || !defined(DT_S21) || !defined(DT_RES_MARK)
+#error "DeepVNA: build with make DEEPVNA=1 (it sets DT_CUSTOM_RANGE, DT_S21 and DT_RES_MARK)"
+#endif
+#define DT_BAND_CUSTOM    DT_BAND_COUNT
+#define DT_BANDS_ALL      (DT_BAND_COUNT + 1)
+extern freq_t dt_custom_lo, dt_custom_hi;
+#else
+#define DT_BANDS_ALL      DT_BAND_COUNT
+#endif
 #define DT_BAND_HF_FIRST    0
 #define DT_BAND_VU_FIRST   10
 #define DT_BAND_LORA_FIRST 16
@@ -110,7 +138,7 @@ typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 enum { DT_MODE_BAND = 0, DT_MODE_CW, DT_MODE_DIGI, DT_MODE_SSB, DT_MODE_AM, DT_MODE_FM, DT_MODE_COUNT };
 enum { DT_ITU_R1 = 1, DT_ITU_R2 = 2, DT_ITU_R3 = 3 };
 typedef struct { uint8_t flags, stamp; float swr, r, x; freq_t f_dip, bw_lo, bw_hi; } dt_result_t;
-extern const dt_band_t dt_bands[DT_BAND_COUNT];
+extern const dt_band_t dt_bands[DT_BANDS_ALL];
 extern int8_t dt_mode;
 extern int8_t dt_itu;
 freq_t dt_band_lo(int b);
@@ -123,6 +151,21 @@ typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo
 #define DT_CABLE_SHORT   0x02
 #define DT_CABLE_LOADED  0x04
 #define DT_CABLE_ALIAS   0x08
+#ifdef DT_S21
+// PORT 2 (S21): loss or gain through whatever joins PORT 1 to PORT 2 (as nanovna.h)
+float dt_s21_db(int i);
+float dt_s21_db_at(freq_t f);
+void  dt_s21_window(int b, int wide, freq_t *lo, freq_t *hi);
+int   dt_s21_slot(freq_t lo, freq_t hi, freq_t wlo, freq_t whi, int need_thru);
+enum { DT_FILT_NOSIG = 1, DT_FILT_FLAT, DT_FILT_BAND, DT_FILT_LOW, DT_FILT_HIGH, DT_FILT_NOTCH };
+typedef struct {
+  uint8_t type;
+  float peak_db, notch_db;
+  freq_t f_peak, f_notch;
+  freq_t f_lo, f_hi;
+} dt_filter_t;
+void  dt_filter_analyze(dt_filter_t *r, float ref);
+#endif
 #define DT_CFG_FLAGS_RAW  config._reserved[1]
 #define DT_FLAG_Z75       0x10
 #define DT_CAL_IMPORTED 0xD1
@@ -303,20 +346,32 @@ static int load_properties(int id) {
 // the checksum. Leave the unused THRU/ISOLN arrays in place. A full properties_t
 // snapshot would exceed the reserved stack budget on this 64 KiB RAM target.
 #define DT_OSL_PREFIX offsetof(properties_t, _cal_data[CAL_THRU])
-static struct {
+// While no calibration is under way, the USB console keeps its last scan in the same memory
+// (shell.c's SH_KEPT_SHARED): there is not room for both on this 64 KiB RAM target.
+static union {
   uint8_t prefix[DT_OSL_PREFIX];
+  float kept[2][201][2];
+} dt_osl_mem;
+static struct {
   uint32_t checksum;
   bool active;
 } dt_osl_tx;
+#define DT_OSL_PREFIX_BUF dt_osl_mem.prefix
+#ifdef DT_FV2_USB
+static uint16_t sh_kept_n;      // (shell.c's own: the console's kept scan is gone once a calibration starts)
+#endif
 static void dt_osl_begin(void) {
   if (dt_osl_tx.active) return; // never replace the original on retry
-  memcpy(dt_osl_tx.prefix, &current_props, DT_OSL_PREFIX);
+#ifdef DT_FV2_USB
+  sh_kept_n = 0;
+#endif
+  memcpy(DT_OSL_PREFIX_BUF, &current_props, DT_OSL_PREFIX);
   dt_osl_tx.checksum = current_props.checksum;
   dt_osl_tx.active = true;
 }
 static void dt_osl_abort(void) {
   if (!dt_osl_tx.active) return;
-  memcpy(&current_props, dt_osl_tx.prefix, DT_OSL_PREFIX);
+  memcpy(&current_props, DT_OSL_PREFIX_BUF, DT_OSL_PREFIX);
   current_props.checksum = dt_osl_tx.checksum;
   dt_osl_tx.active = false;
   dt_sweep_fresh = false; // measured[] contains raw or partial OSL data
@@ -329,8 +384,11 @@ static bool dt_osl_saved_matches(int slot) {
 #endif
 static int dt_import_old_cal(void) { return 0; }    // nothing from another firmware to bring in
 
-static void dt_results_write(const void *buf) {
-  if (flash2_erase(RESULTS_ADDR, FLASH2_SECTOR)) flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE);
+// Saved Results' page. True when flash holds what was written (read back: robiaman's #241 reports a
+// failed save instead of showing a result that is not there)
+static bool dt_results_write(const void *buf) {
+  if (!flash2_erase(RESULTS_ADDR, FLASH2_SECTOR) || !flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE)) return false;
+  return memcmp((const void *)RESULTS_ADDR, buf, DT_RESULTS_SIZE) == 0;
 }
 #define DT_SAVED_AREA ((const dt_saved_t *)RESULTS_ADDR)
 #define DT_SAVED_WRITE(buf) dt_results_write(buf)
@@ -339,10 +397,21 @@ static void dt_results_write(const void *buf) {
 // Time
 //------------------------------------------------------------------------------
 static systime_t chVTGetSystemTimeX(void) { return now_ms(); }
+// The USB console (usb.c, shell.c; slagathor34's Rev.D work, on Rev.C too): served from every wait
+// and between the points of a sweep, because nothing here runs from an interrupt but the port's own.
+// Elsewhere it is nothing.
+#ifdef DT_FV2_USB
+static void shell_poll(void);
+static int shell_line_waiting(void);
+static void console_poll(void) { usb_poll(); shell_poll(); }
+#else
+static void console_poll(void) {}
+static int shell_line_waiting(void) { return 0; }
+#endif
 static void chThdSleepMilliseconds(int ms) {
   uint32_t t = now_ms();
   // the turn count is a backstop (about twice as long), so a stopped timer could never hang the unit
-  for (uint32_t turns = (uint32_t)ms * 500u + 500u; turns && now_ms() - t < (uint32_t)ms; turns--) spin(200);
+  for (uint32_t turns = (uint32_t)ms * 500u + 500u; turns && now_ms() - t < (uint32_t)ms; turns--) { spin(200); console_poll(); }
 }
 
 //------------------------------------------------------------------------------
@@ -354,15 +423,16 @@ static void chThdSleepMilliseconds(int ms) {
 #elif defined(DT_F1)                        // original NanoVNA-F: codec frames at 48 kHz, whole milliseconds
 #define NSAMP_SWEEP 96u                     // 2 ms a reading
 #define NSAMP_CAL   384u                    // 8 ms a reading while calibrating
-#elif defined(DT_FV2_REVC)                  // half the sample rate
-#define NSAMP_SWEEP 450u                    // 0.6 ms a reading
-#define NSAMP_CAL   1500u                   // 2 ms a reading while calibrating
-#else
-#define NSAMP_SWEEP 900u
-#define NSAMP_CAL   3000u
+#else                                       // the F V2 receiver: see RF_ADC_HZ in rf.h
+#define NSAMP_SWEEP RF_NSAMP_SWEEP          // 0.6 ms a reading
+#define NSAMP_CAL   RF_NSAMP_CAL            // 2 ms a reading while calibrating
 #endif
 static uint32_t sweep_nsamp = NSAMP_SWEEP;
 static void input_poll(void);
+static bool safe_start;                     // left key held at power-on (see main)
+#if !defined(DT_FV3) && !defined(DT_F1)
+static void dt_apply_rotation(void);
+#endif
 
 static freq_t getFrequency(int i) {
   int n = sweep_points > 1 ? sweep_points - 1 : 1;
@@ -410,8 +480,32 @@ static void apply_error_term(float d[2], float c[3][2]) {
   d[1] = (mi * er - mr * ei) / sq;
 }
 #endif
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+// Rev.D with screen 00 80 00 (issue #192): two owners see what Rev.C boards showed before their
+// fix (#116), Cable Check reading 0.00 m while it still tells an open end from a short. The Rev.D
+// this file was written on has screen 00 40 00 and reads correctly, so the phase is turned back
+// for screen 00 80 00 only, set at start-up. A test: confirmed when an open jumper reads -j.
+static bool revd_mirror;
+#endif
+// A calibrated S11 from a measured one, for the screen's sweep and for the USB console's scan alike
+static void apply_cal(float d[2], float c[3][2]) {
+  apply_error_term(d, c);
+#if defined(DT_FV2_REVC) && !defined(DT_F1)
+  // Rev.C: the raw reading comes out with its phase mirrored (issue #116: an open stub read
+  // inductive, the Smith trace turned the wrong way, Cable Check read 0.00 m). The three
+  // calibration parts are all on the real axis, so a calibration taken from mirrored readings
+  // gives the mirror image of the true reflection: turn it back here. Raw and saved calibration
+  // data are left as they are, so calibrations taken with earlier builds stay good.
+  d[1] = -d[1];
+#elif defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+  if (revd_mirror) d[1] = -d[1];          // Rev.D with screen 00 80 00: as Rev.C above (#192)
+#endif
+}
+#if !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_DEEPVNA)    // the F V3's own source switch-over is left for an F V3 owner to confirm; the DeepVNA has no Si5351/ADF4351 crossover
+#define CAL_SPLIT_HZ RF_LF_LIMIT
+#endif
 // Error terms at f, from the stored calibration's own frequency grid
-static void cal_interpolate(freq_t f, float c[3][2]) {
+static void cal_interpolate_terms(freq_t f, float (*c)[2], int k0, int k1) {
   int n = cal_sweep_points, i = 0;
   float t = 0;
   if (n < 2 || f <= cal_frequency0) i = 0;
@@ -422,15 +516,37 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
     i = (int)(pos / span);
     t = (float)(uint32_t)(pos % span) / (float)span;
     if (i > n - 2) { i = n - 2; t = 1; }
+#ifdef CAL_SPLIT_HZ
+    freq_t fa = cal_frequency0 + (freq_t)((uint64_t)span * (uint32_t)i / (uint32_t)(n - 1));
+    freq_t fb = cal_frequency0 + (freq_t)((uint64_t)span * (uint32_t)(i + 1) / (uint32_t)(n - 1));
+    if (fa < CAL_SPLIT_HZ && fb >= CAL_SPLIT_HZ) t = f < CAL_SPLIT_HZ ? 0.0f : 1.0f;
+#endif
   }
-  for (int k = 0; k < 3; k++)
+  for (int k = k0; k < k1; k++)
     for (int j = 0; j < 2; j++) {
       float a = cal_data[k][i][j], b = n > 1 ? cal_data[k][i + 1][j] : a;
-      c[k][j] = a + (b - a) * t;
+      c[k - k0][j] = a + (b - a) * t;
     }
 }
+static void cal_interpolate(freq_t f, float c[3][2]) { cal_interpolate_terms(f, c, 0, 3); }
 
-// One sweep into measured[0]. Returns false if a key or touch cut it short.
+#ifdef DT_S21
+// PORT 2 is read only when it is wanted: a PORT 2 screen is open (dt_s21_wanted(), after dt_ui.c),
+// or the THRU step is being measured. Otherwise a sweep takes as long as it always did.
+static bool dt_s21_wanted(void);
+static bool s21_force;
+#endif
+#ifdef DT_DEEPVNA
+// One reading, tried up to three times before it counts as failed (robiaman's #241: one bad
+// block of samples should not throw away the whole sweep). rf_measure restarts the receiver
+// itself when it has stalled.
+static int dt_read_retry(int (*fn)(cf_t *, uint32_t), cf_t *g) {
+  for (int t = 0; t < 3; t++)
+    if (fn(g, sweep_nsamp) && isfinite(g->re) && isfinite(g->im)) return 1;
+  return 0;
+}
+#endif
+// One sweep into measured[0] (and, with PORT 2, measured[1]). Returns false if a key or touch cut it short.
 static bool sweep(bool break_on_operation) {
 #ifdef DT_DEEPVNA
   dt_sweep_fresh = false;
@@ -442,12 +558,16 @@ static bool sweep(bool break_on_operation) {
       cal_frequency0 > cal_frequency1 || frequency0 < cal_frequency0 || frequency1 > cal_frequency1)) return false;
 #endif
   bool same_grid = cal_frequency0 == frequency0 && cal_frequency1 == frequency1 && cal_sweep_points == n;
+#ifdef DT_S21
+  bool s21 = s21_force || dt_s21_wanted();
+  bool s21_apply = apply && (cal_status & CALSTAT_ET);
+#endif
   for (int i = 0; i < n; i++) {
     freq_t f = getFrequency(i);
     cf_t g;
     rf_set_freq(f);
 #ifdef DT_DEEPVNA
-    if (!rf_measure_s11(&g, sweep_nsamp) || !isfinite(g.re) || !isfinite(g.im)) return false;
+    if (!dt_read_retry(rf_measure_s11, &g)) return false;
 #else
     rf_measure_s11(&g, sweep_nsamp);
 #endif
@@ -460,13 +580,33 @@ static bool sweep(bool break_on_operation) {
 #ifdef DT_DEEPVNA
       if (!apply_error_term(d, c)) return false;
 #else
-      apply_error_term(d, c);
+      apply_cal(d, c);
 #endif
     }
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
+#ifdef DT_S21
+    if (s21) {
+      cf_t t;
+      if (!dt_read_retry(rf_measure_s21, &t)) return false;
+      float u[2] = {t.re, t.im};
+      if (s21_apply) {                               // S21a = (S21m - Ex) * Et (Et kept inverted), as the H4
+        float e[2][2];
+        if (same_grid) { e[0][0] = cal_data[ETERM_ET][i][0]; e[0][1] = cal_data[ETERM_ET][i][1];
+                         e[1][0] = cal_data[ETERM_EX][i][0]; e[1][1] = cal_data[ETERM_EX][i][1]; }
+        else cal_interpolate_terms(f, e, ETERM_ET, ETERM_EX + 1);
+        float mr = u[0] - e[1][0], mi = u[1] - e[1][1];
+        u[0] = mr * e[0][0] - mi * e[0][1];
+        u[1] = mi * e[0][0] + mr * e[0][1];
+        if (!isfinite(u[0]) || !isfinite(u[1])) return false;
+      }
+      measured[1][i][0] = u[0]; measured[1][i][1] = u[1];
+    }
+#endif
+    if ((i & 15) == 0) (void)now_ms();
+    console_poll();                         // between two readings, never during one
     if (break_on_operation) {
       input_poll();
-      if (operation_requested) return false;
+      if (operation_requested || shell_line_waiting()) return false;   // a console command waits no longer than a key
     }
   }
   return true;
@@ -519,14 +659,29 @@ static bool cal_collect(int type) {
     [CAL_LOAD]  = {CALSTAT_LOAD,  (uint16_t)~(CALSTAT_APPLY)},
     [CAL_OPEN]  = {CALSTAT_OPEN,  (uint16_t)~(CALSTAT_ES | CALSTAT_ER | CALSTAT_APPLY)},
     [CAL_SHORT] = {CALSTAT_SHORT, (uint16_t)~(CALSTAT_ES | CALSTAT_ER | CALSTAT_APPLY)},
+#ifdef DT_S21
+    [CAL_THRU]  = {CALSTAT_THRU,  (uint16_t)~(CALSTAT_ET | CALSTAT_APPLY)},   // PORT 1 to PORT 2 with the cable
+    [CAL_ISOLN] = {CALSTAT_ISOLN, (uint16_t)~(CALSTAT_APPLY)},
+#endif
   };
+#ifdef DT_S21
+  if (type < 0 || type > CAL_ISOLN) return false;
+  bool port2 = type >= CAL_THRU;                          // read from measured[1]
+#else
   if (type < 0 || type > CAL_SHORT) return false;            // one port: no THRU or ISOLATION here
+#endif
   // Nothing about the calibration changes until the raw sweep has succeeded (SP6VWN's RC1)
   uint16_t saved_status = cal_status;
   uint32_t saved_nsamp = sweep_nsamp;
   cal_status &= ~CALSTAT_APPLY;
   sweep_nsamp = NSAMP_CAL;
+#ifdef DT_S21
+  s21_force = port2;
+#endif
   bool ok = sweep(false);                               // APPLY is off: raw readings
+#ifdef DT_S21
+  s21_force = false;
+#endif
   sweep_nsamp = saved_nsamp;
   cal_status = saved_status;
   if (!ok) return false;
@@ -536,7 +691,11 @@ static bool cal_collect(int type) {
   }
   cal_status &= how[type].clr;
   cal_status |= how[type].set;
+#ifdef DT_S21
+  memcpy(cal_data[type], measured[port2 ? 1 : 0], sizeof measured[0]);
+#else
   memcpy(cal_data[type], measured[0], sizeof measured[0]);
+#endif
   return true;
 }
 #else
@@ -561,12 +720,21 @@ static void cal_collect(int type) {
 #endif
 #ifdef DT_DEEPVNA
 static bool cal_done(void) {
-  // All three parts measured, on this grid, and a solution that is finite at every point (SP6VWN's RC1)
+  // All three parts measured, on this grid, and a solution that is finite at every point (SP6VWN's RC1).
+  // With PORT 2, the THRU step comes after: then OPEN, SHORT and LOAD were already solved into
+  // Ed, Es and Er (their raw readings are gone), and only the THRU is new.
   const unsigned required = CALSTAT_LOAD | CALSTAT_OPEN | CALSTAT_SHORT;
-  if ((cal_status & required) != required || sweep_points < 2 || sweep_points > SWEEP_POINTS_MAX ||
+  if (sweep_points < 2 || sweep_points > SWEEP_POINTS_MAX ||
       cal_sweep_points != sweep_points || cal_frequency0 != frequency0 ||
       cal_frequency1 != frequency1 || frequency0 >= frequency1) return false;
-  for (int i = 0; i < sweep_points; ++i) {
+  bool osl = (cal_status & required) == required;
+#ifdef DT_S21
+  bool solved = (cal_status & (CALSTAT_LOAD | CALSTAT_ES | CALSTAT_ER)) == (CALSTAT_LOAD | CALSTAT_ES | CALSTAT_ER);
+  if (!osl && !(solved && (cal_status & CALSTAT_THRU))) return false;
+#else
+  if (!osl) return false;
+#endif
+  for (int i = 0; osl && i < sweep_points; ++i) {
     float or_ = cal_data[CAL_OPEN][i][0] - cal_data[CAL_LOAD][i][0];
     float oi = cal_data[CAL_OPEN][i][1] - cal_data[CAL_LOAD][i][1];
     float sr = cal_data[CAL_SHORT][i][0] - cal_data[CAL_LOAD][i][0];
@@ -586,6 +754,26 @@ static bool cal_done(void) {
     cal_status &= ~CALSTAT_OPEN;
     eterm_set(ETERM_ES, 0, 0); eterm_calc_er(1);
   } else if (cal_status & CALSTAT_SHORT) { eterm_set(ETERM_ES, 0, 0); eterm_calc_er(-1); }
+#ifdef DT_S21
+  // Isolation is not measured: Ex = 0. Et = 1 / (S21 through the THRU cable - Ex), kept inverted as
+  // the H4 does (eterm_calc_et in main.c); no THRU: Et = 1, and the PORT 2 screens ask for one.
+  if (!(cal_status & CALSTAT_ISOLN)) eterm_set(ETERM_EX, 0, 0);
+  if (cal_status & CALSTAT_THRU) {
+    for (int i = 0; i < sweep_points; i++) {
+      float tr = cal_data[CAL_THRU][i][0] - cal_data[ETERM_EX][i][0];
+      float ti = cal_data[CAL_THRU][i][1] - cal_data[ETERM_EX][i][1];
+      float sq = tr * tr + ti * ti;
+      if (!(sq > 0) || !isfinite(sq)) return false;     // nothing reached PORT 2 at this point
+      cal_data[ETERM_ET][i][0] = tr / sq;
+      cal_data[ETERM_ET][i][1] = -ti / sq;
+    }
+    cal_status &= ~CALSTAT_THRU;
+    cal_status |= CALSTAT_ET;
+  } else if (osl) {
+    eterm_set(ETERM_ET, 1, 0);                          // a new PORT 1 calibration has no THRU yet
+    cal_status &= ~CALSTAT_ET;
+  }
+#endif
   cal_status |= CALSTAT_APPLY;
   return true;
 }
@@ -638,6 +826,10 @@ static void si5351_set_band_mode(uint16_t t) { (void)t; }
 static void lcd_set_rotation(uint8_t r) { lcd_set_flipped(r == 1); }   // 1 = DT_ROT_PORTRAIT_ALT: turned over
 static void lcd_set_flip(bool f) { (void)f; }
 static void lcd_setBrightness(int b) { backlight_set(b); }
+#elif !defined(DT_FV3) && !defined(DT_F1)
+static void lcd_set_rotation(uint8_t r) { lcd_set_orient(r == 1); }
+static void lcd_set_flip(bool f) { (void)f; }
+static void lcd_setBrightness(int b) { lcd_brightness(b); }
 #else
 static void lcd_set_rotation(uint8_t r) { (void)r; }
 static void lcd_set_flip(bool f) { (void)f; }
@@ -734,9 +926,16 @@ static int touch_sample(void) {
   int a = config.touch[0] ? ry : rx, b = config.touch[0] ? rx : ry;
   touch_px = TC_X0 + (a - config.touch[1]) * (TC_X1 - TC_X0) / config.touch[2];
   touch_py = TC_Y0 + (b - config.touch[3]) * (TC_Y1 - TC_Y0) / config.touch[4];
+#ifdef DT_DEEPVNA
+  // The calibration maps the panel to the picture as it stood then. It is done upright now (as on
+  // the F V2, 203193e); touch_ok 2 is one that V0.4-test4 to test6 saved with the screen turned over
+  // (Settings > Screen > Flipped). Here the position becomes the panel's own, upright one, and
+  // dt_ui.c turns it with the picture.
+  if (config.touch_ok == 2) { touch_px = LCD_W - 1 - touch_px; touch_py = LCD_H - 1 - touch_py; }
+#endif
   return 1;
 }
-static bool dt_console_waiting(void) { return false; }   // this port has no console
+static bool dt_console_waiting(void) { return shell_line_waiting() != 0; }   // a command typed on the USB console
 static int touch_check(void) {
   int now = touch_sample();
   if (now && !touch_down) {                 // two readings that agree, so a glitch is not a tap
@@ -760,11 +959,19 @@ static void touch_position(int *x, int *y) {
   *y = LCD_HEIGHT - 1 - px;
 }
 
+#ifdef DT_DEEPVNA
+static void dt_apply_rotation(void);
+#endif
 static void cross(int x, int y, uint16_t c) { fill(x - 24, y - 2, 49, 5, c); fill(x - 2, y - 24, 5, 49, c); }
 // Three targets: top left, top right, bottom left. Any key skips (touch stays off until it is done).
 static void ui_touch_cal_exec(void) {
   static const int16_t tx[3] = {TC_X0, TC_X1, TC_X0}, ty[3] = {TC_Y0, TC_Y0, TC_Y1};
   int raw[3][2];
+#ifdef DT_DEEPVNA
+  lcd_set_flipped(0);                               // calibrated upright, as on the F V2 (203193e)
+#elif !defined(DT_FV3) && !defined(DT_F1)
+  lcd_set_orient(0);
+#endif
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 300, &dt_font_big, C_ACCENT, C_BG, 1, "Touch calibration");
   text(LCD_W / 2, 350, &dt_font_body, C_TEXT, C_BG, 1, "Touch the centre of each yellow cross");
@@ -780,17 +987,17 @@ static void ui_touch_cal_exec(void) {
   }
   for (int s = 0; s < 3; s++) {
     cross(tx[s], ty[s], C_ACCENT);
-    int held = 0, x = 0, y = 0;
+    int held = 0, x = 0, y = 0, sx = 0, sy = 0;
     while (held < 8) {
       if (buttons()) { while (buttons()) chThdSleepMilliseconds(10); goto out; }
       int rx, ry;
       if (touch_raw(&rx, &ry)) {
-        if (held && (abs(rx - x) > 120 || abs(ry - y) > 120)) held = 0;
-        x = rx; y = ry; held++;
-      } else held = 0;
+        if (held && (abs(rx - x) > 120 || abs(ry - y) > 120)) { held = 0; sx = sy = 0; }
+        x = rx; y = ry; sx += rx; sy += ry; held++;
+      } else { held = 0; sx = sy = 0; }
       chThdSleepMilliseconds(8);
     }
-    raw[s][0] = x; raw[s][1] = y;
+    raw[s][0] = sx / 8; raw[s][1] = sy / 8;
     cross(tx[s], ty[s], C_GOOD);
     int rx, ry;
     while (touch_raw(&rx, &ry)) chThdSleepMilliseconds(10);
@@ -806,9 +1013,16 @@ static void ui_touch_cal_exec(void) {
       config.touch[3] = raw[0][uy]; config.touch[4] = by;
       config.touch_ok = 1;
       config_save();
+    } else {
+      fill(0, 500, LCD_W, 80, C_BG);
+      text(LCD_W / 2, 520, &dt_font_body, C_BAD, C_BG, 1, "Touch calibration failed - try again");
+      chThdSleepMilliseconds(1200);
     }
   }
 out:
+#if defined(DT_DEEPVNA) || (!defined(DT_FV3) && !defined(DT_F1))
+  dt_apply_rotation();                              // the screen as Settings has it again
+#endif
   last_button = (uint16_t)get_buttons();
   last_button_down_ticks = now_ms();
   request_to_redraw(REDRAW_ALL);
@@ -827,19 +1041,101 @@ bool dt_ui_active(void);
 bool dt_ui_draw(uint16_t redraw);
 void dt_ui_start(void);
 void dt_ui_enter(void);
+// Tune Mode on a frequency that no calibration covers measures uncalibrated, and does not leave the
+// calibration of another range applied (from romeo-echo-mike's #165; on the H4 in DT-2.0)
+#define DT_TUNE_UNCAL
 #include "../vna_modules/dt_analyzer.c"
 #include "../vna_modules/dt_ui.c"
+#ifdef DT_S21
+// PORT 2 is wanted on the PORT 2 screens: Loss / Gain (a chart), Filter Check and Choke Check
+static bool dt_s21_wanted(void) {
+  // not while the screen only says what it needs (THRU, a calibration, or a band PORT 2 does not reach)
+  return !U.s21_need && (U.view == V_FILTER || U.view == V_CHOKE || (U.view == V_CHART && U.chart == DT_CHART_LOSS));
+}
+#endif
 #include "callsign.c"
+
+#ifdef DT_FV2_USB
+//------------------------------------------------------------------------------
+// The USB console: what shell.c asks of its includer (slagathor34's Rev.D work; this port
+// measures S11 only, so S21 is zeros and the S21 gain and raw probe are not there)
+//------------------------------------------------------------------------------
+static void sh_out(const char *s, unsigned n) { usb_write(s, n); }
+static int  sh_in(void) { return usb_read(); }
+// One point for "scan", corrected with the calibration in use when it covers the frequency
+static int sh_measure(uint32_t hz, int mask, float s11[2], float s21[2]) {
+  cf_t g;
+  int ok = 1;
+  rf_set_freq(hz);
+  if (mask & 2) {
+#ifdef DT_DEEPVNA
+    ok = dt_read_retry(rf_measure_s11, &g);
+#else
+    ok = rf_measure_s11(&g, sweep_nsamp);
+#endif
+    s11[0] = g.re; s11[1] = g.im;
+    if ((cal_status & CALSTAT_APPLY) && hz >= cal_frequency0 && hz <= cal_frequency1) {
+      float c[3][2];
+      cal_interpolate(hz, c);
+      apply_cal(s11, c);
+    }
+  }
+#ifdef DT_DEEPVNA
+  // PORT 2 as the PORT 2 screens read it: up to DT_S21_MAX_HZ (it hears nothing above about 840 MHz,
+  // #52), corrected with the THRU calibration when there is one for this frequency. Zeros otherwise.
+  s21[0] = 0; s21[1] = 0;
+  if (ok && (mask & 4) && hz <= DT_S21_MAX_HZ) {
+    cf_t t;
+    if (!dt_read_retry(rf_measure_s21, &t)) return 0;
+    float u[2] = {t.re, t.im};
+    if ((cal_status & CALSTAT_APPLY) && (cal_status & CALSTAT_ET) && hz >= cal_frequency0 && hz <= cal_frequency1) {
+      float e[2][2];
+      cal_interpolate_terms(hz, e, ETERM_ET, ETERM_EX + 1);
+      float mr = u[0] - e[1][0], mi = u[1] - e[1][1];
+      u[0] = mr * e[0][0] - mi * e[0][1];
+      u[1] = mi * e[0][0] + mr * e[0][1];
+    }
+    s21[0] = u[0]; s21[1] = u[1];
+  }
+#else
+  if (mask & 4) { s21[0] = 0; s21[1] = 0; }
+#endif
+  return ok;
+}
+static int  sh_ui_points(void) { return sweep_points; }
+static uint32_t sh_ui_freq(int i) { return getFrequency(i); }
+static void sh_ui_data(int ch, int i, float v[2]) { v[0] = measured[ch][i][0]; v[1] = measured[ch][i][1]; }
+static int  sh_vbat_mv(void) { return bat_pin_mv() * 2; }   // PC0 sees half the battery
+static void sh_gain(int g) { (void)g; }
+static int sh_raw(uint32_t hz, int db10[3], int lo[3], int hi[3]) { (void)hz; (void)db10; (void)lo; (void)hi; return 0; }
+static void sh_busy(void) { usb_poll(); }
+static uint8_t sh_peek(uint32_t addr) { return *(const volatile uint8_t *)addr; }
+#define SH_VERSION_TEXT "DipStick " DT_FV2_VERSION
+#ifdef DT_DEEPVNA
+#define SH_KEPT_SHARED dt_osl_mem.kept
+#define SH_KEPT_FREE() (!dt_osl_tx.active)
+_Static_assert(sizeof dt_osl_mem.kept == 2 * 201 * 2 * sizeof(float), "the console keeps 201 points of S11 and S21");
+#endif
+#include "shell.c"
+// The PC sent a command and it is about to run: PC CONNECTED takes the screen (dt_ui.c)
+static void pc_command_seen(void) { dt_pc_command(sh_line); }
+#endif
 
 static void drive_sector(uint32_t sector, uint8_t *buf) { spi_flash_read(sector * 512u, buf, 512); }
 
 //------------------------------------------------------------------------------
+#define SCB_ICSR     REG(0xE000ED04)
 #define SCB_VTOR     REG(0xE000ED08)
+#define SCB_ICSR     REG(0xE000ED04)
 #define SYST_CSR     REG(0xE000E010)
 #define NVIC_ICER(n) REG(0xE000E180 + 4 * (n))
 #define NVIC_ICPR(n) REG(0xE000E280 + 4 * (n))
 
 static void stop(const char *a, const char *b) {
+#ifdef DT_FV2_USB
+  __asm volatile ("cpsid i");   /* nothing interrupts the last screen, and its wait no longer serves the USB port: */
+  usb_halt();                   /* whatever stopped the firmware may have been there */
+#endif
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 320, &dt_font_big, C_BAD, C_BG, 1, a);
   text(LCD_W / 2, 370, &dt_font_body, C_TEXT, C_BG, 1, b);
@@ -873,11 +1169,17 @@ void spurious_irq(uint32_t n) {
 }
 #endif
 
-#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
+#if defined(DT_FV2_REVC) || !defined(DT_FV3)
 // The processor hit a fault (startup.c comes here on a fresh stack): show where, to be photographed
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)   // (the DeepVNA's startup.c hands over the stack frame, as Rev.C's)
 __attribute__((noreturn)) void fault_show(const uint32_t *frame) {
+  uint32_t pc = 0; int valid = (uint32_t)frame >= 0x20000000u && (uint32_t)frame <= 0x2000FFE0u;
+  if (valid) pc = frame[6];
+#else   // Rev.D: startup.c has already read the address from the old stack
+__attribute__((noreturn)) void fault_show_pc(uint32_t pc, int valid) {
+#endif
   char b[32] = "at ", *p = b + 3;
-  if ((uint32_t)frame >= 0x20000000u && (uint32_t)frame <= 0x2000FFE0u) p = fmt_hex(p, frame[6], 8);
+  if (valid) p = fmt_hex(p, pc, 8);
   memcpy(p, "  cause ", 8);
   fmt_hex(p + 8, REG(0xE000ED28), 8);
   stop("DipStick crashed", b);
@@ -888,7 +1190,13 @@ __attribute__((noreturn)) void fault_show(const uint32_t *frame) {
 int main(void) {
   __asm volatile ("cpsid i");
   for (int n = 0; n < 3; n++) { NVIC_ICER(n) = 0xFFFFFFFF; NVIC_ICPR(n) = 0xFFFFFFFF; }
+#ifdef DT_FV2_USB
+  // Nothing left pending from the bootloader (SysTick, PendSV): interrupts come on for the USB port,
+  // and one of these would be taken first (slagathor34's Rev.D start; seen on a Rev.C unit)
+  SCB_ICSR = (1u << 25) | (1u << 27);
+#endif
   SYST_CSR = 0;
+  SCB_ICSR = (1u << 25) | (1u << 27);       // nothing left pending from the bootloader (SysTick, PendSV)
 #ifdef DT_DEEPVNA
   // the bootloader may leave interrupts pending that a plain NVIC clear does not reach
   for (int n = 3; n < 8; n++) { NVIC_ICER(n) = 0xFFFFFFFF; NVIC_ICPR(n) = 0xFFFFFFFF; }
@@ -896,10 +1204,18 @@ int main(void) {
   EXTI_IMR_ = 0; EXTI_EMR_ = 0; EXTI_PR_ = 0xFFFFF;
 #endif
   SCB_VTOR = 0x08010000;
+  __asm volatile ("dsb\n isb");
   int xtal = hw_clock_init();
   hw_gpio_init();
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+  delay_ms(2);                              // the key's pull-down has settled
+  safe_start = (buttons() & BTN_LEFT) != 0;
+#endif
   lcd_init();
   dt_fv2_set_lcd(lcd_id);
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+  revd_mirror = lcd_id[0] == 0x00 && lcd_id[1] == 0x80 && lcd_id[2] == 0x00;
+#endif
   time_init();
   bat_init();
   touch_init();
@@ -946,7 +1262,7 @@ int main(void) {
   if (rf & RF_CODEC_MISSING) text(LCD_W / 2, 500, &dt_font_body, C_BAD, C_BG, 1, "Receiver codec does not answer");
   delay_ms((rf & (RF_CODEC_MISSING)) || !(rf & RF_SI5351_FOUND) ? 4000 : 1500);
 #endif
-#ifdef DT_FV2_REVC
+#if !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_DEEPVNA)   // (the DeepVNA says so above)
   if (!(rf & RF_SI5351_FOUND)) {            // carry on: the screens can still be tried
     text(LCD_W / 2, 440, &dt_font_body, C_BAD, C_BG, 1, "Signal source does not answer");
     delay_ms(3000);
@@ -961,7 +1277,22 @@ int main(void) {
     text(LCD_W / 2, 560, &dt_font_small, C_BAD, C_BG, 1, "Do not update firmware. Restart to retry.");
     delay_ms(3500);
   }
+#endif
+  if (safe_start) {
+    // Left key held at power-on: start in the plainest state, whatever is saved. Nothing is written
+    // to flash here; a setting changed afterwards is saved as usual.
+    config._brightness = 100;
+    DT_CFG_FLAGS_RAW &= (uint8_t)~0x01;     // DT_FLAG_ROT_ALT: screen the usual way up
+    text(LCD_W / 2, 440, &dt_font_body, C_ACCENT, C_BG, 1, "Safe start");
+    text(LCD_W / 2, 466, &dt_font_body, C_TEXT, C_BG, 1, "Full brightness, screen upright.");
+    text(LCD_W / 2, 492, &dt_font_body, C_MUTED, C_BG, 1, "Let go of the key.");
+    for (int n = 0; n < 1000 && (buttons() & BTN_LEFT); n++) delay_ms(10);
+    delay_ms(1500);
+  }
+#if defined(DT_DEEPVNA)
   backlight_set(config._brightness ? config._brightness : 70);
+#elif !defined(DT_FV3) && !defined(DT_F1)
+  lcd_setBrightness(config._brightness);
 #endif
   if (load_properties(0)) {                 // like NanoVNA-D: start on the first saved calibration, if there is one
     set_sweep_points(101);
@@ -973,10 +1304,26 @@ int main(void) {
   callsign_read(drive_sector, (uint8_t *)spi_buffer);
 #endif
   dt_ui_start();
+#ifdef DT_FV2_USB
+  usb_start();                              // the console (only when running from the crystal)
+  __asm volatile ("cpsie i");               // interrupts in: the USB port's is the only one enabled (usb.c)
+#endif
   redraw_request = REDRAW_ALL;
+  last_button = (uint16_t)get_buttons();    // a key still held from power-on is not a press
+  last_button_down_ticks = now_ms();
   for (;;) {
-    bool completed = sweep(true);
+    wdt_feed();
+    bool live = U.view == V_CHECK || U.view == V_CHART || U.view == V_TUNE;
+#ifdef DT_FV2_USB
+    console_poll();
+    if (shell_line_waiting()) { pc_command_seen(); shell_run(); dt_pc_done(now_ms()); }   // a console command runs here and nowhere else
+    if (dt_pc_tick(now_ms(), usb_connected())) shell_session_end();   // 3 s after the last command, or the link down: the screen comes back
+    bool completed = (shell_paused || dt_pc_active() || !live) ? false : sweep(true);
+#else
+    bool completed = live ? sweep(true) : false;
+#endif
     if (completed) dt_sweep_fresh = true;  // before dt_ui_input(), which may change what is swept
+    if (!live) chThdSleepMilliseconds(10);
     input_poll();
     dt_ui_input();
     operation_requested = OP_NONE;

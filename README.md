@@ -227,7 +227,8 @@ boards take `NanoVNA-FV2_DipStick-V0.17.bin`, Rev.C boards take
 which you have on its Hardware line). Rename the file to `update.bin` and copy it to the
 update drive. F V2 units are built with several different LCD panels: check the
 screen ID note in its README before you install. Its README has the full install steps, how to go back to the stock
-firmware, and what is known about the hardware.
+firmware, and what is known about the hardware. From the next version it talks to PC programs such as
+NanoVNA-Saver over USB (see the port's README).
 
 **In testing: DipStick 2.0 for both boards.**
 [Rev.D: 2.0 test 8](../../releases/tag/fv2-2.0-test8) and
@@ -669,6 +670,8 @@ Thank you to everyone who has tested, reported and built DipStick.
   the project's housekeeping: current build actions pinned to exact versions,
   the storage tests run under sanitizers, pinned Python tools and the testing
   guide in CONTRIBUTING (PRs #171, #172, #222, #234 to #237).
+- **slagathor34**: the USB serial port and console for the NanoVNA-F V2
+  (PR #160).
 - **olibob**: the NanoVNA-F V2 build for Rev.C units (PR #47) and the call sign
   on its main menu (PR #55), both run on a Rev.C unit.
 - **tanganyika**: the UK 60m allocation for ITU Region 1 (PR #78), the main

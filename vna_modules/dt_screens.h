@@ -46,6 +46,7 @@ enum {
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
   DT_SCR_FILTER,       // Filter Check: what the filter between the ports passes and blocks (DT_S21)
+  DT_SCR_PC,           // a program on the computer is using the VNA (F V2 USB console)
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
@@ -61,7 +62,11 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
 #define DTM_OPEN       0x40
 #define DTM_VALID      0x80
 
+#ifdef DT_DEEPVNA
+#define DT_LIST_MAX   14             // Settings has Units and Antenna trim too; its unlisted entries still need a row each
+#else
 #define DT_LIST_MAX   12
+#endif
 extern uint8_t dt_help_clipped;      // set by the last help page drawn if any of its text did not make it
 #define DT_COAX_LIST_MAX 12          // Cable Check selector: one row per coax type
 // Glyphs outside ASCII in the DipStick fonts
@@ -120,6 +125,9 @@ typedef struct {
   uint8_t ref_n;
   uint32_t ref_f0, ref_f1;
   const char *ref_label;       // e.g. "#3  1.20 @ 14.050"
+#ifdef DT_DEEPVNA
+  const char *trim1, *trim2;   // Antenna Check: how much to cut or add for the antenna type in Settings, or NULL
+#endif
   // tune mode (uses swr, r, x, uncal; flags DTM_VALID / DTM_OPEN)
   uint32_t tune_f, tune_step;
   float tune_best;             // lowest SWR seen at this frequency, 0 = none
@@ -206,10 +214,21 @@ typedef struct {
 #ifndef DT_V2
   const char *build;           // "2026-12-15 20:07" (UTC), or NULL: what tells one build from another
 #endif
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1)
+  // PC connected (the F V2's USB console)
+  const char *pc_cmd;          // the last command from the computer
+  uint16_t pc_sweeps;          // sweeps it has asked for
+#endif
 } dt_model_t;
 
 // Build the display list for the model's screen (call dt_gfx_render after)
 void dt_screen_build(const dt_model_t *m);
+
+#ifdef DT_FV2
+// F V2 V0.18 test 3: Antenna Check gives no trim advice while the best SWR is still HI (10 or more).
+// It said ON TARGET at SWR 27 (#324, found and fixed on Lite by Slushy90 in #326; on the H4 in DT-2.0).
+#define DT_ADVICE_GATE
+#endif
 
 // Layout constants shared with touch handling
 // DT_SMALL: the 2.8" V2_2 panel (240 x 320 portrait). Same pixel pitch as the

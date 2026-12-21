@@ -1,0 +1,5 @@
+info
+Model:        NanoVNA-F_V2
+Frequency:    50k ~ 3GHz
+Build time:   Jun 24 2022 - 10:38:28 CST
+ch> 

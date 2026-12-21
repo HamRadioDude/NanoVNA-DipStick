@@ -1,0 +1,16 @@
+command,ms,bytes
+help,51,1414
+info,52,106
+version,52,20
+SN,52,26
+frequencies,152,1205
+data 0,453,1958
+data 1,151,2026
+scan 1000000 30000000 101 0b001,1557,37
+scan 1000000 30000000 101 0b110,1357,37
+scan 1000000 30000000 101 0b111,1357,37
+sweep,52,33
+pause,52,11
+resume,51,12
+cal,52,34
+junkcommand,51,42
