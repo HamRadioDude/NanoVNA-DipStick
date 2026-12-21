@@ -1273,7 +1273,11 @@ static void dt_build_model(void) {
       if (U.s21_need) {
         M.cal = -1;
         if (U.s21_need == 1) M.s21_cal = dt_slot_name(dt_s21_cal(0));
+#ifdef DT_S21_MAX_HZ
         dt_set_keys("BACK", U.s21_need == 1 ? "THRU" : U.s21_need == 2 ? "CAL" : NULL, NULL, NULL);
+#else
+        dt_set_keys("BACK", U.s21_need == 1 ? "THRU" : "CAL", NULL, NULL);
+#endif
         break;
       }
       if (U.have && sweep_points >= 2) {
@@ -1339,7 +1343,11 @@ static void dt_build_model(void) {
     M.s21_need = U.s21_need;
     if (U.s21_need) {
       if (U.s21_need == 1) M.s21_cal = dt_slot_name(dt_s21_cal(0));
+#ifdef DT_S21_MAX_HZ
       dt_set_keys("BACK", U.s21_need == 1 ? "THRU" : U.s21_need == 2 ? "CAL" : NULL, NULL, NULL);
+#else
+      dt_set_keys("BACK", U.s21_need == 1 ? "THRU" : "CAL", NULL, NULL);
+#endif
       break;
     }
     M.fl_busy = U.fl_busy; M.fl_state = U.fl_state;
@@ -2484,7 +2492,9 @@ static void dt_thru_measure(void) {
 
 // What a PORT 2 screen cannot work without: the THRU step, or first a calibration for the band
 static void dt_s21_fix(uint8_t view) {
+#ifdef DT_S21_MAX_HZ
   if (U.s21_need == 3) return;                     // above where PORT 2 works: nothing to fix
+#endif
   if (U.s21_need == 1) { dt_thru_open(view); return; }
   int sel = view == V_CHOKE ? U.sel >= DT_CHOKE_HF : DT_CAL_SEL_BAND; // Choke Check: HF ALL or VHF/UHF
   for (int i = 0; view != V_CHOKE && i < DT_CAL_WIDE; i++)
