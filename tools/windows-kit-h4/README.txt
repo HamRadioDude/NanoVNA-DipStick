@@ -10,8 +10,21 @@ DipStick is free software with no warranty. You install it at your own risk.
 1. Unzip this whole folder somewhere, for example on your Desktop.
    (Don't run it from inside the zip.)
 2. Double-click install.bat and follow the screen.
-   It backs up your H4 and installs DipStick.
+   It backs up your H4, installs DipStick, and then reads the H4 back to
+   check what was written. Each step takes up to a minute, and a row of
+   dots shows that it is still working.
 3. To go back to what was on your H4 before, double-click restore.bat.
+
+From DipStick 2.0 the file for the H4 is a .dfu, not a .bin. The firmware is
+in two parts, and between them is the place where the stock firmware keeps
+its factory calibration. A .dfu lets the installer write the two parts and
+leave that place alone. Don't flash a 2.0 file any other way than with this
+kit or the steps in the README.
+
+Coming from the stock firmware for the first time: the factory calibration
+is kept and DipStick imports it. Calibrations you saved yourself in the
+stock firmware's SAVE 1 and SAVE 2 are not carried over. They are still in
+the backup this kit makes.
 
 Windows may warn that the file is from the internet. Choose "More info", then
 "Run anyway". The scripts are plain text: open them in Notepad to see exactly
@@ -33,6 +46,21 @@ If it is still not found, Windows needs a driver for the H4's update mode:
 7. Run install.bat again.
 
 
+If it stops partway
+-------------------
+On some computers the transfer to the H4 starts and then stops for good.
+install.bat does not wait for ever: it ends the step after a few minutes,
+shows what happened and says what to do. This does not harm the H4.
+To try again: unplug the H4, switch it off, put it back in update mode and
+run install.bat once more. If it stops again, plug the H4 in through a USB
+hub (that usually fixes it), or use another USB port and a shorter cable.
+
+If install.bat says dfu-util.exe is missing although you unzipped the whole
+kit, your antivirus may have removed it. dfu-util is a well-known free
+program; its source and where it came from are listed at the end of this
+file. Allow it in your antivirus, unzip the kit again and try once more.
+
+
 If something goes wrong
 -----------------------
 Update mode is built into the chip and is not erased by this, so a failed
@@ -48,12 +76,15 @@ with your hardware version and what the window said.
 What is in this folder
 ----------------------
 install.bat, restore.bat   The installer and the way back (plain text scripts).
-NanoVNA-H4_*.bin           DipStick for the H4.
+NanoVNA-H4_*.dfu           DipStick for the H4.
+check-*.dat                Copies of the two parts of DipStick, which
+                           install.bat compares with what it reads back.
+                           They are not files to install: never flash them.
 dfu-util.exe, libusb-1.0.dll
                            dfu-util 0.11, the program that talks to the H4's
                            update mode. Not part of DipStick: see below.
-dfu-util-COPYING.txt       The licence dfu-util comes under.
-libusb-COPYING.txt         The licence libusb comes under.
+dfu-util-COPYING.txt       The license dfu-util comes under.
+libusb-COPYING.txt         The license libusb comes under.
 
 dfu-util is free software under the GNU General Public License, version 2 or
 later, by the dfu-util developers (https://dfu-util.sourceforge.net/).

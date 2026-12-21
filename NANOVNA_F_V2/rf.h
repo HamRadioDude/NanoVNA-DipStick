@@ -14,6 +14,7 @@ typedef struct {
 
 #define RF_SI5351_FOUND 1
 #define RF_ADC_RUNNING  2
+#define RF_CODEC_MISSING 4               /* DeepVNA: the codec did not answer on I2C */
 int  rf_init(void);                       /* returns RF_* flags */
 void rf_set_freq(uint32_t hz);            /* 50 kHz .. 3 GHz; waits for the source to settle */
 void rf_measure(rf_meas_t *m, uint32_t nsamp);   /* nsamp is a multiple of 10 (1500 = 1 ms; Rev.C 750) */

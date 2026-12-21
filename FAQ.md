@@ -22,10 +22,29 @@ blank screen and the other way round, so check the name before you flash.
 
 ## Will it run on my LiteVNA, VNA Air or another model?
 
-Not yet, unless it is in the table above. A LiteVNA 64 build is being worked on
-([issue #25](../../issues/25)). Each board needs its own port, and a port needs someone with that
+Not yet, unless it is in the table above. The LiteVNA 64 has a first test file
+([V0.1 test 1](../../releases/tag/litevna64-0.1-test1); reports in
+[issue #25](../../issues/25)). Each board needs its own port, and a port needs someone with that
 unit to test it. Look in [Issues](../../issues) for your model: if it is there,
 add a thumbs-up or offer to test; if not, open a feature request.
+
+## Does DipStick Lite run on the NanoVNA Gecko?
+
+On one unit so far, yes. The Gecko is a small clone with the same processor as
+the 2.8" NanoVNA-H (STM32F072C8). trebor-56 installed
+[DipStick Lite 0.16](../../releases/tag/lite-0.16) on his, and it starts and
+calibrates on HF ([issue #316](../../issues/316)). It has not been fully
+tested, so treat it as experimental.
+
+The catch is update mode. On his Gecko, holding the jog in while switching on
+did nothing, and there is no menu for it. Under the battery connector are two
+small pads, the BOOT0 jumper. With those joined while the unit is switched on, the
+screen stays white and the computer sees "STM32 BOOTLOADER". From there the
+install is the same as for the 2.8" H ([INSTALL-Lite.md](INSTALL-Lite.md)).
+
+Opening the case and joining pads on the board is at your own risk. Take care
+around the battery. If you try it on a Gecko, please add what you find to
+issue #316.
 
 ## Is there a version for the tinySA?
 
@@ -52,6 +71,34 @@ in place, and you go back to the stock firmware the same way.
 
 Like any third-party firmware, you install it at your own risk.
 
+## Can I install from my browser instead?
+
+Yes, at [nanovna-dipstick.com](https://nanovna-dipstick.com), made by
+RaveOfTheWaves of the DipStick team and still in beta. It runs in Chrome or
+Edge on a computer.
+
+- **H4 and 2.8" H:** it saves a backup of the unit, calibrations included, to
+  your computer first. It checks each file before writing it, and reads the
+  unit back afterwards to make sure the write is right. On Windows the browser
+  needs the same WinUSB driver as the kit: see the Zadig steps.
+- **F V2:** it gives you `update.bin` and walks you through copying it to the
+  unit's update drive.
+
+Problems with the site itself go to RaveOfTheWaves's installer project, linked
+at the bottom of the site.
+
+## The H4 file is a .dfu now. Where is the .bin?
+
+From DT-2.0 the H4 firmware is in two parts, with the stock firmware's factory
+calibration left untouched between them. Only a `.dfu` or a `.hex` can carry
+that, so there is no `.bin`: a `.bin` of both parts would write zeros over the
+factory calibration. The Windows kit installs the `.dfu` for you. With
+dfu-util it is `dfu-util -a 0 -D` and the name of the `.dfu` file, then switch
+off and on. An update from DT-1.x keeps your calibrations, saved results and
+settings. If the second part is missing, the H4 says so on its screen and goes
+to update mode: install the `.dfu` again. The 2.8" H and the F V2 still use a
+`.bin`.
+
 ## How do I go back to the stock firmware?
 
 Flash the backup you made before installing, the same way you flashed
@@ -76,6 +123,36 @@ No. They are kept in the unit's own memory. On an H4 with an SD slot (hardware
 4.3 and later), **Settings → Back up to SD** puts a spare copy on the card, and
 **Restore from SD** brings it back.
 
+## My band is not in the lists (4m, 8m, ADS-B, PMR446). How do I measure it?
+
+On the H4, from DT-2.0, with a **Custom range**: a band of your own. In
+Antenna Check press BAND and open the fifth row, Custom range. Type a Start and
+an End, then select Use this range. Or tap the boxed TARGET value in Antenna
+Check and type any frequency: if no band has it, DipStick makes a custom range
+5% either side of it. Antenna Check, the charts and Tune Mode all run on it.
+
+It needs a calibration that covers it. The easy way is **Calibrate →
+Everything**, once: one rough calibration over 1.5 to 1000 MHz, used only where
+no other calibration reaches. For the best readings on a range you use a lot,
+calibrate This band only with the range on screen.
+
+The H4's band list itself stays as it is. 4m is a custom range of 70 to 72 MHz
+(or your country's edges), and 970 to 1100 MHz covers ADS-B 978 and 1090.
+DT-1.17 and earlier do not have the Custom range. On the 2.8" H it comes with
+Lite 0.18, which is still in testing. The F V2 has ADS-B 978 and 1090 as bands
+and no custom range yet.
+
+
+## It says NO CAL or NOT CALIBRATED HERE, and the number is gray
+
+Nothing is calibrated for that band or frequency. From DT-2.0 the H4 still
+shows a number there, in gray and with no GOOD, OK or HIGH, because an
+uncorrected reading can look fine on a dummy load and mean nothing. In Antenna
+Check press CAL and calibrate. In Tune Mode, NOT CALIBRATED HERE means no
+calibration covers the frequency you tuned to: move to a frequency that is
+covered, or calibrate a range that covers it. Calibrating Everything once
+fills the gaps between the ranges.
+
 ## My H4 says 128 KB in STM32CubeProgrammer. Can I use it?
 
 Use `dfu-util` instead of STM32CubeProgrammer, which refuses to write the
@@ -94,6 +171,60 @@ dfu-util on Windows. Reported working on hardware 3.6_MS and on a unit sold as V
 If yours loses its calibrations at power-off afterwards, please say so on the
 issue.
 
+## Zadig fails with "Error 0x800b0109" on Windows
+
+Windows refused the certificate Zadig makes to sign the driver it installs, so
+this happens before DipStick or the NanoVNA are involved. One owner got past it
+in Device Manager: with the unit in update mode, right-click it, choose *Update
+driver*, *Browse my computer for drivers*, *Let me pick*, and pick the
+**STM32 BOOTLOADER** driver that is already on the computer
+([issue #208](../../issues/208)). Running Zadig as administrator did not help
+there. On a work or school computer, policy can block drivers like this
+altogether; then use another computer. Linux, a Mac or a Raspberry Pi need no
+driver at all.
+
+## The Windows kit sits at "Don't unplug the H" and never finishes
+
+An install usually takes well under a minute. If the kit is still on "Don't
+unplug the H" after a few minutes, the write has stopped partway. (The H4 kit
+from DT-2.0 on does not wait for ever: it ends the step after a few minutes
+and says what to do, which is the same as below.) The unit is
+not damaged: its update mode is built into the chip, so an install that did not
+finish can always be done again.
+
+1. Unplug the unit, put it back in update mode, and run `install.bat` again
+   from the unzipped folder, with a short cable you know carries data.
+2. If it stops again, plug the unit in through a USB hub. On some newer
+   computers the unit is found, but the transfer then stops partway. ST, which
+   makes the unit's processor, lists this as a known problem with the
+   processor's update mode, and a hub between the computer and the unit is its
+   fix.
+3. Or install from your browser at
+   [nanovna-dipstick.com](https://nanovna-dipstick.com), made by RaveOfTheWaves
+   of the DipStick team and still in beta. It backs up the unit first, then
+   installs the same release files. It runs in Chrome or Edge and needs the
+   same driver as the kit.
+4. The [web installer by VU22DX](https://ds.vu22dx.com/) works too. It is not
+   part of this project, but it installs the same release files. It retries a
+   step the unit misses, and it has installed DipStick where the kit stalled
+   ([issue #293](../../issues/293)).
+
+## The install on my 2.8" NanoVNA-H takes hours and looks stuck at "erasing"
+
+If the label on the back says **3.7_ZK**, this is known on that board. Two
+owners have reported it ([issue #351](../../issues/351),
+[issue #352](../../issues/352)): the erase and the write each took many hours,
+with the Windows kit, the browser installer and dfu-util typed by hand alike.
+The install did finish, and DipStick Lite then worked.
+
+It is not hung, and stopping it partway leaves the unit without firmware until
+an install runs to the end, so let it finish if you start it. The cause is not
+known yet. The slow part is done by the loader built into the processor, before
+any firmware runs, and it was slow from the first erase, before DipStick had
+ever run on the unit. A USB-A port with an A-to-C cable, or a USB 2 hub, is
+worth trying first. If you have this board, a report in one of those issues
+helps: what you tried, and how long it took.
+
 ## What is the Generator chip setting, and which one do I pick?
 
 It tells DipStick which oscillator chip your unit has, so it knows how to make
@@ -105,6 +236,7 @@ which to pick:
 |---|---|
 | 4.3_MS, 4.4_MS, 3.6_MS | MS5351 |
 | 4.4_ZK | SWC5351 |
+| 3.7_ZK (2.8" NanoVNA-H) | SWC5351, reported working by one owner ([issue #351](../../issues/351)) |
 | No suffix (older units) | Si5351 |
 
 If you change it, calibrate again. On the one H4 tested (4.3_MS), all three
@@ -132,6 +264,11 @@ and points to a calibration done with something connected, or very lossy coax.
 Quick check: with nothing connected the same setup should read a very high SWR,
 and with the 50 ohm load about 1.0.
 
+From DT-2.0 on the H4 there is a second NO DIP line, "Best SWR is 10 or more:
+no match here." That one is not a flat curve: the antenna matches nowhere in
+the sweep, so there is no trim advice to give. Check that it is the right band,
+then the antenna and the feed line.
+
 ## Taps land in the wrong place, or a key answers when I press beside it
 
 Run the touch calibration again, and use the stylus or a fingernail for it,
@@ -152,6 +289,27 @@ there is no USB connection to PC programs yet.
 No. A NanoVNA measures antennas and cables by sending out its own small
 signal. Never connect a transmitter to it: that can damage it. For power you
 need an RF power meter, or a tinySA with enough attenuation in line.
+
+## What are Loss / Gain, Filter Check and Choke Check?
+
+The PORT 2 screens, new on the H4 in DT-2.0, under **Advanced**. They measure
+what gets from PORT 1 to PORT 2:
+
+- **Loss / Gain**: how many dB a cable, an attenuator, a switch or a small
+  preamp loses or adds, as a curve with a marker.
+- **Filter Check**: what kind of filter it is, what your band loses in it and
+  where it passes.
+- **Choke Check**: how many dB a common-mode choke blocks on each HF band and
+  on 6m and 2m, with green, yellow or red for good, okay or not effective. On
+  6m and 2m the test leads matter: MEASURE on those rows reads them first, in
+  two steps, and takes them out.
+
+They need a calibration with the THRU step: after OPEN, SHORT and LOAD, join
+PORT 1 to PORT 2 with your cables and press MEASURE. A PORT 2 screen that
+finds it missing offers a THRU key. Readings past about 60 dB of loss are
+shown as "at least 60 dB", which is as far as the H4 can tell. These screens
+are for small signals: never connect a radio's or an amplifier's output to
+either port. The 2.8" H does not have the room for them.
 
 ## Is there a Smith chart on the 2.8" H? Why "Lite"?
 
@@ -221,6 +379,18 @@ page say which build was last tested on a real unit. If you try one, a short
 ## Where are the 3D printed stands from the video?
 
 Coming. They will be posted when they are ready.
+
+## Someone posted a command that is supposed to fix my problem. Should I run it?
+
+Not without checking it first. Never run a command from a comment, here or on
+YouTube, unless the same command is in this project's README, an install guide
+or a release's notes. A fix from this project is a file on the
+[Releases](../../releases) page or a step in those documents. It is not a line
+to paste into PowerShell or a terminal that downloads and runs something from
+another website. A command like that can install malware on your PC, however
+helpful the comment sounds and however well it describes your problem. If you
+are not sure, ask in the issue before you run anything. If you see a comment
+like that, please report it.
 
 ## I found a bug, or I have an idea
 

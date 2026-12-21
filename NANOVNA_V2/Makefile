@@ -1,6 +1,7 @@
 # DipStick for the NanoVNA V2_2 / SAA-2N with the 4" screen (GigaDevice GD32F303CC).
 #   git submodule update --init      once, after cloning: fetches mculib and libopencm3
 #   make                             -> build/NanoVNA-V2_2-4inch_DipStick-$(VERSION).bin
+#   make SCREEN=28                   -> build28/NanoVNA-V2_2-2.8inch_DipStick-$(VERSION).bin
 # Needs arm-none-eabi-gcc with newlib, and Python 3 (libopencm3's build uses it).
 # The file is linked to start at 0x08004000, behind the unit's own bootloader, which is never touched.
 VERSION = V0.8-dev
@@ -17,19 +18,33 @@ MCULIB  = mculib
 OCM3    = libopencm3
 OCM3LIB = $(OCM3)/lib/libopencm3_gd32f3_nofpu.a
 LD      = gd32f303cc_with_bootloader_saa2n.ld
+# SCREEN=28: the 2.8" V2_2 (ILI9341, 320 x 240). The screens use the smaller layout (DT_SMALL),
+# the panel is not turned, and the build has its own folder so both can sit side by side.
+SCREEN ?= 4
+ifeq ($(SCREEN),28)
+BUILD   = build28
+OUT     = $(BUILD)/NanoVNA-V2_2-2.8inch_DipStick-$(VERSION)
+PANEL   = -DDT_V2_28
+else
 BUILD   = build
 OUT     = $(BUILD)/NanoVNA-V2_2-4inch_DipStick-$(VERSION)
+PANEL   = -DDISPLAY_ST7796 -DDEFAULT_UI_OPTIONS=1
+endif
 
 # The screen, and the flash layout: five 12 KB calibration slots from 0x08031000.
 # DEFAULT_UI_OPTIONS=1 is the SAA-2N's panel, which is fitted the other way up.
-CONFIG  = -DDT_V2 -DDT_HOST_PORT_ARROW -DDISPLAY_ST7796 -DDEFAULT_UI_OPTIONS=1 \
+CONFIG  = -DDT_V2 -DDT_HOST_PORT_ARROW $(PANEL) \
           -DSWEEP_POINTS_MAX=201 -DSAVEAREA_MAX=5 -DSAVEAREA_BYTES_CFG=12288 -DAPP_FLASH_END=0x08030000
 
 ARCH    = -mcpu=cortex-m4 -mthumb -msoft-float
+# Built for size throughout. Timed on a real SAA-2N, a sweep takes the same time as with -O2:
+# the hardware sets the pace, not the CPU. OPT=-O2 builds it the old way.
+OPT     ?= -Os
 INC     = -Idt -I$(DTDIR) -I$(BOARD) -I$(MCULIB)/include -I$(OCM3)/include
-DEFS    = $(CONFIG) -DMCULIB_DEVICE_STM32F103 -DSTM32F103 -DSTM32F1 -D_XOPEN_SOURCE=600 \
+# mculib's debug message log is never read on this port: 256 bytes instead of 1 KB.
+DEFS    = $(CONFIG) -DMESSAGELOG_SIZE=256 -DMCULIB_DEVICE_STM32F103 -DSTM32F103 -DSTM32F1 -D_XOPEN_SOURCE=600 \
           -DGD32F3_NOFPU -DGD32F303CC_NOFPU
-FLAGS   = $(ARCH) -O2 -g -ffast-math -fstack-protector-strong -ffunction-sections -fdata-sections \
+FLAGS   = $(ARCH) $(OPT) -g -ffast-math -fstack-protector-strong -ffunction-sections -fdata-sections \
           -funsigned-char -fwrapv -fno-delete-null-pointer-checks -fno-strict-aliasing \
           -Wall -Wno-unused-function -Werror=implicit-fallthrough $(DEFS) $(INC) -MMD -MP
 CXXONLY = -std=c++17 -fno-exceptions -fno-rtti
@@ -89,9 +104,6 @@ $(OCM3LIB):
 
 clean:
 	rm -rf $(BUILD)
-
-# The menus and analyzer are built for size, which frees almost 9 KB. Sweeping and drawing stay at -O2.
-$(BUILD)/dt/dt_core.c.o: FLAGS += -Os
 
 -include $(OBJS:.o=.d)
 .PHONY: all clean
