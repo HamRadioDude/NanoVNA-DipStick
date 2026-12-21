@@ -116,6 +116,7 @@ void lv_fill(int x, int y, int w, int h, uint16_t c) { lcd_fill(x, y, w, h, c); 
 void lv_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int scale) { text(x, y, s, fg, bg, scale); }
 int  lv_text_width(const char *s, int scale) { return text_w(s, scale); }
 void lv_capture(int on) { lcd_capture(on); }
+void lv_capture_sink(void (*win)(int, int, int, int), void (*run)(uint16_t, uint32_t)) { lcd_capture_sink(win, run); }
 
 /* PA5 is also DAC channel 2: full on as a plain output, below that an analog level. */
 void lv_backlight(int percent)

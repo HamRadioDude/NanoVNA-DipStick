@@ -180,6 +180,15 @@ is outside that area and DipStick never writes there.
 - **A message instead of the menu** ("No reference clock"): the USB console
   still answers; `bootloader` gets you back.
 
+## Screenshot without a computer
+
+Hold the jog's push for 2 seconds, on any screen: the screen is written to the
+card's SCREENS folder as SHOT0001.BMP, SHOT0002.BMP and so on (320 x 480, 16 bits),
+and a short message says so. (A push held 0.6 to 2 seconds is "back", acted on when
+you let go.) The picture is not read back from the panel, which cannot be done: the
+screen is drawn again with the panel left alone, and what is drawn goes into the
+file (`bmp.c`, `shot.c`). The console command `shot` does the same.
+
 ## USB console
 
 A serial port (it reports itself as AetherVNA's, since that code is unchanged).
