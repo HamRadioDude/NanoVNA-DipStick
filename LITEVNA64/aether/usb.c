@@ -269,7 +269,8 @@ static void usb_restart(void)
     USB_CFG = 0x0000;                                /* pull-up on: connect */
     n_restart++; restart_run++;
 }
-void usb_poll(void)
+static uint8_t ep0_seen;
+static void usb_poll_once(void)
 {
     if (enum_wd && !configured && ms_ticks - enum_t > 1500) {
         enum_wd = 0;
@@ -311,6 +312,7 @@ void usb_poll(void)
     int ep = ists & 0x0F;
     uint16_t r = USB_EPT(ep);
     if (ep == 0) {
+        ep0_seen = 1;
         if (r & EP_CTR_TX) {
             ep_clear(0, EP_CTR_TX);
             if (pending_addr) { USB_DEVADDR = 0x80 | pending_addr; pending_addr = 0; }
@@ -341,6 +343,24 @@ void usb_poll(void)
         if (!line_ready) ep_set_rx(2, RX_VALID);         /* else NAK until the line has run */
     } else if (ep == 3 && (r & EP_CTR_TX)) {
         ep_clear(3, EP_CTR_TX);
+    }
+}
+
+/* Windows sends control requests back to back when it opens or sets up the
+ * port. The main loop may be 20 ms away (a measurement), which is too late:
+ * the second request was refused with STALL ("Cannot configure port").
+ * So after anything on endpoint 0, stay here until it has been quiet for
+ * 3 ms (30 ms at the most). 48 MHz core clock: 48000 cycles per ms. */
+void usb_poll(void)
+{
+    ep0_seen = 0;
+    usb_poll_once();
+    if (!ep0_seen) return;
+    uint32_t start = DWT_CYCCNT, last = start;
+    while (DWT_CYCCNT - last < 3u * 48000u && DWT_CYCCNT - start < 30u * 48000u) {
+        ep0_seen = 0;
+        usb_poll_once();
+        if (ep0_seen) last = DWT_CYCCNT;
     }
 }
 
