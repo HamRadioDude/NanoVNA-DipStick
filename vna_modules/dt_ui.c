@@ -117,6 +117,9 @@ static void dt_fv2_set_lcd(const uint8_t id[3]) {
 // listed (their code stays as is); they reuse S_COUNT's number on, so every index
 // stays inside M.items[].
 enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_SCREEN, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
+#elif defined(DT_LITEVNA)
+// LiteVNA 64: V2_2's entries, plus a dimmable backlight (lv_backlight in LITEVNA64/board.c).
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_GEN = S_COUNT, S_BACKUP, S_RESTORE };
 #elif defined(DT_V2)
 // V2_2: no dimmable backlight, no SD card, no H4 generator chip: those entries
 // sit past S_COUNT, so they are never listed (their code stays as is). They
@@ -1849,7 +1852,7 @@ static void dt_select(void) {
     switch (U.sel) {
       case S_THEME:  DT_CFG_THEME = (DT_CFG_THEME & 0xF0) | ((DT_THEME_IDX + 1) % DT_THEME_COUNT); break;
       case S_BRIGHT: config._brightness = config._brightness >= 100 ? 25 : config._brightness + 25 - config._brightness % 25;
-#ifdef __LCD_BRIGHTNESS__
+#if defined(__LCD_BRIGHTNESS__) || defined(DT_LITEVNA)
                      lcd_setBrightness(config._brightness);
 #endif
                      break;
