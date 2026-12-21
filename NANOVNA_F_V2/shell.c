@@ -65,7 +65,11 @@ static uint16_t sh_n = 101;
 #else
 #define SH_KEPT_CH 2
 #endif
+#ifdef SH_KEPT_SHARED                    /* the includer lends the memory (the DeepVNA: its calibration backup, 64 KB RAM) */
+#define sh_kept (*(float (*)[SH_KEPT_CH][SH_KEEP][2])(void *)(SH_KEPT_SHARED))
+#else
 static float   sh_kept[SH_KEPT_CH][SH_KEEP][2];   /* the last scan of up to SH_KEEP points */
+#endif
 static uint16_t sh_kept_n;               /* 0: none, frequencies and data are the screen's sweep */
 static uint32_t sh_kept_f0, sh_kept_f1;
 
@@ -135,6 +139,9 @@ static void sh_cmd_scan(const char *a) {
   }
   if (!sh_range_ok(f0, f1, n) || mask > 7) { sh_puts("range: 50000 to 3000000000 Hz, 2 to 1024 points, mask 0 to 7\r\n"); return; }
   int keep = n <= SH_KEEP;
+#ifdef SH_KEPT_FREE
+  if (!SH_KEPT_FREE()) keep = 0;                       /* the lent memory is in use: the scan is still sent, just not kept */
+#endif
   sh_kept_n = 0;                                       /* nothing half-done is left for data */
   for (unsigned i = 0; i < n; i++) {
     uint32_t f = sh_point(f0, f1, n, i);

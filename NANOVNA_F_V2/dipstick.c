@@ -384,8 +384,11 @@ static bool dt_osl_saved_matches(int slot) {
 #endif
 static int dt_import_old_cal(void) { return 0; }    // nothing from another firmware to bring in
 
-static void dt_results_write(const void *buf) {
-  if (flash2_erase(RESULTS_ADDR, FLASH2_SECTOR)) flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE);
+// Saved Results' page. True when flash holds what was written (read back: robiaman's #241 reports a
+// failed save instead of showing a result that is not there)
+static bool dt_results_write(const void *buf) {
+  if (!flash2_erase(RESULTS_ADDR, FLASH2_SECTOR) || !flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE)) return false;
+  return memcmp((const void *)RESULTS_ADDR, buf, DT_RESULTS_SIZE) == 0;
 }
 #define DT_SAVED_AREA ((const dt_saved_t *)RESULTS_ADDR)
 #define DT_SAVED_WRITE(buf) dt_results_write(buf)
@@ -533,6 +536,16 @@ static void cal_interpolate(freq_t f, float c[3][2]) { cal_interpolate_terms(f, 
 static bool dt_s21_wanted(void);
 static bool s21_force;
 #endif
+#ifdef DT_DEEPVNA
+// One reading, tried up to three times before it counts as failed (robiaman's #241: one bad
+// block of samples should not throw away the whole sweep). rf_measure restarts the receiver
+// itself when it has stalled.
+static int dt_read_retry(int (*fn)(cf_t *, uint32_t), cf_t *g) {
+  for (int t = 0; t < 3; t++)
+    if (fn(g, sweep_nsamp) && isfinite(g->re) && isfinite(g->im)) return 1;
+  return 0;
+}
+#endif
 // One sweep into measured[0] (and, with PORT 2, measured[1]). Returns false if a key or touch cut it short.
 static bool sweep(bool break_on_operation) {
 #ifdef DT_DEEPVNA
@@ -554,7 +567,7 @@ static bool sweep(bool break_on_operation) {
     cf_t g;
     rf_set_freq(f);
 #ifdef DT_DEEPVNA
-    if (!rf_measure_s11(&g, sweep_nsamp) || !isfinite(g.re) || !isfinite(g.im)) return false;
+    if (!dt_read_retry(rf_measure_s11, &g)) return false;
 #else
     rf_measure_s11(&g, sweep_nsamp);
 #endif
@@ -574,7 +587,7 @@ static bool sweep(bool break_on_operation) {
 #ifdef DT_S21
     if (s21) {
       cf_t t;
-      if (!rf_measure_s21(&t, sweep_nsamp) || !isfinite(t.re) || !isfinite(t.im)) return false;
+      if (!dt_read_retry(rf_measure_s21, &t)) return false;
       float u[2] = {t.re, t.im};
       if (s21_apply) {                               // S21a = (S21m - Ex) * Et (Et kept inverted), as the H4
         float e[2][2];
@@ -1055,7 +1068,11 @@ static int sh_measure(uint32_t hz, int mask, float s11[2], float s21[2]) {
   int ok = 1;
   rf_set_freq(hz);
   if (mask & 2) {
+#ifdef DT_DEEPVNA
+    ok = dt_read_retry(rf_measure_s11, &g);
+#else
     ok = rf_measure_s11(&g, sweep_nsamp);
+#endif
     s11[0] = g.re; s11[1] = g.im;
     if ((cal_status & CALSTAT_APPLY) && hz >= cal_frequency0 && hz <= cal_frequency1) {
       float c[3][2];
@@ -1069,7 +1086,7 @@ static int sh_measure(uint32_t hz, int mask, float s11[2], float s21[2]) {
   s21[0] = 0; s21[1] = 0;
   if (ok && (mask & 4) && hz <= DT_S21_MAX_HZ) {
     cf_t t;
-    if (!rf_measure_s21(&t, sweep_nsamp) || !isfinite(t.re) || !isfinite(t.im)) return 0;
+    if (!dt_read_retry(rf_measure_s21, &t)) return 0;
     float u[2] = {t.re, t.im};
     if ((cal_status & CALSTAT_APPLY) && (cal_status & CALSTAT_ET) && hz >= cal_frequency0 && hz <= cal_frequency1) {
       float e[2][2];

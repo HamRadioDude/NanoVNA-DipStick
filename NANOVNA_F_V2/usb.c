@@ -40,6 +40,8 @@
 #define USB_NOW_MS()   now_ms()
 #ifdef DT_FV2_REVC                  /* Rev.C, GD32F103VET6 (chrismyers2000): */
 #define USB_ON_CRYSTAL (cpu_hz == 72000000u)
+#elif defined(DT_DEEPVNA)           /* DeepVNA 101 HW3.2: 12.288 MHz crystal x 6 */
+#define USB_ON_CRYSTAL (cpu_hz == 73728000u)
 #else
 #define USB_ON_CRYSTAL (cpu_hz == 168000000u)
 #endif
@@ -53,7 +55,10 @@
 /* 48 MHz for the port. Rev.D (Artery): 168 MHz / 3.5, bit 27 set and bits 23:22 clear. Rev.C (GD32): the
    72 MHz PLL / 1.5, bits 23:22 clear; bit 27 is PLLMF[4] there and must not be touched (chrismyers2000). */
 #ifndef USB_CLOCK_SETUP
-#ifdef DT_FV2_REVC
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
+/* DeepVNA 101: the PLL / 1.5 as well, exactly as its stock 1.0.5 sets it (HAL UsbClockSelection 0,
+   PLL x 6): 73.728 / 1.5 = 49.152 MHz, 2.4 % fast, which is what the stock firmware's own USB port runs on.
+   The DeepVNA's clock is fixed by its audio codec's 48 kHz, so there is no exact 48 MHz to be had from it. */
 #define USB_CLOCK_SETUP() (USB_CLK_CFG = USB_CLK_CFG & ~(3u << 22))
 #else
 #define USB_CLOCK_SETUP() (USB_CLK_CFG = (USB_CLK_CFG & ~(3u << 22)) | (1u << 27))
@@ -62,8 +67,12 @@
 /* The D+ pull-up that tells the PC a device is there. Rev.D: inside the chip (USBCFG bit 1, 0 = on).
    Rev.C: switched by PC10, high = on, as the stock firmware does (docs/fv2-stock-shell/README.md). */
 #ifndef USB_PULLUP
-#ifdef DT_FV2_REVC
+#if defined(DT_FV2_REVC)
 #define USB_PULLUP(on) do { if (on) PIN_HI(GPIOC, 10); else PIN_LO(GPIOC, 10); } while (0)
+#elif defined(DT_DEEPVNA) && !defined(DT_HOST_TEST)
+/* DeepVNA 101: PC10 as well, high = on (the maker's source: MY_USBDP_IO_Init, push-pull). Made an
+   output here, not left to whatever the bootloader set. */
+#define USB_PULLUP(on) do { if (on) PIN_HI(GPIOC, 10); else PIN_LO(GPIOC, 10); pin_mode(GPIOC, 10, PM_OUT2); } while (0)
 #else
 #define USB_PULLUP(on) USB_WR(USBCFG, (on) ? (USB_RD(USBCFG) & ~2u) : (USB_RD(USBCFG) | 2u))
 #endif
