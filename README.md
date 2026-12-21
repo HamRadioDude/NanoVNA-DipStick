@@ -195,8 +195,11 @@ velocity factor. Handy for odd or home-made transmission lines.
 - **Update mode**: Menu → Settings → Firmware (press twice), or hold the jog
   button in while switching on.
 - **Calibrations** already saved on your H aren't erased. DipStick Lite uses
-  calibration slots 0 (HF ALL, 1.5 to 31 MHz), 1 (VHF/UHF) and 2 (LoRa/33cm);
+  calibration slots 0 (HF ALL, 1.5 to 31 MHz), 1 (VHF/UHF), 2 (LoRa/33cm),
+  3 (ADS-B, 940 to 1120 MHz) and 4 (23cm, 1210 to 1330 MHz);
   calibrate each range you use before trusting a reading.
+- **23cm calibration:** Menu → Calibrate → **23cm**, then OPEN, SHORT, LOAD. It
+  covers the whole 23cm view, 1240 to 1300 MHz and 30 MHz each side.
 - **Screen** and **Jog** under Settings turn the picture the other way up or
   reverse the jog, if your H is built differently.
 - **Sweep points:** 101 per sweep (Antenna Check, SWR Chart, Cable Check, Coax
