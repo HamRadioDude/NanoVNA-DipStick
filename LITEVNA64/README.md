@@ -8,8 +8,9 @@ own size, so they are drawn one to one in the H4's fonts.
 The LiteVNA ships with closed firmware. This port stands on
 [AetherVNA](https://github.com/aethersdr/AetherVNA), the AetherSDR project's
 clean-room open firmware for the LiteVNA 64: its start-up code, USB, signal
-sources, sampling and screen driver are used here unchanged (`aether/`), and
-DipStick takes the place of AetherVNA's own screens. See
+sources, sampling and screen driver are used here (`aether/`) with one small
+change, a switch that skips the PORT 2 part of each reading, which DipStick does
+not use. DipStick takes the place of AetherVNA's own screens. See
 [issue #25](https://github.com/HamRadioDude/NanoVNA-DipStick/issues/25).
 
 **Status: V0.1 has run on three real units**, labelled HW version 64-0.3.1
@@ -89,7 +90,7 @@ firmware* first.
 2. Put the unit in its bootloader: switch it on with the jog pressed in (the
    screen stays blank), or from a running DipStick use Settings > Firmware
    update, or the `bootloader` console command.
-3. Send `LiteVNA64_DipStick-V0.1-test1.bin` (on the
+3. Send `LiteVNA64_DipStick-V0.1-test2.bin` (on the
    [Releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases), or build it, below). `lv_flash.py` here does it from
    Windows, Linux or macOS (Python 3 with pyserial); it sends the same bytes
    as the open NanoVNA V2 project's `bootload_firmware.py`, checks that the
@@ -97,8 +98,8 @@ firmware* first.
    its bootloader:
    ```
    python LITEVNA64/lv_flash.py info  --port COM12
-   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1-test1.bin --dry-run
-   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1-test1.bin
+   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1-test2.bin --dry-run
+   python LITEVNA64/lv_flash.py flash --port COM12 --file LiteVNA64_DipStick-V0.1-test2.bin
    ```
    Any other tool that speaks the NanoVNA V2 update protocol should do as well.
 4. The unit restarts by itself into DipStick.
@@ -180,7 +181,7 @@ Needs only `arm-none-eabi-gcc`.
 sh LITEVNA64/compile.sh        # or: make -C LITEVNA64
 ```
 
-gives `LITEVNA64/build/LiteVNA64_DipStick-V0.1-test1.bin` (about 126 KB; 74 KB
+gives `LITEVNA64/build/LiteVNA64_DipStick-V0.1-test2.bin` (about 126 KB; 74 KB
 of the 96 KB of RAM). If the compiler is not on the PATH, set `CROSS` to its
 prefix, for example `CROSS=~/.platformio/packages/toolchain-gccarmnoneeabi/bin/arm-none-eabi-`.
 
