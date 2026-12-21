@@ -384,12 +384,18 @@ static bool dt_osl_saved_matches(int slot) {
 #endif
 static int dt_import_old_cal(void) { return 0; }    // nothing from another firmware to bring in
 
+#ifdef DT_DEEPVNA
 // Saved Results' page. True when flash holds what was written (read back: robiaman's #241 reports a
 // failed save instead of showing a result that is not there)
 static bool dt_results_write(const void *buf) {
   if (!flash2_erase(RESULTS_ADDR, FLASH2_SECTOR) || !flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE)) return false;
   return memcmp((const void *)RESULTS_ADDR, buf, DT_RESULTS_SIZE) == 0;
 }
+#else
+static void dt_results_write(const void *buf) {
+  if (flash2_erase(RESULTS_ADDR, FLASH2_SECTOR)) flash2_write(RESULTS_ADDR, buf, DT_RESULTS_SIZE);
+}
+#endif
 #define DT_SAVED_AREA ((const dt_saved_t *)RESULTS_ADDR)
 #define DT_SAVED_WRITE(buf) dt_results_write(buf)
 
