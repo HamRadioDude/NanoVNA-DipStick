@@ -2686,6 +2686,9 @@ static void dt_chart_open(int chart) {
 }
 
 static void dt_open_check(void) {
+#ifdef DT_LITEVNA                                  // the LiteVNA 64 for now, as the Tune band line (#381); the other models later
+  U.have = false;                                  // the old sweep's result is not this band's: wait for a new one
+#endif
   if (dt_band >= 0) dt_select_band(dt_band);       // reloads the best calibration for the band
   else dt_enter();
   dt_go(V_CHECK, 0);
@@ -2700,6 +2703,9 @@ static void dt_open_band(int b) {
       if (dt_band_lo(b) >= dt_cal_ranges[i].lo && dt_band_hi(b) <= dt_cal_ranges[i].hi) { sel = i; break; }
     dt_go(V_CAL_SETUP, sel);
   } else {
+#ifdef DT_LITEVNA
+    U.have = false;                                // best SWR, dip and width of the band swept before are not this band's
+#endif
     dt_select_band(b);
     dt_go(V_CHECK, 0);
   }
