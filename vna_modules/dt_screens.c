@@ -582,7 +582,11 @@ static void build_check(const dt_model_t *m) {
     row(y, rh, DT_SMALL ? "TARGET" : "TARGET (TAP TO TYPE)", tv, T->accent_text); y += rh;
   }
   // MODE is a sub of TARGET: indented, snaps the target into that band-plan segment
+#ifdef DT_LITEVNA
+  row_at(y, DT_CHECK_MODE_H, 32, m->mode_label ? m->mode_label : DT_SMALL ? "MODE" : "MODE (TAP OR PUSH)", m->mode ? m->mode : "-", T->accent_text); y += DT_CHECK_MODE_H;
+#else
   row_at(y, DT_CHECK_MODE_H, 32, DT_SMALL ? "MODE" : "MODE (TAP OR PUSH)", m->mode ? m->mode : "-", T->accent_text); y += DT_CHECK_MODE_H;
+#endif
   // Action row: trim hint
   int ah = DT_SMALL ? 30 : 41;
   if (m->uncal) {
@@ -2056,6 +2060,96 @@ static void build_coaxt(const dt_model_t *m) {
 }
 
 //------------------------------------------------------------------------------
+#ifdef DT_LITEVNA
+//------------------------------------------------------------------------------
+// FPV 5.8 GHz channel table: five bands across, eight channels down. A cell shows the
+// frequency and the SWR there, rated as the rest of DipStick does (to 1.5 good, to 2 okay,
+// above that high; the length of the bar under the cell says it too, without color) in the colors Choke Check uses: green, yellow and red; Night keeps its
+// reds and tells the three by brightness. A dot in the corner of the cell marks the EU channels (5725 to 5875 MHz).
+//------------------------------------------------------------------------------
+int dt_chan_at(int x, int y) {
+  int col = (x - DT_CH_X0) / DT_CH_COLW, row = (y - DT_CH_GRID_Y) / DT_CH_PITCH;
+  if (x < DT_CH_X0 || y < DT_CH_GRID_Y || col < 0 || col > 4 || row < 0 || row > 7) return -1;
+  return col * 8 + row;
+}
+
+static dt_color_t ch_color(float swr) {
+  static const dt_color_t pal[DT_THEME_COUNT][3] = {          // [theme][good, okay, high]
+    { DT_RGB(46, 224, 127),  DT_RGB(255, 208, 0),  DT_RGB(255, 82, 70) },
+    { DT_RGB(255, 138, 112), DT_RGB(200, 70, 58),  DT_RGB(150, 52, 43) },
+    { DT_RGB(11, 122, 59),   DT_RGB(170, 110, 0),  DT_RGB(196, 30, 30) },
+    { DT_RGB(46, 224, 127),  DT_RGB(255, 208, 0),  DT_RGB(255, 82, 70) },
+    { DT_RGB(77, 163, 255),  DT_RGB(240, 228, 66), DT_RGB(235, 100, 20) },
+  };
+  int th = (int)(T - dt_themes);
+  return pal[th < DT_THEME_COUNT ? th : 0][swr <= 1.5f ? 0 : swr <= 2.0f ? 1 : 2];
+}
+
+// "R5  5806 MHz" for channel idx
+static char *ch_name(char *p, const dt_model_t *m, int idx) {
+  static const char L[5] = {'A', 'B', 'E', 'F', 'R'};
+  *p++ = L[idx / 8]; *p++ = (char)('1' + idx % 8); *p++ = ' '; *p++ = ' ';
+  p = dt_fmt_uint(p, m->ch_mhz[idx / 8][idx % 8]);
+  return cat(p, " MHz");
+}
+
+static void ch_best(const dt_model_t *m, int y, const char *label, bool eu_only) {
+  int best = -1, same = 0;
+  for (int i = 0; i < 40; i++) {
+    float s = m->ch_swr[i / 8][i % 8];
+    uint16_t f = m->ch_mhz[i / 8][i % 8];
+    if (s <= 0 || (eu_only && (f < 5725 || f > 5875))) continue;
+    int r = (int)(s * 100 + 0.5f), br = best < 0 ? 0 : (int)(m->ch_swr[best / 8][best % 8] * 100 + 0.5f);
+    if (best < 0 || r < br) { best = i; same = 0; }
+    else if (r == br) same++;                        // as good as the shown one, to the two decimals shown
+  }
+  dt_text(14, y + 4, &dt_font_small, T->muted, DT_LEFT, label);
+  if (best < 0) { dt_text(100, y + 2, &dt_font_bodyb, T->muted, DT_LEFT, "-"); return; }
+  float s = m->ch_swr[best / 8][best % 8];
+  char b[24];
+  char *p = ch_name(b, m, best);
+  if (same) { *p++ = ' '; *p++ = ' '; *p++ = '+'; p = dt_fmt_uint(p, (uint32_t)same); *p = 0; }   // "+1": one more as good
+  dt_text(100, y + 2, &dt_font_bodyb, T->strong, DT_LEFT, dt_strdup(b));
+  dt_fmt_fixed(b, s, 2);
+  dt_text(DT_W - 14, y + 2, &dt_font_bodyb, ch_color(s), DT_RIGHT, dt_strdup(b));
+}
+
+static void build_channels(const dt_model_t *m) {
+  static const char *const L[5] = {"A", "B", "E", "F", "R"};
+  int y = DT_STATUS_H + 4;
+  ch_best(m, y, "BEST", false);
+  ch_best(m, y + 22, "BEST EU", true);
+  dt_hline(14, DT_CH_COLS_Y - 3, DT_W - 28, 1, T->rule);
+  for (int b = 0; b < 5; b++)
+    dt_text(DT_CH_X0 + b * DT_CH_COLW + (DT_CH_COLW - 2) / 2, DT_CH_COLS_Y + 1, &dt_font_bodyb, T->accent_text, DT_CENTER, L[b]);
+  for (int i = 0; i < 8; i++) {                                       // channel numbers
+    char n[2] = { (char)('1' + i), 0 };
+    dt_text(5, DT_CH_GRID_Y + i * DT_CH_PITCH + (DT_CH_PITCH - 2 - dt_font_bodyb.height) / 2, &dt_font_bodyb, T->accent_text, DT_LEFT, dt_strdup(n));
+  }
+  for (int b = 0; b < 5; b++)
+    for (int i = 0; i < 8; i++) {
+      int idx = b * 8 + i;
+      int x = DT_CH_X0 + b * DT_CH_COLW, cy = DT_CH_GRID_Y + i * DT_CH_PITCH, w = DT_CH_COLW - 2, h = DT_CH_PITCH - 2;
+      uint16_t mhz = m->ch_mhz[b][i];
+      bool eu = mhz >= 5725 && mhz <= 5875;
+      float s = m->ch_swr[b][i];
+      dt_rect(x, cy, w, h, T->panel);
+      if (eu) dt_rect(x + w - 8, cy + 3, 5, 5, T->text);               // EU channels carry a dot in the corner
+      if (s > 0) dt_rect(x, cy + h - 4, s <= 1.5f ? w : s <= 2.0f ? w * 3 / 5 : w * 3 / 10, 4, ch_color(s));   // the rating, along the foot: long is good, short is high
+      if (idx == m->ch_sel) dt_frame(x - 1, cy - 1, w + 2, h + 2, 2, T->accent);
+      char b1[8];
+      dt_fmt_uint(b1, mhz);
+      dt_text(x + w / 2, cy + 4, &dt_font_body, eu ? T->strong : T->muted, DT_CENTER, dt_strdup(b1));
+      if (s > 0) {
+        if (s < 9.995f) dt_fmt_fixed(b1, s, 2); else { b1[0] = 'H'; b1[1] = 'I'; b1[2] = 0; }
+        dt_text(x + w / 2, cy + 4 + dt_font_body.height, &dt_font_small, ch_color(s), DT_CENTER, dt_strdup(b1));
+      }
+      if (idx == m->ch_target) dt_rect(x + 3, cy + 3, 6, 6, T->accent);   // the target is on this one
+    }
+  dt_text(14, DT_KEYS_Y - 19, &dt_font_small, T->muted, DT_LEFT, "Dot: EU, 5725-5875 MHz.  Square: target.");
+}
+#endif
+
 void dt_screen_build(const dt_model_t *m) {
   T = &dt_themes[m->theme < DT_THEME_COUNT ? m->theme : 0];
   dt_gfx_begin(T->bg);
@@ -2078,6 +2172,9 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
 #ifdef DT_S21
     case DT_SCR_FILTER:   status_bar(m); build_filter(m); break;
+#endif
+#ifdef DT_LITEVNA
+    case DT_SCR_CHANNELS: status_bar(m); build_channels(m); soft_keys(m); break;
 #endif
   }
 }
