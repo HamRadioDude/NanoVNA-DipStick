@@ -3505,7 +3505,7 @@ static void dt_touch(int lx, int ly) {
     if (dt_list_len() * row_h > DT_KEYS_Y - DT_STATUS_H) row_h = (DT_KEYS_Y - DT_STATUS_H) / dt_list_len();
     int i = (y - DT_STATUS_H) / row_h;
     if (i < dt_list_len()) {
-#ifndef DT_V2                                        // the H4 first; the ports get it with their next builds
+#if !defined(DT_V2) || defined(DT_LITEVNA)             // the H4 first; the ports get it with their next builds
       if (i != U.sel) {                              // a tap on another row: "press again" does not follow it (#228)
         U.del_armed = 0; U.sd_armed = 0; U.sd_msg = NULL; U.dfu_armed = 0; U.cal_armed = 0;
 #ifdef DT_CAL_EVERYTHING
