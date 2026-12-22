@@ -181,12 +181,22 @@ static const dt_calrange_t dt_cal_ranges[] = {
   {"1-3 GHz",   "1\x83" "3 GHz",       1000000000U, 3000000000U, 3},   // 23cm, ADS-B, 2.4 GHz
 #ifdef DT_FREQ64
   {"3-6.3 GHz", "3\x83" "6.3 GHz",     3000000000ULL, 6300000000ULL, 4},   // 5 GHz Wi-Fi and the top of the LiteVNA 64
+#ifdef DT_CAL_EVERYTHING
+  {"EVERYTHING", "1.5\x83" "1000 MHz", 1500000, 1000000000, 5},    // the rough one (slot 5: a band's until it is calibrated)
+#endif
 #endif
 #endif
 #endif
 };
 #ifdef DT_FREQ64
+#ifdef DT_CAL_EVERYTHING
+#define DT_CAL_PRESETS 6
+#define DT_CAL_WIDE    5                       // the accurate ranges: HF ALL to 3-6.3 GHz
+#define DT_CAL_SEL_BAND DT_CAL_PRESETS
+#define DT_CAL_EXACT(range) ((range) >= DT_CAL_WIDE)
+#else
 #define DT_CAL_PRESETS 5
+#endif
 #else
 #define DT_CAL_PRESETS 4
 #endif
@@ -1937,7 +1947,9 @@ static void dt_cal_clear(void) {
   if (!U.clr_armed) { U.clr_armed = 1; return; }
   U.clr_armed = 0;
   caldata_clear(sl);
+#ifndef DT_V2
   dt_install_starters();
+#endif
   if (dt_band >= 0) dt_select_band(dt_band);       // what was in use may be the one just removed
   else { int any = dt_any_cal_slot(); if (any >= 0) load_properties(any); else cal_status &= ~CALSTAT_APPLY; }
   U.have = false;
