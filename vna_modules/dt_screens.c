@@ -75,12 +75,29 @@ char *dt_fmt_fixed(char *p, float v, int decimals) {
 
 static char *cat(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
 
-char *dt_fmt_freq(char *p, uint32_t hz) {
+char *dt_fmt_freq(char *p, dt_hz_t hz) {
+#ifdef DT_FREQ64
+  if (hz >= 1000000000) { p = dt_fmt_fixed(p, hz / 1e9f, 3); return cat(p, " GHz"); }   // 1.296 GHz, 5.800 GHz
+#endif
   if (hz >= 1000000) { p = dt_fmt_fixed(p, hz / 1e6f, hz >= 100000000 ? 2 : 3); return cat(p, " MHz"); }
   if (hz >= 1000)    { p = dt_fmt_fixed(p, hz / 1e3f, hz >= 100000 ? 0 : 1);    return cat(p, " kHz"); }
-  p = dt_fmt_uint(p, hz);
+  p = dt_fmt_uint(p, (uint32_t)hz);
   return cat(p, " Hz");
 }
+
+#ifdef DT_FREQ64
+// A frequency for the marker lines: "14.2000 MHz", and from 1 GHz up "4.6000 GHz"
+static char *fmt_mark(char *b, dt_hz_t f) {
+  if (f >= 1000000000) return cat(dt_fmt_fixed(b, f / 1e9f, 4), " GHz");
+  return cat(dt_fmt_fixed(b, f / 1e6f, f < 100000000U ? (DT_SMALL ? 3 : 4) : 3), " MHz");
+}
+// Two edges, "4.370 " NDASH " 4.830 GHz" from 1 GHz up, else as before: MHz, `dec` decimals under 100 MHz
+static char *fmt_edges(char *b, dt_hz_t lo, dt_hz_t hi, int dec) {
+  if (hi >= 1000000000) { b = dt_fmt_fixed(b, lo / 1e9f, 3); b = cat(b, " " NDASH " "); return cat(dt_fmt_fixed(b, hi / 1e9f, 3), " GHz"); }
+  b = dt_fmt_fixed(b, lo / 1e6f, lo < 100000000U ? dec : 2); b = cat(b, " " NDASH " ");
+  return cat(dt_fmt_fixed(b, hi / 1e6f, hi < 100000000U ? dec : 2), " MHz");
+}
+#endif
 
 //------------------------------------------------------------------------------
 // Shared pieces
@@ -460,7 +477,19 @@ static void build_owner(const dt_model_t *m) { (void)m; }
 #define G_W 296
 #define G_H 92
 
-static int graph_x(const dt_model_t *m, uint32_t f) {
+#ifdef DT_FREQ64
+// Chart axis ends: MHz with three decimals, or GHz from 1 GHz up. Whole numbers, so 6.3 GHz does not
+// come out as 6300.001 from float rounding.
+static bool axis_ghz(const dt_model_t *m) { return m->f0 >= 1000000000; }
+static char *axis_fmt(char *p, dt_hz_t hz, bool ghz) {
+  uint32_t u = ghz ? (uint32_t)((hz + 500000) / 1000000) : (uint32_t)((hz + 500) / 1000);   // MHz or kHz
+  p = dt_fmt_uint(p, u / 1000); *p++ = '.';
+  uint32_t f = u % 1000; *p++ = (char)('0' + f / 100); *p++ = (char)('0' + f / 10 % 10); *p++ = (char)('0' + f % 10); *p = 0;
+  return p;
+}
+#endif
+
+static int graph_x(const dt_model_t *m, dt_hz_t f) {
   if (m->f1 <= m->f0) return G_X;
   if (f < m->f0) f = m->f0;
   if (f > m->f1) f = m->f1;
@@ -594,7 +623,7 @@ static void build_check(const dt_model_t *m) {
       dt_text(DT_W - 14, y + 7, &dt_font_small, T->muted, DT_RIGHT, "dip is outside");
       dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, "the sweep");
     } else if (dir) {
-      uint32_t diff = m->f_dip > m->target ? m->f_dip - m->target : m->target - m->f_dip;
+      dt_hz_t diff = m->f_dip > m->target ? m->f_dip - m->target : m->target - m->f_dip;
       char *p = cat(b2, "dip is "); dt_fmt_freq(p, diff);
       dt_text(DT_W - 14, y + 7, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b2));
       dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, dir < 0 ? "below target" : "above target");
@@ -634,7 +663,7 @@ static void build_check(const dt_model_t *m) {
   if (m->ref_curve && m->ref_n >= 2) {             // saved result, thin and muted under the live curve
     int16_t *pts = dt_pts;
     for (int i = 0; i < m->ref_n; i++) {
-      pts[2 * i] = graph_x(m, m->ref_f0 + (uint32_t)((uint64_t)(m->ref_f1 - m->ref_f0) * i / (m->ref_n - 1)));
+      pts[2 * i] = graph_x(m, m->ref_f0 + (dt_hz_t)((uint64_t)(m->ref_f1 - m->ref_f0) * i / (m->ref_n - 1)));
       pts[2 * i + 1] = graph_y(m->ref_curve[i] / 100.0f);
     }
     dt_polyline(pts, m->ref_n, 1, T->text);
@@ -648,10 +677,20 @@ static void build_check(const dt_model_t *m) {
     dt_polyline(pts, m->curve_n, 2, T->trace_color);
   }
   if (ok) dt_vline(graph_x(m, m->f_dip) - 1, G_Y, G_H, 2, T->strong);
+#ifdef DT_FREQ64
+  bool ghz = axis_ghz(m);
+  axis_fmt(b1, m->f0, ghz);
+  axis_fmt(b2, m->f1, ghz);
+#else
   dt_fmt_fixed(b1, m->f0 / 1e6f, 3);
   dt_fmt_fixed(b2, m->f1 / 1e6f, 3);
+#endif
   dt_text(G_X, G_Y + G_H + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b1));
+#ifdef DT_FREQ64
+  dt_text(DT_W / 2, G_Y + G_H + 4, &dt_font_small, T->muted, DT_CENTER, ghz ? "GHz" : "MHz");
+#else
   dt_text(DT_W / 2, G_Y + G_H + 4, &dt_font_small, T->muted, DT_CENTER, "MHz");
+#endif
   dt_text(G_X + G_W, G_Y + G_H + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b2));
 #endif
 }
@@ -1252,9 +1291,16 @@ static void chart_frame(const dt_model_t *m) {
   }
   dt_frame(x0, y0, w, h, 1, T->border);
   char b[16];
+#ifdef DT_FREQ64
+  bool ghz = axis_ghz(m);
+  axis_fmt(b, m->f0, ghz); dt_text(x0, y0 + h + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
+  dt_text(DT_W / 2, y0 + h + 4, &dt_font_small, T->muted, DT_CENTER, ghz ? "GHz" : "MHz");
+  axis_fmt(b, m->f1, ghz); dt_text(x0 + w, y0 + h + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b));
+#else
   dt_fmt_fixed(b, m->f0 / 1e6f, 3); dt_text(x0, y0 + h + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
   dt_text(DT_W / 2, y0 + h + 4, &dt_font_small, T->muted, DT_CENTER, "MHz");
   dt_fmt_fixed(b, m->f1 / 1e6f, 3); dt_text(x0 + w, y0 + h + 4, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(b));
+#endif
 }
 
 static void chart_marker(const dt_model_t *m) {
@@ -1438,8 +1484,12 @@ static void build_chart(const dt_model_t *m) {
     if (m->s21_need) { s21_need(m, y + 12); soft_keys(m); return; }
     dt_text(18, y + 6, &dt_font_small, T->muted, DT_LEFT, "MARKER");
     if (ok) {
-      char *p = dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? 4 : 3);
+#ifdef DT_FREQ64
+      char *p = fmt_mark(b1, m->mk_f);
+#else
+      char *p = dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? (DT_SMALL ? 3 : 4) : 3);
       cat(p, " MHz");
+#endif
       dt_text(18, y + 22, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b1));
       bool gain = m->loss_mk > DB_GAIN, deep = m->loss_mk < -60.0f;   // deep: past what the H4 can tell from nothing
       dt_text(DT_W - 14, y + 6, &dt_font_small, T->muted, DT_RIGHT, gain ? "GAIN" : deep ? "LOSS, AT LEAST" : "LOSS");
@@ -1460,8 +1510,12 @@ static void build_chart(const dt_model_t *m) {
 #endif
   dt_text(18, y + 6, &dt_font_small, T->muted, DT_LEFT, "MARKER");
   if (ok) {
+#ifdef DT_FREQ64
+    char *p = fmt_mark(b1, m->mk_f);
+#else
     char *p = dt_fmt_fixed(b1, m->mk_f / 1e6f, m->mk_f < 100000000U ? (DT_SMALL ? 3 : 4) : 3);
     cat(p, " MHz");
+#endif
     dt_text(18, y + ty, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b1));
     if (m->swr < 9.995f) dt_fmt_fixed(b2, m->swr, 2); else strcpy(b2, "HI");
     dt_text(DT_W - 14, y + (DT_SMALL ? ty + 6 : 22), DT_SMALL ? &dt_font_big : &dt_font_title, m->swr <= 1.5f ? T->good : m->swr <= 2 ? T->text : T->warn, DT_RIGHT, dt_strdup(b2));
@@ -1546,8 +1600,12 @@ static void build_filter(const dt_model_t *m) {
   if (!m->fl_state || m->fl_busy || m->fl_type == DTM_FILT_NOSIG) { soft_keys(m); return; }
   int rh = 29;
   if (m->fl_type == DTM_FILT_BAND || m->fl_type == DTM_FILT_NOTCH) {
+#ifdef DT_FREQ64
+    fmt_edges(b1, m->fl_lo, m->fl_hi, 3);
+#else
     p = dt_fmt_fixed(b1, m->fl_lo / 1e6f, m->fl_lo < 100000000U ? 3 : 2); p = cat(p, " " NDASH " ");
     p = dt_fmt_fixed(p, m->fl_hi / 1e6f, m->fl_hi < 100000000U ? 3 : 2); cat(p, " MHz");
+#endif
     row(y, rh, m->fl_type == DTM_FILT_BAND ? "PASSES" : "BLOCKS", dt_strdup(b1), T->text); y += rh;
     dt_fmt_freq(b1, m->fl_hi - m->fl_lo);
     row(y, rh, "WIDTH AT 3 dB", dt_strdup(b1), T->text); y += rh;
@@ -1564,7 +1622,11 @@ static void build_filter(const dt_model_t *m) {
     p = fmt_db(b1, m->fl_peak, false);
     row(y, rh, "LEAST LOSS", dt_strdup(b1), T->text); y += rh;
   } else {                                            // flat: a cable, an attenuator or an amplifier
+#ifdef DT_FREQ64
+    fmt_edges(b1, m->fl_lo, m->fl_hi, 2);
+#else
     p = dt_fmt_fixed(b1, m->fl_lo / 1e6f, 2); p = cat(p, " " NDASH " "); p = dt_fmt_fixed(p, m->fl_hi / 1e6f, 2); cat(p, " MHz");
+#endif
     row(y, rh, "THE SAME WITHIN 3 dB", dt_strdup(b1), T->text); y += rh;
   }
   // What it does to half, twice and three times your frequency
@@ -1896,7 +1958,11 @@ static void build_keypad(const dt_model_t *m) {
   const char *t = m->kp_text && *m->kp_text ? m->kp_text : NULL;
   dt_text(DT_W - 18, y + 10, &dt_font_title, t ? T->strong : T->muted, DT_RIGHT, t ? t : "0");
   if (m->kp_err) dt_text(18, y + h - 24, &dt_font_body, T->warn, DT_LEFT, m->kp_err);
+#ifdef DT_FREQ64
+  else dt_text(18, y + h - 24, &dt_font_small, T->muted, DT_LEFT, "Type it, then press kHz, MHz or GHz");
+#else
   else dt_text(18, y + h - 24, &dt_font_small, T->muted, DT_LEFT, "Type it, then press kHz or MHz");
+#endif
   // Keys
   for (int i = 0; i < 12; i++) {
     int c = i % 3, r = i / 3;
