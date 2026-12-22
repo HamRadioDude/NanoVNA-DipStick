@@ -219,9 +219,16 @@ static const struct { const char *name, *span; uint8_t first, count; } dt_groups
   {"LoRa / ISM",     "433 \x80 868 \x80 915", DT_BAND_LORA_FIRST, DT_BAND_SVC_FIRST - DT_BAND_LORA_FIRST},
 #ifdef DT_BAND_MW_FIRST
   {"Other services", "Air \x80 Marine \x80 GMRS \x80 CB", DT_BAND_SVC_FIRST, DT_BAND_MW_FIRST - DT_BAND_SVC_FIRST},
+#ifdef DT_BAND_RC_FIRST
+  {"Microwave",      "13cm \x83 5.8 GHz", DT_BAND_MW_FIRST, DT_BAND_RC_FIRST - DT_BAND_MW_FIRST},
+  {"RC / FPV",       "433 \x83 5.8 GHz",  DT_BAND_RC_FIRST, DT_BAND_COUNT - DT_BAND_RC_FIRST},
+};
+#define DT_GROUPS 6
+#else
   {"Microwave",      "13cm \x83 5.8 GHz", DT_BAND_MW_FIRST, DT_BAND_COUNT - DT_BAND_MW_FIRST},
 };
 #define DT_GROUPS 5
+#endif
 #else
   {"Other services", "Air \x80 Marine \x80 GMRS \x80 CB", DT_BAND_SVC_FIRST, DT_BAND_COUNT - DT_BAND_SVC_FIRST},
 };
@@ -499,7 +506,12 @@ _Static_assert(DT_RESULTS_SIZE <= sizeof spi_buffer, "spi_buffer holds the page 
 // It takes the second for the end of the saved list, so it shows the results before that one.
 #define DT_BAND_CFG_CUSTOM   31
 #define DT_SAVED_BAND_CUSTOM 0xFE
+#ifdef DT_BAND_RC_FIRST
+// The power-on band has five bits: bands from index 30 up (the RC / FPV group) are not remembered
+#define dt_band_cfg(b)       ((b) == DT_BAND_CUSTOM ? DT_BAND_CFG_CUSTOM : (b) + 1 < DT_BAND_CFG_CUSTOM ? (b) + 1 : 0)
+#else
 #define dt_band_cfg(b)       ((b) == DT_BAND_CUSTOM ? DT_BAND_CFG_CUSTOM : (b) + 1)
+#endif
 #define dt_saved_band(b)     ((b) == DT_BAND_CUSTOM ? DT_SAVED_BAND_CUSTOM : (b))
 #define dt_saved_index(r)    ((r)->band == DT_SAVED_BAND_CUSTOM ? DT_BAND_CUSTOM : (r)->band)
 #define dt_saved_band_ok(r)  ((r)->band < DT_BAND_COUNT || (r)->band == DT_SAVED_BAND_CUSTOM)
@@ -685,7 +697,12 @@ static const char *dt_help_text(uint8_t view) {
 #endif
                           "#TRIMMING\nSHORTEN: the dip is below your target, so the antenna is too long. LENGTHEN: it is too short.\n"
                           "#KEYS\nThe arrows step bands, BAND opens the list, SAVE keeps the result to compare later.";
-  case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\nGROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
+  case V_MULTI:    return "#MULTI-BAND SCAN\nSweeps every band of a group, one at a time, and shows the best SWR and its frequency in each. Good for fan dipoles, EFHWs and verticals.\n"
+#ifdef DT_BAND_RC_FIRST
+                          "GROUP steps through the groups of bands. Select a band to open it in Antenna Check.";
+#else
+                          "GROUP picks HF, VHF/UHF, LoRa or other services. Select a band to open it in Antenna Check.";
+#endif
   case V_COAXT:    return "#COAX TEST\nMeasures a cable's impedance (Z0) and, if you know its real length, its velocity factor (VF). Handy for unmarked coax and home-made lines.\n"
                           "Measure with the far end open, then shorted: Z0 = square root of (Z open x Z short), so it needs no length or VF. Needs the HF calibration (and VHF/UHF for short cables).\n"
                           "USE VF saves the measured VF as Cable Check's custom VF.";
@@ -904,7 +921,11 @@ static void dt_build_model(void) {
     }
     M.n_items = U.multi_n;
     M.note = U.multi_busy ? "Scanning, one band at a time..." :
+#ifdef DT_BAND_RC_FIRST
+             "Best SWR and its frequency in MHz. Select a band to tune it. GROUP steps through the groups.";
+#else
              "Best SWR and its frequency in MHz. Select a band to tune it. GROUP picks HF, VHF/UHF, LoRa or other.";
+#endif
     dt_set_keys("MENU", "GROUP", "SCAN", "OPEN");
     break;
   }
@@ -2714,7 +2735,12 @@ static int dt_band_step_target(int dir) {
   else if (dt_band < DT_BAND_SVC_FIRST) { first = DT_BAND_LORA_FIRST; end = DT_BAND_SVC_FIRST; }
 #ifdef DT_BAND_MW_FIRST
   else if (dt_band < DT_BAND_MW_FIRST)  { first = DT_BAND_SVC_FIRST;  end = DT_BAND_MW_FIRST; }
+#ifdef DT_BAND_RC_FIRST
+  else if (dt_band < DT_BAND_RC_FIRST)  { first = DT_BAND_MW_FIRST;   end = DT_BAND_RC_FIRST; }
+  else                                  { first = DT_BAND_RC_FIRST;   end = DT_BAND_COUNT; }
+#else
   else                                  { first = DT_BAND_MW_FIRST;   end = DT_BAND_COUNT; }
+#endif
 #else
   else                                  { first = DT_BAND_SVC_FIRST;  end = DT_BAND_COUNT; }
 #endif
