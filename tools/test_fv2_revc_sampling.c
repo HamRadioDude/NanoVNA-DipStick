@@ -1,7 +1,7 @@
 // Host test of the NanoVNA-F V2 receiver sampling (NANOVNA_F_V2/rf.c), built for Rev.C by tools/host_tests.sh.
 // The IF is sampled by ADC1; a reading correlates the samples with whole cycles of cos and sin.
-// Rev.C runs at 72 MHz (so USB can have 48 MHz): ADC 9 MHz, 14 clocks a sample = 642.857 kHz. Its IF is 15 kHz
-// (its receiver is built for a low IF; at 150 kHz weak signals read too weak, #214), so 300 samples hold exactly
+// Rev.C runs at 72 MHz (so USB can have 48 MHz): ADC 9 MHz, 14 clocks a sample = 642.857 kHz. Its IF is 12 kHz
+// (its receiver is built for a low IF; at 150 kHz weak signals read too weak, #214), so 375 samples hold exactly
 // 7 cycles. A harmonic of the IF must not fold onto it (at 4 samples a cycle of 150 kHz the 3rd did).
 #include <stdio.h>
 #include <stdint.h>
@@ -18,8 +18,8 @@ static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " :
 #define FS (9000000.0 / 14.0)           // the ADC's real rate: 9 MHz, 14 clocks a sample
 
 static void test_cycle(void) {
-  expect("the IF is 15 kHz", IF_HZ == 15000u);
-  expect("the table is 300 samples: 7 whole IF cycles", CYCLE == 300 && fabs(FS * 7 / CYCLE - 15000.0) < 0.01);
+  expect("the IF is 12 kHz", IF_HZ == 12000u);
+  expect("the table is 375 samples: 7 whole IF cycles", CYCLE == 375 && fabs(FS * 7 / CYCLE - 12000.0) < 0.01);
   expect("RF_ADC_HZ is that rate", RF_ADC_HZ == 642857u);
   expect("the buffer holds whole tables", NBUF % CYCLE == 0);
 }
@@ -60,8 +60,8 @@ static void test_demod_phase(void) {
 }
 
 static void test_time_per_reading(void) {
-  expect("a sweep reading takes about 0.93 ms", fabs(RF_NSAMP_SWEEP / FS - 0.000933) < 0.00001);
-  expect("a calibration reading takes about 1.9 ms", fabs(RF_NSAMP_CAL / FS - 0.00187) < 0.00001);
+  expect("a sweep reading takes about 1.17 ms", fabs(RF_NSAMP_SWEEP / FS - 0.001167) < 0.00001);
+  expect("a calibration reading takes about 1.75 ms", fabs(RF_NSAMP_CAL / FS - 0.00175) < 0.00001);
   expect("readings are whole cycles", RF_NSAMP_SWEEP % CYCLE == 0 && RF_NSAMP_CAL % CYCLE == 0);
 }
 
