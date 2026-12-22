@@ -211,7 +211,7 @@ typedef struct {
 #endif
   // about
   const char *version;
-#ifndef DT_V2
+#if !defined(DT_V2) || defined(DT_LITEVNA)
   const char *build;           // "2026-12-15 20:07" (UTC), or NULL: what tells one build from another
 #endif
 } dt_model_t;
