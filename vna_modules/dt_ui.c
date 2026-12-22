@@ -3491,7 +3491,7 @@ static void dt_touch(int lx, int ly) {
     if (k >= 0) dt_key(k);
     return;
   }
-#ifndef DT_V2
+#if !defined(DT_V2) || defined(DT_LITEVNA)
   // Calibration steps: a tap on the highlighted step measures, as MEASURE and the jog push do.
   // The row carries a "now" arrow and looks like a button; a tap on it used to do nothing, and
   // a calibration that was tapped through instead of measured was never made.
