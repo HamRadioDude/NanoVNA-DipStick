@@ -25,6 +25,8 @@
 #include <stdlib.h>
 #include "board.h"
 #include "dt_gfx.h"
+#define __USE_SD_CARD__                     // Settings > Back up to SD / Restore from SD (dt_ui.c); the card is sd.c
+#include "FatFs/ff.h"
 
 //------------------------------------------------------------------------------
 // The NanoVNA-D names DipStick is written against
@@ -200,7 +202,20 @@ static struct { bool enabled; int type; } trace[TRACES_MAX];
 static int ui_mode = UI_NORMAL;
 static uint16_t operation_requested, redraw_request, last_button;
 static systime_t last_button_down_ticks;
-static uint16_t spi_buffer[SPI_BUFFER_SIZE];
+static uint16_t spi_buffer[SPI_BUFFER_SIZE] __attribute__((aligned(4)));
+// The card's FatFs work area and file object live at the end of spi_buffer, as on the H4:
+// nothing is drawn while a backup or a restore runs.
+#define fs_volume    (FATFS *)(((uint8_t *)(&spi_buffer[SPI_BUFFER_SIZE])) - sizeof(FATFS))
+#define fs_file      (FIL *)(((uint8_t *)(&spi_buffer[SPI_BUFFER_SIZE])) - sizeof(FATFS) - sizeof(FIL))
+_Static_assert((sizeof(FATFS) + sizeof(FIL)) % 4 == 0, "the FatFs work area keeps its alignment");
+_Static_assert(sizeof(FATFS) + sizeof(FIL) <= sizeof spi_buffer, "FatFs fits in the drawing band");
+
+// What Restore from SD accepts as a calibration slot (dt_ui.c): this port's own magic and sum
+#define DT_SD_PROPS_OK(p) ((p)->magic == LV_CAL_MAGIC && (p)->checksum == checksum((p), offsetof(properties_t, checksum)))
+// A card that blocks the touch controller is named on the result line of Back up / Restore (sd.c)
+int sd_touch_blocked(void);
+#define DT_SD_HINT   (sd_touch_blocked() ? ", card blocks touch" : "")
+#define DT_SD_HINT_LEN 20
 
 static uint32_t checksum(const void *p, uint32_t len) {
   const uint32_t *w = (const uint32_t *)p;
@@ -549,6 +564,8 @@ static void lcd_bulk(int x, int y, int w, int h) { lv_blit_swapped(x, y, w, h, s
 //------------------------------------------------------------------------------
 #define KEY_DEBOUNCE_MS 20
 #define KEY_HOLD_MS     600
+#define KEY_SHOT_MS     2000                // the push held this long: a screenshot to the card
+static uint8_t shot_want;                   // the push was held for KEY_SHOT_MS: a screenshot to the card, taken in dipstick_poll
 static uint8_t key_wait_up;                 // a hold was acted on: nothing more until the jog is let go
 static uint8_t key_hold_left;               // that hold was to the left, or a long push
 static int get_buttons(void) { return 0; }  // nothing counts as "still held": a hold is the push here, not a repeat
@@ -560,12 +577,14 @@ static uint16_t btn_check(void) {
   lv_sleep_ms(KEY_DEBOUNCE_MS);
   k = lv_keys();
   if (!k) return 0;
-  if (k & LV_KEY_PUSH) {                    // the push: short = select, long = back
-    for (uint32_t t0 = lv_ms(); lv_keys() & LV_KEY_PUSH;) {
-      if (lv_ms() - t0 >= KEY_HOLD_MS) { key_hold_left = 1; key_wait_up = 1; return EVT_BUTTON_SINGLE_CLICK; }
+  if (k & LV_KEY_PUSH) {                    // the push: short = select, 0.6 s = back (on letting go), 2 s = screenshot
+    uint32_t t0 = lv_ms(), held = 0;
+    while (lv_keys() & LV_KEY_PUSH) {
+      held = lv_ms() - t0;
+      if (held >= KEY_SHOT_MS) { shot_want = 1; key_wait_up = 1; return 0; }
       lv_sleep_ms(5);
     }
-    key_hold_left = 0;
+    key_hold_left = held >= KEY_HOLD_MS;    // back is acted on at the release now, so a longer hold can still be the screenshot
     return EVT_BUTTON_SINGLE_CLICK;
   }
   for (uint32_t t0 = lv_ms(); lv_keys();) {
@@ -824,6 +843,8 @@ static void start(void) {
   state = 1;
 }
 
+static void shot_due(void);
+
 void dipstick_poll(void) {
   static uint32_t first;
   if (state == 2) return;
@@ -837,6 +858,7 @@ void dipstick_poll(void) {
     return;
   }
   if (lv_usb_busy()) return;
+  if (shot_want) { shot_want = 0; shot_due(); }
   bool completed = sweep(true);
   if (completed) dt_sweep_fresh = true;  // before dt_ui_input(), which may change what is swept
   input_poll();
@@ -845,6 +867,30 @@ void dipstick_poll(void) {
   if (completed) redraw_request |= REDRAW_PLOT;
   redraw_request |= REDRAW_BATTERY;
   if (dt_ui_draw(redraw_request)) redraw_request = 0;
+}
+
+// The screen as a BMP on the card (shot.c). The panel is left alone while it is drawn again.
+int dipstick_screenshot_sd(char *name) {
+  if (state != 1) return -2;
+  return shot_save(dt_render, name);
+}
+
+// Push and turn the jog, on any screen: the screen goes to the card, then a message over the picture
+static void shot_due(void) {
+  char name[16], msg[24] = "Saved ";
+  {                                                            // at once, so the wait is not silent; the file is drawn from scratch, so this is not in it
+    const char *w = "Saving...";
+    int ww = lv_text_width(w, 2) + 16;
+    lv_fill((LV_W - ww) / 2, 8, ww, 28, C_BG);
+    lv_text((LV_W - ww) / 2 + 8, 14, w, C_TEXT, C_BG, 2);
+  }
+  int r = dipstick_screenshot_sd(name);
+  if (r == 1) strcat(msg, name); else strcpy(msg, r == -1 ? "No card" : "Screenshot failed");
+  int w = lv_text_width(msg, 2) + 16, x = (LV_W - w) / 2;      // the message is not in the file: it comes after
+  lv_fill(0, 8, LV_W, 28, C_BG);                               // wide enough to cover "Saving..."
+  lv_text(x + 8, 14, msg, r == 1 ? C_GOOD : C_BAD, C_BG, 2);
+  lv_sleep_ms(1500);
+  redraw_request = REDRAW_ALL;
 }
 
 // The console's `capture`: draw the screen again with a copy sent over USB

@@ -82,7 +82,11 @@ This port drives exactly the same pins, so the same limit applies.
   (an estimate, not yet timed on a unit), so a 201-point
   sweep takes 4 to 5 seconds. Tune Mode (one frequency) updates many times a
   second.
-- Not there yet: SD card backup, brightness setting.
+- **SD card backup:** Settings > Back up to SD / Restore from SD, as on the other DipStick units: the five
+  calibration slots go to `DIPSTICK/SLOTn.CAL` on a FAT32 or exFAT card. Put the card in before switching on, or
+  wait a moment after pushing it in. One card tried here (a Lexar microSDHC E-Series 32 GB) held the touch controller's data line high once it was
+  started, so every tap read as the corner: the result line then says "card blocks touch"; use the jog, or take
+  the card out. A Philips 32 GB V30 A2 did not do that.
 
 ## Install
 
@@ -176,6 +180,15 @@ is outside that area and DipStick never writes there.
 - **A message instead of the menu** ("No reference clock"): the USB console
   still answers; `bootloader` gets you back.
 
+## Screenshot without a computer
+
+Hold the jog's push for 2 seconds, on any screen: the screen is written to the
+card's SCREENS folder as SHOT0001.BMP, SHOT0002.BMP and so on (320 x 480, 16 bits),
+and a short message says so. (A push held 0.6 to 2 seconds is "back", acted on when
+you let go.) The picture is not read back from the panel, which cannot be done: the
+screen is drawn again with the panel left alone, and what is drawn goes into the
+file (`bmp.c`, `shot.c`). The console command `shot` does the same.
+
 ## USB console
 
 A serial port (it reports itself as AetherVNA's, since that code is unchanged).
@@ -207,7 +220,7 @@ prefix, for example `CROSS=~/.platformio/packages/toolchain-gccarmnoneeabi/bin/a
 | `lv_flash.py` | Sends a firmware file through Zeenko's bootloader |
 | `dt_port_arrow.h` | The calibration wizard's "PORT 1" heading |
 
-AetherVNA's own calibration, screens, SD card and console are left out; the
+AetherVNA's own calibration, screens, SD file browser and console are left out; the
 linker drops what `vna.c` then no longer needs. To move to a newer AetherVNA,
 copy the same files over `aether/` and rebuild.
 

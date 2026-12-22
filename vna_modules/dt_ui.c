@@ -141,8 +141,9 @@ enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COU
 // stays inside M.items[].
 enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_SCREEN, S_GEN, S_BACKUP, S_RESTORE, S_DFU };
 #elif defined(DT_LITEVNA)
-// LiteVNA 64: V2_2's entries, plus a dimmable backlight (lv_backlight in LITEVNA64/board.c).
-enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_GEN = S_COUNT, S_BACKUP, S_RESTORE };
+// LiteVNA 64: V2_2's entries, plus a dimmable backlight (lv_backlight in LITEVNA64/board.c)
+// and the microSD slot (LITEVNA64/sd.c).
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT, S_GEN = S_COUNT };
 #elif defined(DT_V2)
 // V2_2: no dimmable backlight, no SD card, no H4 generator chip: those entries
 // sit past S_COUNT, so they are never listed (their code stays as is). They
@@ -2739,6 +2740,10 @@ static void dt_saved_compare(int i) {
 // buffers live in spi_buffer, so nothing is drawn while a file is open.
 //------------------------------------------------------------------------------
 #ifdef __USE_SD_CARD__
+#ifndef DT_SD_PROPS_OK    // a port with its own record layout (the LiteVNA 64) says what a valid slot is
+#define DT_SD_PROPS_OK(p) ((p)->magic == PROPERTIES_MAGIC && \
+                           dt_old_checksum((const uint32_t *)(p), sizeof(properties_t) - 4) == (p)->checksum)
+#endif
 static void dt_sd_name(char *n, int id) { strcpy(n, "DIPSTICK/SLOT0.CAL"); n[13] = '0' + id; }
 
 // Returns the number of slots written, or -1 with no card
@@ -2773,8 +2778,7 @@ static int dt_sd_restore(uint8_t mark) {
     bool ok = f_size(fs_file) == sizeof(properties_t) &&
               f_read(fs_file, &current_props, sizeof(properties_t), &r) == FR_OK && r == sizeof(properties_t);
     f_close(fs_file);
-    ok = ok && current_props.magic == PROPERTIES_MAGIC &&
-         dt_old_checksum((const uint32_t *)&current_props, sizeof(properties_t) - 4) == current_props.checksum &&
+    ok = ok && DT_SD_PROPS_OK(&current_props) &&
          (current_props._cal_status & CALSTAT_APPLY) && current_props._cal_sweep_points >= 2 &&
          current_props._cal_sweep_points <= SWEEP_POINTS_MAX;
     DT_LOG("sd restore %d: %s", id, ok ? "ok" : "skip");
@@ -2793,10 +2797,17 @@ static int dt_sd_backup(void) { return -1; }
 static int dt_sd_restore(uint8_t mark) { (void)mark; return -1; }
 #endif
 
+#ifndef DT_SD_HINT        // a port may add a word to the result line (at most DT_SD_HINT_LEN characters)
+#define DT_SD_HINT ""
+#define DT_SD_HINT_LEN 0
+#endif
 static void dt_sd_result(int n, const char *what) {
-  static char msg[16];
+  static char msg[16 + DT_SD_HINT_LEN];
   if (n < 0) { U.sd_msg = "no card"; return; }
   char *p = dt_fmt_uint(msg, n); strcpy(p, what);
+#if DT_SD_HINT_LEN
+  strcat(p, DT_SD_HINT);
+#endif
   U.sd_msg = msg;
 }
 
@@ -3104,10 +3115,10 @@ static void dt_select(void) {
         ui_enter_dfu();
 #endif
         return;
-      case S_BACKUP:  U.sd_armed = 0; dt_sd_result(dt_sd_backup(), " saved"); U.dirty = true; return;
+      case S_BACKUP:  U.sd_armed = 0; { int n = dt_sd_backup(); dt_sd_result(n, " saved"); } U.dirty = true; return;
       case S_RESTORE:
         if (!U.sd_armed) { U.sd_armed = 1; U.sd_msg = NULL; U.dirty = true; return; }   // first press asks
-        U.sd_armed = 0; dt_sd_result(dt_sd_restore(0), " restored"); U.dirty = true; return;
+        U.sd_armed = 0; { int n = dt_sd_restore(0); dt_sd_result(n, " restored"); } U.dirty = true; return;
       case S_ABOUT:  dt_go(V_ABOUT, 0); return;
     }
     dt_save_config();
