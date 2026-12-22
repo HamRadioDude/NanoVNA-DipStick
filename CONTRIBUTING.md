@@ -82,6 +82,8 @@ version>; load and main reading: <...>; checked: <list>; not checked: <list>.
    It must end with `ALL PASSED`. Screenshots of every screen land in `out/`.
    The simulator does not exercise the USB shell, so a change that touches
    `scan`, `capture`, `reset` or sweep control needs a run on a unit.
+   The LiteVNA 64 port runs the same file with its own defines (the step named
+   "LiteVNA 64 port" in `.github/workflows/ci.yml` has the command).
    DipStick Lite has its own: `gcc -O1 -w -o dtl_sim dtl_sim.c -lm`, then
    `mkdir -p out_lite && ./dtl_sim`. The exact commands for every build,
    with the sanitizers CI uses, are in `.github/workflows/ci.yml`.

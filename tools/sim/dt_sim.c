@@ -16,10 +16,16 @@
 //------------------------------------------------------------------------------
 // Firmware stand-ins
 //------------------------------------------------------------------------------
+#ifdef DT_FREQ64
+typedef uint64_t freq_t;        // the LiteVNA 64 (-DDT_LITEVNA -DDT_FREQ64): 32 bits stop at 4.29 GHz
+#else
 typedef uint32_t freq_t;
+#endif
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 201
-#ifdef DT_V2
+#ifdef DT_LITEVNA
+#define SAVEAREA_MAX 6        // the LiteVNA 64: four ranges to 3 GHz, 3-6.3 GHz, and "This band only"
+#elif defined(DT_V2)
 #define SAVEAREA_MAX 5        // the NanoVNA V2_2 port's slots
 #else
 #define SAVEAREA_MAX 7
@@ -43,7 +49,11 @@ typedef uint32_t systime_t;
 enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
 #define SWEEP_POINTS_MIN 21
 #define FREQUENCY_MIN 600
+#ifdef DT_FREQ64
+#define FREQUENCY_MAX 6300000000ULL     // what the LiteVNA 64 tunes (LITEVNA64/dipstick.c)
+#else
 #define FREQUENCY_MAX 2700000000U
+#endif
 enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define MEASURE_NONE 0
 #define MEASURE_DT_ANALYZER 7
@@ -84,7 +94,10 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define VNA_MODE(x) 0
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
-#ifdef DT_V2
+#ifdef DT_LITEVNA
+#define DT_BAND_COUNT     30   // as LITEVNA64/dipstick.c: with 13cm, 9cm, 6cm and 5.8 GHz WLAN/FPV
+#define DT_BAND_MW_FIRST  26
+#elif defined(DT_V2)
 #define DT_BAND_COUNT     26
 #else
 #define DT_BAND_COUNT     24
@@ -605,7 +618,7 @@ static void help_pages(void) {
 #endif
 }
 
-#ifdef DT_V2
+#if defined(DT_V2) && !defined(DT_LITEVNA)
 //------------------------------------------------------------------------------
 // NanoVNA V2_2 port (build with -DDT_V2): what differs from the H4
 //------------------------------------------------------------------------------
@@ -674,6 +687,124 @@ static int dt_sim_v2(void) {
 #endif
   help_pages();
 
+  printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
+  return fails != 0;
+}
+#endif
+
+
+#ifdef DT_LITEVNA
+//------------------------------------------------------------------------------
+// LiteVNA 64 port (LITEVNA64/): build with the flags compile.sh gives the DipStick files
+// (-DDT_V2 -DDT_LITEVNA -DDT_FREQ64 -DDT_HOST_PORT_ARROW and the 2.0 FEATURES) and
+// -I../../LITEVNA64 for dt_port_arrow.h. The screens are the H4's 320 x 480 layout; what differs is
+// 64-bit frequencies (the unit tunes to 6.3 GHz), the fifth calibration range, 30 bands with the
+// microwave ones, a dimmable backlight and no SD card.
+//------------------------------------------------------------------------------
+static void lv_cal(int row) {                                   // the OPEN, SHORT, LOAD steps of a Calibrate row
+  dt_go(V_CAL_SETUP, row); dt_select();
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push();
+}
+static int dt_sim_litevna(void) {
+  char b[200];
+  printf("L1. LiteVNA 64: first start\n");
+  dt_ui_start(); loop_once();
+  expect("no starter calibrations: every slot empty", !slot_used[0] && !slot_used[1] && !slot_used[2] && !slot_used[3] && !slot_used[4] && !slot_used[5]);
+  expect("six slots (four ranges to 3 GHz, 3-6.3 GHz, a band's own)", SAVEAREA_MAX == 6 && DT_CAL_BAND_SLOT == 5);
+  expect_view(V_MENU, M_CAL);
+  dt_build_model(); expect("Calibrate says START HERE", !strcmp(M.items[M_CAL].value, "START HERE"));
+  shot("lv_menu_first_run");
+
+  printf("L2. Calibrate: five ranges, the last one up to 6.3 GHz\n");
+  dt_go(V_CAL_SETUP, 0); dt_build_model(); shot("lv_cal_setup");
+  expect("five ranges, the fifth 3 to 6.3 GHz", M.n_items == 5 && DT_CAL_PRESETS == 5 && !strcmp(M.items[3].label, "1 to 3 GHz") && !strcmp(M.items[4].label, "3 to 6.3 GHz"));
+  dt_select_band(29); dt_band = 29; dt_go(V_CAL_SETUP, 0); dt_build_model();
+  expect("with a band chosen, This band only is the sixth row", M.n_items == 6 && !strcmp(M.items[5].label, "This band only"));
+  dt_band = -1; dt_go(V_MENU, M_CAL);
+  lv_cal(4);
+  expect_view(V_CAL_DONE, -1);
+  snprintf(b, sizeof b, "3-6.3 GHz saved to slot 4 with both edges whole (%llu to %llu Hz)", (unsigned long long)slots[4]._cal_frequency0, (unsigned long long)slots[4]._cal_frequency1);
+  expect(b, slot_used[4] && slots[4]._cal_frequency0 == 3000000000ULL && slots[4]._cal_frequency1 == 6300000000ULL && (slots[4]._cal_status & CALSTAT_APPLY));
+  expect("the unit's own top is the range's top", slots[4]._cal_frequency1 == FREQUENCY_MAX);
+  dt_build_model(); shot("lv_cal_done_6g3");
+  lv_cal(3);
+  expect("1-3 GHz goes to slot 3", slot_used[3] && slots[3]._cal_frequency0 == 1000000000ULL && slots[3]._cal_frequency1 == 3000000000ULL);
+  expect("the two GHz ranges do not overwrite each other", slots[4]._cal_frequency0 == 3000000000ULL);
+
+  printf("L3. 30 bands: the microwave ones keep their edges above 4.29 GHz\n");
+  expect("30 bands, 5.8 GHz WLAN/FPV last", DT_BAND_COUNT == 30 && !strcmp(dt_bands[26].name, "13cm") && !strcmp(dt_bands[29].name, "5.8G WLAN/FPV"));
+  expect("ADS-B 1090 is still band 25", !strcmp(dt_bands[25].name, "ADS-B 1090"));
+  snprintf(b, sizeof b, "6cm: %llu to %llu Hz, not cut to 32 bits", (unsigned long long)dt_band_lo(28), (unsigned long long)dt_band_hi(28));
+  expect(b, dt_band_lo(28) == 5650000000ULL && dt_band_hi(28) == 5850000000ULL);
+  expect("5.8 GHz WLAN/FPV: 5.725 to 5.875 GHz, center 5.8 GHz", dt_band_lo(29) == 5725000000ULL && dt_band_hi(29) == 5875000000ULL && dt_band_center(29) == 5800000000ULL);
+  expect("every microwave band is under the unit's 6.3 GHz", dt_band_hi(26) < FREQUENCY_MAX && dt_band_hi(29) < FREQUENCY_MAX);
+  expect("13cm (2.4 GHz) uses the 1-3 GHz calibration", dt_band_cal_slot(26) == 3);
+  expect("9cm (3.4 GHz) uses the 3-6.3 GHz one", dt_band_cal_slot(27) == 4);
+  expect("6cm and 5.8 GHz use the 3-6.3 GHz one", dt_band_cal_slot(28) == 4 && dt_band_cal_slot(29) == 4);
+  expect("nothing under 3 GHz is claimed by the 3-6.3 GHz range", dt_band_cal_slot(25) != 4);
+  dt_go(V_GROUPS, 0); dt_build_model(); shot("lv_groups");
+  { int mw = -1; for (int i = 0; i < M.n_items; i++) if (!strcmp(M.items[i].label, "Microwave")) mw = i;
+    expect("the band groups list Microwave", mw >= 0);
+    if (mw >= 0) { dt_go(V_GROUPS, mw); push(); dt_build_model(); shot("lv_bands_microwave");
+      expect("it lists 13cm, 9cm, 6cm and 5.8 GHz", M.n_items == 4 && !strcmp(M.items[3].label, "5.8G WLAN/FPV"));
+      dt_render(); expect("...and fits", !dt_gfx_overflow()); } }
+
+  printf("L4. Antenna Check at 5.8 GHz\n");
+  n_res = 1; res[0] = (typeof(res[0])){5.80e9, 55, 40};
+  attached = PART_ANTENNA; dt_select_band(29); dt_band = 29; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
+  snprintf(b, sizeof b, "sweeps 5.725 to 5.875 GHz with the 3-6.3 GHz calibration (%llu to %llu, cal %d)", (unsigned long long)frequency0, (unsigned long long)frequency1, M.cal);
+  expect(b, M.cal == 1 && frequency0 <= 5725000000ULL && frequency1 >= 5875000000ULL && frequency1 < FREQUENCY_MAX);
+  snprintf(b, sizeof b, "the dip is found at 5.8 GHz (%.4f GHz), SWR %.2f", M.f_dip / 1e9, M.swr);
+  expect(b, fabs((double)M.f_dip - 5.80e9) < 3e6 && M.swr < 1.3f);
+  expect("the target is 5.8 GHz, whole", M.target == 5800000000ULL);
+  dt_render(); expect("Antenna Check fits", !dt_gfx_overflow()); shot("lv_check_5g8");
+  res[0].fr = 5.75e9; loop_once(); dt_build_model();
+  snprintf(b, sizeof b, "an antenna cut for 5.75 GHz: the dip at %.4f GHz", M.f_dip / 1e9);
+  expect(b, fabs((double)M.f_dip - 5.75e9) < 3e6);
+  dt_render(); shot("lv_check_5g8_low");
+  n_res = 1; res[0] = (typeof(res[0])){2.44e9, 55, 40};
+  dt_select_band(26); dt_band = 26; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
+  snprintf(b, sizeof b, "13cm: the 1-3 GHz calibration, dip at %.4f GHz", M.f_dip / 1e9);
+  expect(b, M.cal == 1 && fabs((double)M.f_dip - 2.44e9) < 3e6);
+  dt_render(); shot("lv_check_13cm");
+  { int s = dt_find_cal_slot(5800000000ULL, 5800000000ULL);
+    expect("a frequency past 4.29 GHz finds a calibration", s == 4);
+    expect("none above the unit's top", dt_find_cal_slot(6400000000ULL, 6400000000ULL) < 0); }
+
+  printf("L5. Tune Mode and the typed range above 4.29 GHz\n");
+  res[0] = (typeof(res[0])){5.80e9, 55, 40};
+  dt_select_band(29); dt_band = 29; dt_go(V_MENU, M_TUNE); push(); loop_once(); dt_build_model();
+  snprintf(b, sizeof b, "Tune starts at the band's center, 5.8 GHz (%llu Hz)", (unsigned long long)M.tune_f);
+  expect(b, U.view == V_TUNE && M.tune_f == 5800000000ULL && M.cal == 1);
+  dt_render(); expect("Tune fits", !dt_gfx_overflow()); shot("lv_tune_5g8");
+  dt_go(V_MENU, M_TUNE);
+  dt_custom_lo = 5150000000ULL; dt_custom_hi = 5350000000ULL;
+  expect("a custom range of 5.15 to 5.35 GHz is covered by the 3-6.3 GHz calibration", dt_band_cal_slot(DT_BAND_CUSTOM) == 4);
+  dt_custom_lo = 5150000000ULL; dt_custom_hi = 6500000000ULL;
+  expect("one that goes past 6.3 GHz is covered by none", dt_band_cal_slot(DT_BAND_CUSTOM) < 0);
+  dt_custom_lo = dt_custom_hi = 0;
+
+  printf("L6. Settings: a dimmable backlight, no SD card, no generator chip\n");
+  dt_go(V_SETTINGS, 0); dt_build_model(); shot("lv_settings");
+  { int bad = 0, bright = -1;
+    for (int i = 0; i < M.n_items; i++) {
+      if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Generator chip") || strstr(M.items[i].label, "Back up") || strstr(M.items[i].label, "Restore")) bad++;
+      if (!strcmp(M.items[i].label, "Brightness")) bright = i;
+    }
+    snprintf(b, sizeof b, "nine settings (%d), Brightness among them, none for the SD card or the H4 generator (%d)", M.n_items, bad);
+    expect(b, M.n_items == 9 && bright == S_BRIGHT && !bad);
+    expect("Firmware update is listed (the unit's bootloader)", !strcmp(M.items[S_DFU].label, "Firmware update")); }
+  dt_go(V_SETTINGS, S_BRIGHT); dt_build_model();
+  { int b0 = brightness_set; jog(1); jog(1); push();
+    (void)b0; expect("Brightness is read back from the config", config._brightness >= 5 && config._brightness <= 100); }
+
+  printf("L7. About names the LiteVNA 64 port\n");
+  dt_go(V_ABOUT, 0); dt_build_model(); shot("lv_about");
+  expect("About names the port and its version", strstr(M.version, "LiteVNA 64 port") && strstr(M.version, DT_LITEVNA_VERSION));
+  expect("...the same version number compile.sh builds", !strcmp(DT_LITEVNA_VERSION, "V2.1-test1"));
+  dt_render(); expect("About fits", !dt_gfx_overflow());
+
+  help_pages();
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 }
@@ -955,6 +1086,8 @@ static void help_fits(const char *what, int view) {
 int main(int argc, char **argv) {
 #if defined(DT_FV2)
   return dt_sim_fv2();
+#elif defined(DT_LITEVNA)
+  return dt_sim_litevna();
 #elif defined(DT_V2)
   return dt_sim_v2();
 #else
