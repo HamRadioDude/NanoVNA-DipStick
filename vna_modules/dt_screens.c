@@ -1287,7 +1287,13 @@ static void chart_frame(const dt_model_t *m) {
     dt_rect(bx0, y0, bx1 - bx0, h, T->band_fill);
     dt_vline(bx0, y0, h, 1, T->accent);
     dt_vline(bx1, y0, h, 1, T->accent);
-    if (m->band) dt_text(bx0 + 4, y0 + 3, &dt_font_small, T->accent_text, DT_LEFT, m->band);
+    // Loss / Gain writes its "0 dB" in the top left corner: a band that starts at the left edge (the Custom
+    // range is swept as typed, so it fills the whole chart) puts its name one row lower, not on top of it
+    int ny = y0 + 3;
+#ifdef DT_S21
+    if (m->chart == DT_CHART_LOSS && bx0 < x0 + 40) ny = y0 + 16;
+#endif
+    if (m->band) dt_text(bx0 + 4, ny, &dt_font_small, T->accent_text, DT_LEFT, m->band);
   }
   dt_frame(x0, y0, w, h, 1, T->border);
   char b[16];
