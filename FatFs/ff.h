@@ -26,7 +26,9 @@
 extern "C" {
 #endif
 
-#if defined(NANOVNA_F303)
+#if defined(DT_LITEVNA)
+#include "ffconf_lv64.h"		/* the LiteVNA 64 port: as the F303, but no word access (see the file) */
+#elif defined(NANOVNA_F303)
 #include "ffconf_303.h"		/* FatFs configuration options for F303 */
 #else
 #include "ffconf_072.h"		/* FatFs configuration options for F072  */
