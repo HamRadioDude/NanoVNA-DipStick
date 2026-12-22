@@ -179,10 +179,17 @@ static const dt_calrange_t dt_cal_ranges[] = {
   {"1-1.5 GHz", "1\x83" "1.5 GHz",     1000000000U, 1500000000U, 3},   // 23cm, ADS-B (the DeepVNA stops at 1.5 GHz)
 #else
   {"1-3 GHz",   "1\x83" "3 GHz",       1000000000U, 3000000000U, 3},   // 23cm, ADS-B, 2.4 GHz
+#ifdef DT_FREQ64
+  {"3-6.3 GHz", "3\x83" "6.3 GHz",     3000000000ULL, 6300000000ULL, 4},   // 5 GHz Wi-Fi and the top of the LiteVNA 64
+#endif
 #endif
 #endif
 };
+#ifdef DT_FREQ64
+#define DT_CAL_PRESETS 5
+#else
 #define DT_CAL_PRESETS 4
+#endif
 #define DT_CAL_BAND_SLOT (SAVEAREA_MAX - 1)   // "This band only" (5 slots on the SAA-2N)
 #elif defined(DT_CAL_EVERYTHING)
   // DT-2.0: one rough calibration for the whole of 1.5 to 1000 MHz. dt_find_cal_slot() takes the narrowest
@@ -210,9 +217,16 @@ static const struct { const char *name, *span; uint8_t first, count; } dt_groups
   {"HF",             "160m\x83" "10m",   DT_BAND_HF_FIRST,   DT_BAND_VU_FIRST - DT_BAND_HF_FIRST},
   {"VHF / UHF",      "6m\x83" "23cm",    DT_BAND_VU_FIRST,   DT_BAND_LORA_FIRST - DT_BAND_VU_FIRST},
   {"LoRa / ISM",     "433 \x80 868 \x80 915", DT_BAND_LORA_FIRST, DT_BAND_SVC_FIRST - DT_BAND_LORA_FIRST},
+#ifdef DT_BAND_MW_FIRST
+  {"Other services", "Air \x80 Marine \x80 GMRS \x80 CB", DT_BAND_SVC_FIRST, DT_BAND_MW_FIRST - DT_BAND_SVC_FIRST},
+  {"Microwave",      "13cm \x83 5.8 GHz", DT_BAND_MW_FIRST, DT_BAND_COUNT - DT_BAND_MW_FIRST},
+};
+#define DT_GROUPS 5
+#else
   {"Other services", "Air \x80 Marine \x80 GMRS \x80 CB", DT_BAND_SVC_FIRST, DT_BAND_COUNT - DT_BAND_SVC_FIRST},
 };
 #define DT_GROUPS 4
+#endif
 
 #if defined(DT_S21)
 #define DT_MULTI_MAX 12                         // and Choke Check's twelve rows, 160m to 2m
@@ -747,7 +761,7 @@ static void __attribute__((noinline)) dt_res_find(int k) {
     gl = gi;
   }
   M.res_n = n;
-  M.res_f = frequency0 + (uint32_t)(bp * (float)getFrequencyStep() + 0.5f);
+  M.res_f = frequency0 + (freq_t)(bp * (float)getFrequencyStep() + 0.5f);
   dt_at_freq(M.res_f, &M.res_swr, &M.res_r, &x);              // the nearest point's
 }
 #endif
@@ -936,6 +950,9 @@ static void dt_build_model(void) {
     M.items[3].label = "1 to 1.5 GHz";
 #else
     M.items[3].label = "1 to 3 GHz";
+#ifdef DT_FREQ64
+    M.items[4].label = "3 to 6.3 GHz";
+#endif
 #endif
 #endif
 #endif
@@ -1382,6 +1399,10 @@ static void dt_build_model(void) {
     M.kp_err = U.kp_err;
     if (U.kp_target) dt_set_keys("BACK", "RESET", "kHz", "MHz");      // RESET: the target back to the MODE's frequency
     else             dt_set_keys("BACK", "kHz", "MHz", NULL);
+#ifdef DT_FREQ64
+    if (U.kp_target) { M.keys[3] = "GHz"; M.keys[4] = "MHz"; }       // microwave: type 5.8, press GHz (MHz stays the main key)
+    else             { M.keys[2] = "GHz"; M.keys[3] = "MHz"; }
+#endif
 #ifdef DT_CUSTOM_RANGE
     if (U.kp_target >= 2) {                        // Custom range: its start or its end
       M.title = U.kp_target == 2 ? "ENTER START" : "ENTER END";
@@ -2691,7 +2712,12 @@ static int dt_band_step_target(int dir) {
 #endif
   if (dt_band < DT_BAND_LORA_FIRST)     { first = DT_BAND_HF_FIRST;   end = DT_BAND_LORA_FIRST; }
   else if (dt_band < DT_BAND_SVC_FIRST) { first = DT_BAND_LORA_FIRST; end = DT_BAND_SVC_FIRST; }
+#ifdef DT_BAND_MW_FIRST
+  else if (dt_band < DT_BAND_MW_FIRST)  { first = DT_BAND_SVC_FIRST;  end = DT_BAND_MW_FIRST; }
+  else                                  { first = DT_BAND_MW_FIRST;   end = DT_BAND_COUNT; }
+#else
   else                                  { first = DT_BAND_SVC_FIRST;  end = DT_BAND_COUNT; }
+#endif
   freq_t cur = dt_band_lo(dt_band);
   int best = -1;
   for (int b = first; b < end; b++) {
@@ -2871,7 +2897,11 @@ static freq_t dt_kp_value(uint32_t unit) {
   }
   if (!digits) return 0;
   uint64_t hz = whole * unit + frac * unit / div;
+#ifdef DT_FREQ64
+  return (freq_t)hz;
+#else
   return hz > 0xFFFFFFFFULL ? 0 : (freq_t)hz;
+#endif
 }
 
 #ifndef DT_V2
@@ -3370,13 +3400,23 @@ static void dt_key(int k) {
       if (k == 2) dt_kp_enter(1000000);
     }
 #endif
-    else if (U.kp_target) {                        // BACK, RESET, kHz, MHz
+    else if (U.kp_target) {                        // BACK, RESET, kHz, MHz (with GHz: BACK, RESET, kHz, GHz, MHz)
       if (k == 1) { dt_mode_apply(); dt_go(V_CHECK, 0); }
       if (k == 2) dt_kp_enter(1000);
+#ifdef DT_FREQ64
+      if (k == 3) dt_kp_enter(1000000000);         // GHz
+      if (k == 4) dt_kp_enter(1000000);
+#else
       if (k == 3) dt_kp_enter(1000000);
+#endif
     } else {                                       // BACK, kHz, MHz
       if (k == 1) dt_kp_enter(1000);
+#ifdef DT_FREQ64
+      if (k == 2) dt_kp_enter(1000000000);         // GHz
+      if (k == 3) dt_kp_enter(1000000);
+#else
       if (k == 2) dt_kp_enter(1000000);
+#endif
     }
     break;
   case V_HELP:

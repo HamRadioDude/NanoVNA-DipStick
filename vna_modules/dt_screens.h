@@ -23,6 +23,14 @@
 #define DT_CHOKE_JIG          // Choke Check takes the jig out (JIG: the leads joined, then apart)
 #endif
 
+// Frequencies in Hz. 32 bits reach 4.29 GHz; a build that goes higher (the LiteVNA 64, to 6.3 GHz)
+// defines DT_FREQ64. Every other build is unchanged.
+#ifdef DT_FREQ64
+typedef uint64_t dt_hz_t;
+#else
+typedef uint32_t dt_hz_t;
+#endif
+
 typedef struct {
   const char *name;
   dt_color_t bg, panel, text, strong, muted, para, border, rule, accent, accent_text,
@@ -108,7 +116,7 @@ typedef struct {
   uint8_t flags;
   float swr, r, x, swr_edge_lo, swr_edge_hi;   // swr: best (at the dip); r, x: at the dip
   float t_swr, t_r, t_x;       // at the target frequency (the big number and the impedance row)
-  uint32_t f_dip, bw, target, f0, f1, band_lo, band_hi;
+  dt_hz_t f_dip, bw, target, f0, f1, band_lo, band_hi;
   const char *mode;            // operating mode under TARGET (CW / SSB / ...), or NULL
   float curve[DT_CURVE_MAX];   // SWR across the sweep
   uint8_t curve_n;
@@ -118,14 +126,14 @@ typedef struct {
   // saved result drawn under the live curve (compare)
   const uint16_t *ref_curve;   // SWR x100 per point, NULL = none
   uint8_t ref_n;
-  uint32_t ref_f0, ref_f1;
+  dt_hz_t ref_f0, ref_f1;
   const char *ref_label;       // e.g. "#3  1.20 @ 14.050"
   // tune mode (uses swr, r, x, uncal; flags DTM_VALID / DTM_OPEN)
-  uint32_t tune_f, tune_step;
+  dt_hz_t tune_f, tune_step;
   float tune_best;             // lowest SWR seen at this frequency, 0 = none
   // charts (also use f0, f1, band_lo, band_hi; marker values in swr, r, x)
   uint8_t chart, chart_n, mk;  // chart type, samples, marker sample
-  uint32_t mk_f;               // marker frequency
+  dt_hz_t mk_f;                // marker frequency
   float ca[DT_CHART_MAX];      // SWR / gamma real / R
   float cb[DT_CHART_MAX];      // -    / gamma imag / X
 #ifdef DT_RES_MARK
@@ -133,7 +141,7 @@ typedef struct {
   // the one nearest the marker.
   uint8_t res_n, res_sel;
   float res_x[DT_RES_MAX];     // where: Smith, gamma (on the real axis); R + jX, 0 to 1 along the sweep
-  uint32_t res_f;
+  dt_hz_t res_f;
   float res_r, res_swr;
 #endif
   // cable check
@@ -175,7 +183,7 @@ typedef struct {
   uint8_t cal_warn;            // 0 none, else what the part reads like: 1 open, 2 short, 3 load; 4 the OPEN step was a load
   uint8_t cal_busy;            // measuring now
   const char *cal_name;        // e.g. "HF ALL"
-  uint32_t cal_lo, cal_hi;
+  dt_hz_t cal_lo, cal_hi;
   uint16_t cal_points;
   const char *cal_bands;       // e.g. "160m - 10m"
   const char *cal_band_list[12];
@@ -190,14 +198,14 @@ typedef struct {
   const char *s21_cal;         // need 1: the calibration the THRU step would be added to
   // Loss / Gain (a chart: also f0, f1, band_lo, band_hi, chart_n, ca[], mk, mk_f)
   float loss_mk, loss_pk;      // dB at the marker; the least loss in the sweep
-  uint32_t loss_pk_f;
+  dt_hz_t loss_pk_f;
   // Filter Check
   uint8_t fl_state, fl_busy;   // 0 not measured yet, 1 measured
   uint8_t fl_type;             // DT_FILT_* (dt_analyzer.c)
   uint8_t fl_inside;           // the band in use is inside the passband
   float fl_loss;               // dB through it in the band in use (negative: a loss)
   float fl_peak;               // the least loss anywhere, or a notch's depth
-  uint32_t fl_lo, fl_hi, fl_f; // the 3 dB edges; a notch's deepest point
+  dt_hz_t fl_lo, fl_hi, fl_f;  // the 3 dB edges; a notch's deepest point
   float fl_blk[3];             // dB at half, twice and three times the band's center; above 0: not in the sweep
   const char *fl_blk_name[3];  // "80m  3.575 MHz"
 #endif
@@ -285,4 +293,4 @@ int dt_key_at(const dt_model_t *m, int x);
 // Number formatting without printf (keeps float printf code out of flash)
 char *dt_fmt_uint(char *p, uint32_t v);
 char *dt_fmt_fixed(char *p, float v, int decimals);
-char *dt_fmt_freq(char *p, uint32_t hz);     // "14.050 MHz", "595 kHz"
+char *dt_fmt_freq(char *p, dt_hz_t hz);     // "14.050 MHz", "595 kHz"

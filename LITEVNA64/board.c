@@ -65,7 +65,7 @@ void lv_set_averaging(int n) { sweep_cfg.avg = (uint8_t)n; }
  * correct it. It is put right here, where the port takes each reading, and aether/ stays as
  * AetherVNA wrote it. A calibration saved before this change no longer fits: dipstick.c
  * (LV_CAL_MAGIC) does not load one. */
-int lv_measure_s11(uint32_t hz, float *re, float *im)
+int lv_measure_s11(uint64_t hz, float *re, float *im)
 {
     *re = *im = 0;
     if (!clock_on_tcxo()) return -1;
@@ -81,7 +81,7 @@ int lv_measure_s11(uint32_t hz, float *re, float *im)
 /* The same reading with PORT 2: what arrives there, as a ratio to the reference, for the PORT 2
  * screens and the THRU step. Its phase is mirrored like S11's (the note above), and is turned
  * back the same way. Returns -1 when either reading is not a number. */
-int lv_measure_s11_s21(uint32_t hz, float *re, float *im, float *tre, float *tim)
+int lv_measure_s11_s21(uint64_t hz, float *re, float *im, float *tre, float *tim)
 {
     *re = *im = *tre = *tim = 0;
     if (!clock_on_tcxo()) return -1;
