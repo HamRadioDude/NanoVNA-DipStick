@@ -765,6 +765,11 @@ static void __attribute__((noinline)) dt_res_find(int k) {
   dt_at_freq(M.res_f, &M.res_swr, &M.res_r, &x);              // the nearest point's
 }
 #endif
+#ifdef DT_SCAN_BEGIN        // the port lets a touch or press stop the scan, and says so
+#define DT_SCANNING_NOTE "Scanning, one band at a time. Touch or press to stop."
+#else
+#define DT_SCANNING_NOTE "Scanning, one band at a time..."
+#endif
 static void dt_build_model(void) {
   memset(&M, 0, sizeof M);
   M.theme = DT_THEME_IDX;
@@ -903,7 +908,7 @@ static void dt_build_model(void) {
       }
     }
     M.n_items = U.multi_n;
-    M.note = U.multi_busy ? "Scanning, one band at a time..." :
+    M.note = U.multi_busy ? DT_SCANNING_NOTE :
              "Best SWR and its frequency in MHz. Select a band to tune it. GROUP picks HF, VHF/UHF, LoRa or other.";
     dt_set_keys("MENU", "GROUP", "SCAN", "OPEN");
     break;
@@ -2180,12 +2185,20 @@ static void dt_vf_nudge(int dir) {
   U.dirty = true;
 }
 
+#ifndef DT_SCAN_BEGIN       // a port can let a touch or press stop the multi-band scan (LiteVNA 64 does)
+#define DT_SCAN_BEGIN()   ((void)0)
+#define DT_SCAN_STOPPED() 0
+#define DT_SCAN_END()     ((void)0)
+#define DT_SCAN_TAKEN(x, y) 0
+#endif
 static void dt_multi_scan(void) {
   int first = dt_groups[U.multi_group].first;
   int loaded = -1;
   dt_multi_reset();
   U.multi_busy = 1;
+  DT_SCAN_BEGIN();
   for (int i = 0; i < U.multi_n; i++) {
+    if (DT_SCAN_STOPPED()) break;                    // a touch or press: the rest is not scanned
     int b = first + i, slot = dt_band_cal_slot(b);
     if (slot < 0) { U.multi_state[i] = 2; continue; }
     U.multi_state[i] = 3;
@@ -2197,6 +2210,7 @@ static void dt_multi_scan(void) {
     if (slot != loaded) { load_properties(slot); loaded = slot; }
 #endif
     dt_sweep_now(dt_band_lo(b), dt_band_hi(b), 51);
+    if (DT_SCAN_STOPPED()) { U.multi_state[i] = 0; break; }   // cut short: no reading for this band
 #ifdef DT_DEEPVNA
     if (!dt_sweep_fresh) { U.multi_state[i] = 4; continue; }
 #endif
@@ -2210,6 +2224,7 @@ static void dt_multi_scan(void) {
     U.multi_f[i] = getFrequency(imin);
     U.multi_state[i] = 1;
   }
+  DT_SCAN_END();
   U.multi_busy = 0;
   last_button = 0;
   // Back to the band in use, if any, so Antenna Check carries on where it was
@@ -3032,7 +3047,10 @@ static void dt_touch_wait_up(void) {
 // (stuck, or squeezed by its case) no longer freezes the screen, and the jog keeps working
 // (suggested by Specter242, pull request #37).
 #define DT_TOUCH_WAIT_TICKS 200   // x 10 ms
+static void dt_touch(int lx, int ly);
 static void dt_touch_wait_up_or_cmd(void) {
+  { int tx, ty;                  // the tap that stopped the multi-band scan: carried out now (see dipstick.c)
+    while (DT_SCAN_TAKEN(&tx, &ty)) dt_touch(tx, ty); }
   for (int t = 0; t < DT_TOUCH_WAIT_TICKS && touch_check() != EVT_TOUCH_NONE && !dt_console_waiting(); t++)
     chThdSleepMilliseconds(10);
 }

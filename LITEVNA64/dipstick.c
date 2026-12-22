@@ -343,6 +343,25 @@ static bool sweep_s21_raw;                  // cal_collect(CAL_THRU): PORT 2 as 
 static bool sweep_wants_s21(void);          // a PORT 2 screen is open (below, after dt_ui.c)
 #endif
 
+// Multi-band scan: a new touch or jog press (after the one that started it was let go) stops it.
+// sweep(false) polls for this between points, dt_multi_scan() between bands. The press that
+// stopped it is still there when the scan returns, so the main loop acts on it as any other.
+static bool dt_scan_on, dt_scan_armed, dt_scan_stop, dt_scan_tap;
+static int dt_scan_x, dt_scan_y;                      // where a touch stopped it (the layout grid), for dt_scan_taken()
+static void dt_scan_grab(void);                       // reads that position (below, with the touch code)
+static bool dt_scan_poll(void) {
+  if (!dt_scan_on || dt_scan_stop) return dt_scan_stop;
+  int ra, rb;
+  bool key = lv_keys() != 0, down = key || lv_touch_raw(&ra, &rb);
+  if (!down) dt_scan_armed = true;
+  else if (dt_scan_armed) { dt_scan_stop = true; if (!key) dt_scan_grab(); }
+  return dt_scan_stop;
+}
+#define DT_SCAN_BEGIN()   (dt_scan_on = true, dt_scan_armed = false, dt_scan_stop = false)
+#define DT_SCAN_STOPPED() dt_scan_poll()
+#define DT_SCAN_END()     (dt_scan_on = false)
+#define DT_SCAN_TAKEN(x, y) dt_scan_taken(x, y)
+
 // One sweep into measured[0]. Returns false if the jog or a touch cut it short.
 static bool sweep(bool break_on_operation) {
   int n = sweep_points;
@@ -397,7 +416,7 @@ static bool sweep(bool break_on_operation) {
     if (break_on_operation) {
       input_poll();
       if (operation_requested) return false;
-    }
+    } else if (dt_scan_poll()) return false;
   }
   return true;
 }
@@ -619,6 +638,19 @@ static void touch_position(int *x, int *y) {
   if (ly < 0) ly = 0;
   if (ly > LCD_HEIGHT - 1) ly = LCD_HEIGHT - 1;
   *x = lx; *y = ly;
+}
+
+// The tap that stopped a multi-band scan: the scan was drawing the screen for a while, and the finger is often
+// up by the time the main loop would look again, so the tap is carried out from the position read at the
+// moment it was seen. touch_down is set: if the finger is still down it must not count as a second tap.
+static void dt_scan_grab(void) {
+  if (touch_sample()) { touch_position(&dt_scan_x, &dt_scan_y); dt_scan_tap = true; }
+}
+static bool dt_scan_taken(int *x, int *y) {
+  bool s = dt_scan_stop && dt_scan_tap;
+  dt_scan_stop = false; dt_scan_tap = false;
+  if (s) { *x = dt_scan_x; *y = dt_scan_y; touch_down = 1; }
+  return s;
 }
 
 // Plain screens outside DipStick's own drawing: start-up faults, touch calibration, firmware update
@@ -845,6 +877,7 @@ void dipstick_poll(void) {
   if (completed) dt_sweep_fresh = true;  // before dt_ui_input(), which may change what is swept
   input_poll();
   dt_ui_input();
+  dt_scan_stop = false;
   operation_requested = OP_NONE;
   if (completed) redraw_request |= REDRAW_PLOT;
   redraw_request |= REDRAW_BATTERY;
