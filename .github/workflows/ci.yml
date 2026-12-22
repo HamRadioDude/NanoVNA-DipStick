@@ -107,6 +107,21 @@ jobs:
           ./dt_sim_fv2_revc | tee sim_fv2_revc.log
           grep -q "ALL PASSED" sim_fv2_revc.log
 
+      - name: Run the simulator tests for the LiteVNA 64 port (DT_LITEVNA)
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          # The defines are the ones LITEVNA64/compile.sh gives DipStick's files (DT, FEATURES)
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined \
+              -DDT_V2 -DDT_LITEVNA -DDT_FREQ64 -DDT_HOST_PORT_ARROW \
+              -DDT_CUSTOM_RANGE -DDT_S21 -DDT_CHOKE_JIG -DDT_RES_MARK -DDT_TUNE_UNCAL -DDT_ADVICE_GATE \
+              -I../.. -I../../vna_modules -I../../LITEVNA64 -o dt_sim_litevna dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+          mkdir -p out
+          ./dt_sim_litevna | tee sim_litevna.log
+          grep -q "ALL PASSED" sim_litevna.log
+
       - name: Run the DipStick Lite simulator tests
         working-directory: tools/sim
         env:
