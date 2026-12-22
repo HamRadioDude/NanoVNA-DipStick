@@ -36,7 +36,7 @@ OBJS    = $(addprefix build/,$(addsuffix .o,$(basename $(notdir $(SRCS)))))
 endif
 VERSION = V2.0-test8
 ifeq ($(REVC),1)
-VERSION = V2.0-test3
+VERSION = V2.1-t1
 endif
 OUT     = build/NanoVNA-$(BOARD)_DipStick-$(VERSION)
 V3VERSION = V2.0-test2
