@@ -1111,6 +1111,9 @@ static void dt_build_model(void) {
     M.version = dt_fv2_about[0] ? dt_fv2_about : DT_VERSION " \x80 " DT_FV2_NAME DT_FV2_VERSION;
 #elif defined(DT_LITEVNA)
     M.version = DT_VERSION " \x80 LiteVNA 64 port " DT_LITEVNA_VERSION;
+#ifdef DT_BUILD_DAY
+    M.build = DT_BUILD_DAY " " DT_BUILD_HM;            // the time compile.sh ran, in UTC
+#endif
 #elif defined(DT_V2)
 #if DT_SMALL
     M.version = DT_VERSION " \x80 V2_2 2.8\" port";
