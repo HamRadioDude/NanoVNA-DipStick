@@ -5,7 +5,9 @@
 #include <string.h>
 #include "dt_gfx.h"
 
+#ifndef DT_MAX_PRIMS
 #define DT_MAX_PRIMS   150
+#endif
 #define DT_MAX_POINTS  1200                     // Smith chart: grid circles plus a 101-point trace
 #define DT_TEXT_POOL  2048
 

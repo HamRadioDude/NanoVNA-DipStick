@@ -54,6 +54,9 @@ enum {
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
   DT_SCR_FILTER,       // Filter Check: what the filter between the ports passes and blocks (DT_S21)
+#ifdef DT_LITEVNA
+  DT_SCR_CHANNELS,     // FPV 5.8 GHz channel table (LiteVNA 64)
+#endif
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
@@ -118,6 +121,15 @@ typedef struct {
   float t_swr, t_r, t_x;       // at the target frequency (the big number and the impedance row)
   dt_hz_t f_dip, bw, target, f0, f1, band_lo, band_hi;
   const char *mode;            // operating mode under TARGET (CW / SSB / ...), or NULL
+#ifdef DT_LITEVNA
+  const char *mode_label;      // the row's own label (LiteVNA: CHANNEL on the FPV 5.8 GHz bands), or NULL
+#endif
+#ifdef DT_LITEVNA
+  // FPV 5.8 GHz channel table: bands A, B, E, F, R (columns) of eight channels (rows)
+  const uint16_t (*ch_mhz)[8]; // the frequencies, MHz
+  float ch_swr[5][8];          // SWR at each, 0 = no reading
+  uint8_t ch_sel, ch_target;   // the cursor (band * 8 + channel); the channel the target is on, 255 none
+#endif
   float curve[DT_CURVE_MAX];   // SWR across the sweep
   uint8_t curve_n;
   uint8_t stamp;               // DUDE APPROVED easter egg visible
@@ -284,6 +296,17 @@ int dt_vf_key_at(int x, int y);
 #define DT_KEY_DOWN   "\x01"
 #define DT_KEY_UP     "\x02"
 #define DT_LIST_ROW_H (DT_SMALL ? 30 : 38)
+#ifdef DT_LITEVNA
+// FPV channel table geometry: best channels, band letters, 5 x 8 cells, one line of key
+#define DT_CH_HEAD_H  52
+#define DT_CH_COLS_Y  (DT_STATUS_H + DT_CH_HEAD_H)
+#define DT_CH_GRID_Y  (DT_CH_COLS_Y + 20)
+#define DT_CH_PITCH   ((DT_KEYS_Y - 22 - DT_CH_GRID_Y) / 8)
+#define DT_CH_X0      19                  // a narrow column with the channel numbers sits to the left
+#define DT_CH_COLW    60
+// Cell under a touch: band * 8 + channel, or -1
+int dt_chan_at(int x, int y);
+#endif
 // Which soft key a touch at x falls on (0..3), given the model's key layout
 // Star rating for a band's best SWR: 5 at 1.2 or lower, 4 to 1.5, 3 to 2.0,
 // 2 to 2.5, 1 to 3.0, 0 above 3

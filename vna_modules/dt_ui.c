@@ -49,7 +49,11 @@ void lcd_set_flip(bool flip);
 
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV,
        V_CUSTOM,     // V_CUSTOM: BANDS > Custom range (only with DT_CUSTOM_RANGE)
-       V_FILTER, V_CHOKE };   // Filter Check and Choke Check on PORT 2 (only with DT_S21)
+       V_FILTER, V_CHOKE      // Filter Check and Choke Check on PORT 2 (only with DT_S21)
+#ifdef DT_BAND_RC_FIRST
+       , V_CHAN               // FPV 5.8 GHz channels (LiteVNA 64: FPV 5.8G bands)
+#endif
+};
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -443,6 +447,52 @@ static void dt_go(uint8_t view, uint8_t sel) {
   U.sel = sel;
   U.dirty = true;
 }
+
+#ifdef DT_BAND_RC_FIRST
+// FPV 5.8 GHz video channels (MHz): bands A, B, E, F and R (Raceband). Opened from Antenna Check on
+// FPV 5.8G and FPV 5.8G EU; a channel sets the TARGET. Green: 5725 to 5875 MHz, the part that is legal in the EU.
+static const uint16_t dt_fpv_ch[5][8] = {
+  {5865, 5845, 5825, 5805, 5785, 5765, 5745, 5725},   // A
+  {5733, 5752, 5771, 5790, 5809, 5828, 5847, 5866},   // B
+  {5705, 5685, 5665, 5645, 5885, 5905, 5925, 5945},   // E
+  {5740, 5760, 5780, 5800, 5820, 5840, 5860, 5880},   // F
+  {5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917},   // R
+};
+static const char dt_fpv_letter[5] = {'A', 'B', 'E', 'F', 'R'};
+#define DT_BAND_FPV58 (DT_BAND_RC_FIRST + 5)
+#define dt_is_fpv58(b) ((b) == DT_BAND_FPV58 || (b) == DT_BAND_FPV58 + 1)
+#define dt_fpv_eu(f)  ((f) >= 5725 && (f) <= 5875)
+static char dt_chan_near[16];
+static uint8_t dt_ch_pick = 0xFF;                        // the channel picked last (band * 8 + index) and the TARGET it set:
+static freq_t dt_ch_pick_f;                              // two channels can share a frequency (F8 and R7: 5880)
+// The channel the TARGET is on (band * 8 + index): the one picked, if the target is still where that put it,
+// else the closest one within 3 MHz (the first of equal ones); -1 if none
+static int dt_fpv_nearest_idx(freq_t f) {
+  if (dt_ch_pick < 40 && f == dt_ch_pick_f) return dt_ch_pick;
+  int best_i = -1;
+  freq_t best = 3000001;
+  for (int i = 0; i < 40; i++) {
+    freq_t c = (freq_t)dt_fpv_ch[i / 8][i % 8] * 1000000, d = f > c ? f - c : c - f;
+    if (d < best) { best = d; best_i = i; }
+  }
+  return best_i;
+}
+static const char *dt_fpv_nearest(freq_t f) {            // "R5" for the CHANNEL row ("near R5" if the target is off it), or NULL
+  int i = dt_fpv_nearest_idx(f);
+  if (i < 0) return NULL;
+  freq_t c = (freq_t)dt_fpv_ch[i / 8][i % 8] * 1000000;
+  char *p = dt_chan_near;
+  if (f != c) { strcpy(p, "near "); p += 5; }
+  *p++ = dt_fpv_letter[i / 8]; *p++ = (char)('1' + i % 8); *p = 0;
+  return dt_chan_near;
+}
+static void dt_chan_open(void) {
+  int i = dt_fpv_nearest_idx(dt_target_freq);
+  dt_go(V_CHAN, i >= 0 ? (uint8_t)i : 0);
+}
+#else
+#define dt_is_fpv58(b) 0
+#endif
 
 static void dt_save_config(void) { config_save(); }
 
@@ -876,6 +926,12 @@ static void dt_build_model(void) {
     M.f0 = frequency0; M.f1 = frequency1;
     M.target = dt_target_freq ? dt_target_freq : get_sweep_frequency(ST_CENTER);
     M.mode = dt_band >= 0 ? dt_mode_name(dt_mode) : NULL;
+#ifdef DT_BAND_RC_FIRST
+    if (dt_is_fpv58(dt_band)) {                     // the mode snaps to nothing here: the row picks a video channel
+      const char *ch = dt_fpv_nearest(dt_target_freq);
+      M.mode_label = DT_SMALL ? "CHANNEL" : "CHANNEL (TAP OR PUSH)"; M.mode = ch ? ch : "pick one";
+    }
+#endif
     if (dt_band >= 0) { M.band_lo = dt_band_lo(dt_band); M.band_hi = dt_band_hi(dt_band); }
     if (U.have) {
       M.flags = U.res.flags; M.swr = U.res.swr; M.r = U.res.r; M.x = U.res.x;
@@ -929,6 +985,27 @@ static void dt_build_model(void) {
     dt_set_keys("MENU", "GROUP", "SCAN", "OPEN");
     break;
   }
+#ifdef DT_BAND_RC_FIRST
+  case V_CHAN:
+    M.screen = DT_SCR_CHANNELS; M.title = "FPV CHANNELS";
+    M.ch_mhz = dt_fpv_ch;
+    M.ch_sel = U.sel;
+    { int t = dt_fpv_nearest_idx(dt_target_freq);
+      M.ch_target = t >= 0 ? (uint8_t)t : 255; }
+    for (int i = 0; i < 40; i++) {                   // the SWR the last sweep shows at each channel
+      freq_t f = (freq_t)dt_fpv_ch[i / 8][i % 8] * 1000000;
+      M.ch_swr[i / 8][i % 8] = 0;
+      if (dt_cal_ok() && f >= frequency0 && f <= frequency1) {
+        float s, r, x;
+        dt_at_freq(f, &s, &r, &x);
+        M.ch_swr[i / 8][i % 8] = s > 0 ? s : 0;
+      }
+    }
+    M.cal = dt_cal_state();
+    M.band = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
+    dt_set_keys("BACK", "UP", "DOWN", "SELECT");
+    break;
+#endif
   case V_GROUPS:
     M.screen = DT_SCR_LIST; M.title = "BANDS";
     for (int i = 0; i < DT_GROUPS; i++) { M.items[i].label = dt_groups[i].name; M.items[i].value = dt_groups[i].span; }
@@ -1520,7 +1597,7 @@ static void dt_render(void) {
   // trace_index, but that shrinks with the point count: about 4 KB at 201.)
   // 8020 bytes on the H4; a 64-bit host (the simulator) has bigger primitives
   // (pointers), so it gets the same room for points and text
-  static uint32_t DT_CCM dt_gfx_mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];
+  static uint32_t DT_CCM dt_gfx_mem[(8020 + (DT_MAX_PRIMS - 150) * 20 + (sizeof(void *) - 4) * 2 * DT_MAX_PRIMS) / 4];
   DT_STEP("render v%d", U.view);
   dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
   dt_build_model();
@@ -1553,7 +1630,11 @@ bool dt_ui_draw(uint16_t redraw) {
     dt_sweep_fresh = false;
     dt_analyze(&U.res);
     U.have = true;
+#ifdef DT_BAND_RC_FIRST
+    if (U.view == V_CHECK || U.view == V_CHART || U.view == V_CHAN) U.dirty = true;
+#else
     if (U.view == V_CHECK || U.view == V_CHART) U.dirty = true;
+#endif
     // Save the band picked with the arrows once it has stayed for 5 s, so
     // stepping through several bands is one flash write, not one per press
     if (U.band_save && dt_band >= 0 && chVTGetSystemTimeX() - U.band_time >= MS2ST(5000)) {
@@ -2551,6 +2632,9 @@ static int dt_list_len(void) {
 #else
     case V_GROUPS:    return DT_GROUPS;
 #endif
+#ifdef DT_BAND_RC_FIRST
+    case V_CHAN:      return 40;                   // the cells of the channel table
+#endif
     case V_BANDS:     return dt_groups[U.group].count;
     case V_CAL_SETUP: return dt_band >= 0 ? DT_CAL_PRESETS + 1 : DT_CAL_PRESETS;
     case V_SETTINGS:  return S_COUNT;
@@ -2635,6 +2719,9 @@ static void dt_back(void) {
     case V_MENU:      if (dt_band >= 0) dt_open_check(); else dt_go(V_GROUPS, 0); break;
     case V_CHECK:     dt_go(V_MENU, M_CHECK); break;
     case V_MULTI:     dt_go(V_MENU, M_MULTI); break;
+#ifdef DT_BAND_RC_FIRST
+    case V_CHAN:      dt_go(V_CHECK, 0); break;
+#endif
     case V_GROUPS:    dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
     case V_BANDS:     dt_go(V_GROUPS, U.group); break;
     case V_CAL_SETUP: dt_go(V_MENU, M_CAL); break;
@@ -3126,6 +3213,15 @@ static void dt_select(void) {
     break;
   }
   case V_BANDS:     dt_open_band(dt_groups[U.group].first + U.sel); break;
+#ifdef DT_BAND_RC_FIRST
+  case V_CHAN:
+    { int cb = U.sel / 8 < 5 ? U.sel / 8 : 0, ci = U.sel % 8;
+      freq_t f = (freq_t)dt_fpv_ch[cb][ci] * 1000000;
+      dt_ch_pick = (uint8_t)(cb * 8 + ci); dt_ch_pick_f = f;   // the row shows this channel while the target stays on it
+      if (f >= frequency0 && f <= frequency1) { dt_target_freq = f; dt_go(V_CHECK, 0); }
+      else dt_goto_freq(f); }                          // outside this band's sweep: the band that has it
+    break;
+#endif
   case V_CAL_SETUP:
 #ifdef DT_CAL_EVERYTHING
     U.clr_armed = 0;
@@ -3510,6 +3606,13 @@ static void dt_touch(int lx, int ly) {
     if (k >= 0) dt_key(k);
     return;
   }
+#ifdef DT_BAND_RC_FIRST
+  if (U.view == V_CHAN) {                          // a tap on a cell: that channel
+    int cell = dt_chan_at(x, y);
+    if (cell >= 0) { U.sel = (uint8_t)cell; dt_select(); }
+    return;
+  }
+#endif
 #ifndef DT_V2
   // Calibration steps: a tap on the highlighted step measures, as MEASURE and the jog push do.
   // The row carries a "now" arrow and looks like a button; a tap on it used to do nothing, and
@@ -3553,6 +3656,9 @@ static void dt_touch(int lx, int ly) {
     return;                                        // this tap is not also a key on the keypad
   }
   if (U.view == V_CHECK && y >= DT_CHECK_MODE_Y && y < DT_CHECK_MODE_Y + DT_CHECK_MODE_H) {   // tap MODE: next band-plan segment
+#ifdef DT_BAND_RC_FIRST
+    if (dt_is_fpv58(dt_band)) { dt_chan_open(); return; }
+#endif
     dt_mode_cycle(1);
     U.dirty = true;
   }
@@ -3613,6 +3719,9 @@ static void dt_ui_input(void) {
     uint16_t status = btn_check();
     if (status & EVT_BUTTON_SINGLE_CLICK) {
       if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) dt_back();
+#ifdef DT_BAND_RC_FIRST
+      else if (U.view == V_CHECK && dt_is_fpv58(dt_band)) dt_chan_open();   // jog push: pick a video channel
+#endif
       else if (U.view == V_CHECK) { dt_mode_cycle(1); U.dirty = true; }   // jog push: next MODE (hold or MENU: back)
 #ifdef DT_DEEPVNA
       else if (U.view == V_CAL_STEP && U.cal_warn == 7) dt_cal_redo_open();

@@ -45,6 +45,12 @@ enum { DT_LEFT = 0, DT_CENTER = 1, DT_RIGHT = 2 };
 // Memory for the display list (prims, points, text). Must be set before the
 // first frame; DT_GFX_MEMORY bytes are enough for any screen.
 #define DT_GFX_MEMORY 7168
+// The LiteVNA has RAM to spare and its FPV channel table draws about 200 primitives
+#ifdef DT_LITEVNA
+#define DT_MAX_PRIMS 260
+#else
+#define DT_MAX_PRIMS 150
+#endif
 void dt_gfx_set_memory(void *mem, uint32_t size);
 
 // Start a new frame (clears the display list)
