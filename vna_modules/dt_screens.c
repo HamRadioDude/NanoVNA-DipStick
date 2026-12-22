@@ -597,6 +597,15 @@ static void build_check(const dt_model_t *m) {
     dt_text(18, y + 5, &dt_font_bodyb, T->warn, DT_LEFT, "NO RESONANCE IN BAND");
     dt_text(18, y + 22, &dt_font_small, T->muted, DT_LEFT, "None under 2:1. Another band, or no antenna.");
 #endif
+#ifdef DT_LITEVNA
+  // The SWR at the target is already 1.2 or better (the five-star mark): nothing to trim. The dip can sit a
+  // little off the target, or at the edge of the sweep, and "SHORTEN 0.7%" at 1.06 would only mislead.
+  } else if (ok && !(m->flags & DTM_FLAT) && m->t_swr <= 1.2f) {
+    check_mark(16, y + ah / 2 - 7, 14, 3, T->good);
+    dt_text(40, y + (ah - dt_font_big.height) / 2, &dt_font_big, T->good, DT_LEFT, "GOOD MATCH");
+    dt_text(DT_W - 14, y + 7, &dt_font_small, T->muted, DT_RIGHT, "no trimming");
+    dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, "needed");
+#endif
 #ifdef DT_ADVICE_GATE
   // A "dip" whose best SWR is still HI is only the lowest noisy point of an antenna that
   // matches nowhere in the sweep: no advice from it (it said ON TARGET at SWR 27, #324)
