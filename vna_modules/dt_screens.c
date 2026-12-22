@@ -500,7 +500,7 @@ static int graph_x(const dt_model_t *m, dt_hz_t f) {
 // say NO CAL where the verdict (GOOD, OK, HIGH) would be, and Tune's meter bar is gray too. Such a
 // reading can be low or high whatever the antenna is (TrashHauler, #147: 23cm read "1.42 GOOD"
 // with nothing calibrated). The H4 for now; the other models keep their screens.
-#ifndef DT_V2
+#if !defined(DT_V2) || defined(DT_LITEVNA)
 #define DT_ROUGH(m) ((m)->uncal)
 #else
 #define DT_ROUGH(m) 0
