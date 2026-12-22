@@ -1129,8 +1129,12 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_TUNE; M.title = "TUNE";
     M.cal = dt_slot_state(U.tune_cal);             // STARTER when the slot in use is one
     M.uncal = U.tune_cal < 0;
-    for (int b = 0; b < DT_BAND_COUNT; b++)
-      if (U.tune_f >= dt_band_lo(b) && U.tune_f <= dt_band_hi(b)) { M.band = dt_bands[b].name; break; }
+    // The band that was chosen, while the frequency is still in it; else the first band that holds it.
+    // (Bands overlap: 5.8G WLAN sits in 6cm, 868 and 915 in the LoRa and RC bands.)
+    if (dt_band >= 0 && U.tune_f >= dt_band_lo(dt_band) && U.tune_f <= dt_band_hi(dt_band)) M.band = dt_bands[dt_band].name;
+    else
+      for (int b = 0; b < DT_BAND_COUNT; b++)
+        if (U.tune_f >= dt_band_lo(b) && U.tune_f <= dt_band_hi(b)) { M.band = dt_bands[b].name; break; }
     M.tune_f = U.tune_f; M.tune_step = dt_tune_steps[U.tune_step];
     if (U.tune_have) {
       M.flags = DTM_VALID | (U.tune_swr > 50.0f || U.tune_swr != U.tune_swr ? DTM_OPEN : 0);
