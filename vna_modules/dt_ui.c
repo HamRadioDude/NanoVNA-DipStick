@@ -1266,10 +1266,12 @@ static void dt_build_model(void) {
 #else
     M.version = DT_VERSION " \x80 V2_2 / SAA-2N port";
 #endif
-#elif defined(DT_JOG_ENCODER)
+#else
+#ifdef DT_JOG_ENCODER
     M.version = DT_VERSION " \x80 H4 PLUS dial";
 #else
     M.version = DT_VERSION " \x80 NanoVNA-D 1.2.52";
+#endif
 #ifdef DT_BUILD_DAY
     M.build = DT_BUILD_DAY " " DT_BUILD_HM;            // the Makefile's build number as a time, in UTC
 #endif

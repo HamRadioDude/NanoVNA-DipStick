@@ -25,11 +25,9 @@
  * Board identifier.
  */
 #define BOARD_NANOVNA_STM32_F303
-#ifdef DT_JOG_ENCODER
-#define BOARD_NAME              "NanoVNA-H4 PLUS"   // shown by info and the classic About screen
-#else
+// The H4 PLUS keeps the H4's name here: its own stock firmware reports "NanoVNA-H 4" (#322), and
+// PC programs tell the units apart by this text. DipStick's About screen says H4 PLUS.
 #define BOARD_NAME              "NanoVNA-H 4"
-#endif
 
 /*
  * Board frequencies.
