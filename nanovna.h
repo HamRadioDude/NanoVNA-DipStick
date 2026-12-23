@@ -64,8 +64,9 @@
 #define __USE_SD_CARD__
 // Use unique serial string for USB
 #define __USB_UID__
-// If enabled serial in halconf.h, possible enable serial console control (off in the DT build: USB still works)
-#ifndef NANOVNA_F303
+// If enabled serial in halconf.h, possible enable serial console control (off in the DT build: USB still works).
+// DT_H4_PCLINK puts it back on the H4, with a PC link row in Settings to choose it (#252).
+#if !defined(NANOVNA_F303) || defined(DT_H4_PCLINK)
 #define __USE_SERIAL_CONSOLE__
 #endif
 // Add show y grid line values option

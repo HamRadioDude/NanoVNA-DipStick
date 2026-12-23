@@ -277,6 +277,11 @@ ifeq ($(TARGET),F303)
 # between and erase the factory calibration when flashed. Install the .dfu or the .hex.
  BIN = $(CP) -O binary -R .dt_partb
 endif
+# H4: a "PC link" row in Settings, USB or the serial port, as Lite has (#252). Off until the next
+# H4 version turns it on, so the released file builds as before: make TARGET=F303 PCLINK=1
+ifeq ($(PCLINK),1)
+ UDEFS+= -DDT_H4_PCLINK
+endif
 # DipStick Lite with a Smith chart and no SD card support: make TARGET=F072 SMITH=1
 ifeq ($(SMITH),1)
  UDEFS+= -DDT_LITE_SMITH

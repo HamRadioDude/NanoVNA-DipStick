@@ -166,6 +166,9 @@ enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COU
 // sit past S_COUNT, so they are never listed (their code stays as is). They
 // start at S_COUNT's own number so the last one stays inside M.items[].
 enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
+#elif defined(DT_H4_PCLINK)
+// H4 with the PC link row: USB or the board's serial pads, the stock CONNECTION setting, as on Lite
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_LINK, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 #else
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 #endif
@@ -1220,12 +1223,18 @@ static void dt_build_model(void) {
     M.items[S_ITU].label = "ITU region";            M.items[S_ITU].value = dt_itu_name(dt_itu);
     { static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
       M.items[S_GEN].label = "Generator chip";      M.items[S_GEN].value = gen[config._band_mode < 3 ? config._band_mode : 0]; }
+#ifdef DT_H4_PCLINK
+    M.items[S_LINK].label = "PC link";              M.items[S_LINK].value = VNA_MODE(VNA_MODE_CONNECTION) ? "Serial port" : "USB";
+#endif
     M.items[S_DFU].label = "Firmware update";       M.items[S_DFU].value = U.dfu_armed ? "press again" : "DFU mode";
     M.items[S_DFU].value_warn = U.dfu_armed;
     M.items[S_ABOUT].label = "About";
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
+#ifdef DT_H4_PCLINK
+           : U.sel == S_LINK ? "Where PC programs talk to the H4. On Serial port, USB programs get no answer: set it back to USB here."
+#endif
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
@@ -3320,6 +3329,9 @@ static void dt_select(void) {
       }
       case S_GEN:    if (++config._band_mode >= 3) config._band_mode = 0;
                      si5351_set_band_mode(config._band_mode); break;
+#ifdef DT_H4_PCLINK
+      case S_LINK:   apply_VNA_mode(VNA_MODE_CONNECTION, VNA_MODE_TOGGLE); break;   // also moves the console over
+#endif
       case S_DFU:
         if (!U.dfu_armed) { U.dfu_armed = 1; U.dirty = true; return; }   // first press asks
 #ifdef __DFU_SOFTWARE_MODE__
