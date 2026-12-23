@@ -6,6 +6,46 @@
 #pragma once
 #include "dt_gfx.h"
 
+// The F V2 Rev.D from V0.19, and the F V3: the rough wide range, in a sixth calibration slot.
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+#define DT_CAL_EVERYTHING     // not the Rev.C: no room there for a sixth calibration slot
+#endif
+// DipStick 2.0 for the F V2 (Rev.C and Rev.D) and the F V3: the PORT 2 screens, the resonance marks
+// and the jig. Rev.C fits them now that #349 builds it for size; the V3's receiver has a PORT 2
+// input too (rf_v3.c). The DeepVNA 101 from V0.5 too: PORT 2 through its codec's IN1, below DT_S21_MAX_HZ.
+#if defined(DT_FV2) && !defined(DT_F1)
+#define DT_S21
+#define DT_RES_MARK
+#define DT_CHOKE_JIG
+#endif
+// Calibrate on the whole F V2 family from V0.19: what is done shows in green, CLEAR removes one
+// calibration, and a whole range replaces the older ones inside it. The Rev.C and the V3 have no
+// room for Everything's slot, so they get these without it. (Wherever Everything is, these are too.)
+#if defined(DT_FV2) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+#define DT_CAL_MANAGE
+#endif
+// The marker on the SWR, Smith and R + jX charts reads |Z| and phase as well, so one screen shows R, X,
+// |Z|, phase, SWR and return loss at any frequency of the sweep (#70, asked for by MM0OPX). Each model
+// turns it on with its next version (-DDT_MARK_ALL), so the released files stay as they are until then.
+
+// DipStick 2.0 features that are on the H4 only so far. The ports (DT_V2: the NanoVNA-F V2, V3,
+// NanoVNA-F and V2_2 builds) are built without them, so their files stay as they are until each
+// has been tried on its own hardware.
+#ifndef DT_V2
+#define DT_CAL_EVERYTHING     // a fourth range in Calibrate: one rough calibration over 1.5 to 1000 MHz
+#define DT_CAL_MANAGE         // Calibrate marks what is done, CLEAR removes one, a whole range replaces what is inside it
+#define DT_ADVICE_GATE        // Antenna Check: no trim advice while the best SWR is still HI (10 or more): the
+                              // lowest noisy point of an antenna that matches nowhere is not a dip (#324, found
+                              // and fixed on Lite by Slushy90)
+#ifndef DT_S21
+#define DT_S21                // the PORT 2 screens (Loss / Gain, Filter Check, Choke Check) and the THRU step
+#endif
+#ifndef DT_RES_MARK
+#define DT_RES_MARK           // the Smith and R + jX charts mark where X crosses zero (#76)
+#endif
+#define DT_CHOKE_JIG          // Choke Check takes the jig out (JIG: the leads joined, then apart)
+#endif
+
 typedef struct {
   const char *name;
   dt_color_t bg, panel, text, strong, muted, para, border, rule, accent, accent_text,
@@ -28,9 +68,12 @@ enum {
   DT_SCR_CABLE,        // cable length, loss and far end
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
+  DT_SCR_FILTER,       // Filter Check: what the filter between the ports passes and blocks (DT_S21)
+  DT_SCR_PC,           // a program on the computer is using the VNA (F V2 USB console)
 };
 
-enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
+enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
+       DT_CHART_LOSS = DT_CHART_COUNT };   // Loss / Gain through PORT 2: not one of the charts the CHART key steps through
 
 // Analyzer result flags (same meaning as in dt_analyzer.c)
 #define DTM_DIP_BELOW  0x01
@@ -42,7 +85,11 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT };
 #define DTM_OPEN       0x40
 #define DTM_VALID      0x80
 
+#ifdef DT_DEEPVNA
+#define DT_LIST_MAX   14             // Settings has Units and Antenna trim too; its unlisted entries still need a row each
+#else
 #define DT_LIST_MAX   12
+#endif
 extern uint8_t dt_help_clipped;      // set by the last help page drawn if any of its text did not make it
 #define DT_COAX_LIST_MAX 12          // Cable Check selector: one row per coax type
 // Glyphs outside ASCII in the DipStick fonts
@@ -51,8 +98,18 @@ extern uint8_t dt_help_clipped;      // set by the last help page drawn if any o
 #define MINUS  "\x81"
 #define NDASH  "\x83"
 
+// What Filter Check found (the numbers of DT_FILT_* in nanovna.h, which this file does not see)
+#define DTM_FILT_NOSIG 1
+#define DTM_FILT_FLAT  2
+#define DTM_FILT_BAND  3
+#define DTM_FILT_LOW   4
+#define DTM_FILT_HIGH  5
+#define DTM_FILT_NOTCH 6
+
 #define DT_CURVE_MAX  64
 #define DT_CHART_MAX  101
+#define DT_RES_MAX    4             // resonances marked on a chart (DT_RES_MARK)
+#define DT_RES_DEAD   0.02f         // |gamma imag| that counts as neither sign: about 2 ohm of X at 50 ohm
 
 typedef struct {
   const char *label;
@@ -91,6 +148,9 @@ typedef struct {
   uint8_t ref_n;
   uint32_t ref_f0, ref_f1;
   const char *ref_label;       // e.g. "#3  1.20 @ 14.050"
+#ifdef DT_DEEPVNA
+  const char *trim1, *trim2;   // Antenna Check: how much to cut or add for the antenna type in Settings, or NULL
+#endif
   // tune mode (uses swr, r, x, uncal; flags DTM_VALID / DTM_OPEN)
   uint32_t tune_f, tune_step;
   float tune_best;             // lowest SWR seen at this frequency, 0 = none
@@ -99,6 +159,14 @@ typedef struct {
   uint32_t mk_f;               // marker frequency
   float ca[DT_CHART_MAX];      // SWR / gamma real / R
   float cb[DT_CHART_MAX];      // -    / gamma imag / X
+#ifdef DT_RES_MARK
+  // Smith and R + jX: where X crosses zero (#76). The line under the chart describes res_sel,
+  // the one nearest the marker.
+  uint8_t res_n, res_sel;
+  float res_x[DT_RES_MAX];     // where: Smith, gamma (on the real axis); R + jX, 0 to 1 along the sweep
+  uint32_t res_f;
+  float res_r, res_swr;
+#endif
   // cable check
   uint8_t cab_flags;           // DT_CABLE_* (0 = not measured yet), plus busy below
   uint8_t cab_busy, cab_feet, cab_nocal;
@@ -143,53 +211,118 @@ typedef struct {
   const char *cal_bands;       // e.g. "160m - 10m"
   const char *cal_band_list[12];
   uint8_t cal_band_n;
+#ifdef DT_CAL_EVERYTHING
+  uint8_t cal_rough;           // the calibration just saved is Everything: used only where no other reaches
+#endif
+#ifdef DT_S21
+  uint8_t cal_thru;            // the calibration has the THRU step (cal done), or is at it (cal step 3)
+  // PORT 2 screens. need: 0 ready, 1 the band's calibration has no THRU step, 2 no calibration at all
+  uint8_t s21_need;
+  const char *s21_cal;         // need 1: the calibration the THRU step would be added to
+  // Loss / Gain (a chart: also f0, f1, band_lo, band_hi, chart_n, ca[], mk, mk_f)
+  float loss_mk, loss_pk;      // dB at the marker; the least loss in the sweep
+  uint32_t loss_pk_f;
+  // Filter Check
+  uint8_t fl_state, fl_busy;   // 0 not measured yet, 1 measured
+  uint8_t fl_type;             // DT_FILT_* (dt_analyzer.c)
+  uint8_t fl_inside;           // the band in use is inside the passband
+  float fl_loss;               // dB through it in the band in use (negative: a loss)
+  float fl_peak;               // the least loss anywhere, or a notch's depth
+  uint32_t fl_lo, fl_hi, fl_f; // the 3 dB edges; a notch's deepest point
+  float fl_blk[3];             // dB at half, twice and three times the band's center; above 0: not in the sweep
+  const char *fl_blk_name[3];  // "80m  3.575 MHz"
+#endif
   // about
   const char *version;
+#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1) && (!defined(DT_DEEPVNA) || defined(DT_FV2_USB))
+  // PC connected (the F V2's USB console; the DeepVNA's from V0.5)
+  const char *pc_cmd;          // the last command from the computer
+  uint16_t pc_sweeps;          // sweeps it has asked for
+#endif
+#ifndef DT_V2
+  const char *build;           // "2026-12-15 20:07" (UTC), or NULL: what tells one build from another
+#endif
 } dt_model_t;
 
 // Build the display list for the model's screen (call dt_gfx_render after)
 void dt_screen_build(const dt_model_t *m);
 
+#ifdef DT_FV2
+// F V2 V0.18 test 3: Antenna Check gives no trim advice while the best SWR is still HI (10 or more).
+// It said ON TARGET at SWR 27 (#324, found and fixed on Lite by Slushy90 in #326; on the H4 in DT-2.0).
+#define DT_ADVICE_GATE
+#endif
+
 // Layout constants shared with touch handling
+// DT_SMALL: the 2.8" V2_2 panel (240 x 320 portrait). Same pixel pitch as the
+// 4" panels (~143 PPI), so type keeps its size and the layout loses rows instead.
+#define DT_SMALL      (DT_H < 400)
+#if DT_SMALL
+int dt_help_pages(const char *note);   // pages the help text takes (the help screen draws page m->sel)
+#endif
 #define DT_STATUS_H   22
 #ifdef DT_FV2
 #define DT_KEYS_Y     468                            // taller keys (64 against 36) and 24 more lines for lists, notes and help
+#elif DT_SMALL
+#define DT_KEYS_Y     (DT_H - 36)                    // 2.8" V2_2: the same 36-line keys, at the bottom
 #else
 #define DT_KEYS_Y     444
 #endif
 #define DT_KEYS_H     (DT_H - DT_KEYS_Y)
 #define DT_MENU_ROW_H 36
+#define DT_HERO_H     (DT_SMALL ? 92 : 100)               // big-number card
+#define DT_CHOKE_ROW_H 30   // Choke Check's twelve rows, with room for its note under them
+#define DT_CAL_ROWS_Y 224                             // calibration steps: the rows OPEN, SHORT, LOAD
+#define DT_CAL_ROW_H  38
 #define DT_CHECK_ROW_H    29                              // Antenna Check detail rows
+#if DT_SMALL                                              // BAND EDGES is dropped: TARGET is row 4
+#define DT_CHECK_TARGET_Y (DT_STATUS_H + DT_HERO_H + 3 * DT_CHECK_ROW_H)
+#else
 #define DT_CHECK_TARGET_Y (DT_STATUS_H + 100 + 4 * DT_CHECK_ROW_H)   // the TARGET row
+#endif
 #define DT_CHECK_MODE_H   24                              // indented MODE sub-row under TARGET
 #define DT_CHECK_MODE_Y   (DT_CHECK_TARGET_Y + DT_CHECK_ROW_H)
-#define DT_CABLE_LEN_H    100                             // Cable Check length card
+#define DT_CABLE_LEN_H    (DT_SMALL ? 92 : 100)           // Cable Check length card
 #define DT_CABLE_COAX_Y   (DT_STATUS_H + DT_CABLE_LEN_H)  // the COAX row under it
 // Coax row under a touch while the selector is open: 0..n-1,
 // -1 on the box but not a row (the heading), -2 outside the box
 int dt_coax_hit(const dt_model_t *m, int x, int y);
 // Charts: plot area (SWR and R/X use a frame inside it, Smith the whole height)
+#if DT_SMALL
+#define DT_CHART_Y    96
+#define DT_CHART_H    188
+#define DT_CHART_PX   10
+#define DT_CHART_PY   (DT_CHART_Y + 4)
+#define DT_CHART_PW   220
+#define DT_CHART_PH   162
+#else
 #define DT_CHART_Y    116
 #define DT_CHART_H    296
 #define DT_CHART_PX   12                                // SWR, R/X frame
 #define DT_CHART_PY   (DT_CHART_Y + 4)
 #define DT_CHART_PW   296
 #define DT_CHART_PH   270
+#endif
 // Sample nearest a touch on the chart, or -1
 int dt_chart_hit(const dt_model_t *m, int x, int y);
+
+// Quick SWR on the Tune keypad: H4, F V2 (both revisions) and F V3.
+#if !defined(DT_V2) || (defined(DT_FV2) && !defined(DT_F1) && !defined(DT_DEEPVNA))
+#define DT_QUICK_SWR
+#endif
 
 // Frequency keypad: 3 x 4 grid of 1-9, ".", 0, backspace
 #define DT_KP_LEN     10
 #define DT_KP_MIN     10000                             // 10 kHz
-#define DT_KP_Y       128
-#define DT_KP_ROW_H   76
+#define DT_KP_Y       (DT_SMALL ? 100 : 128)
+#define DT_KP_ROW_H   (DT_SMALL ? 46 : 76)
 // Key under a touch: '0'-'9', '.', '<' (backspace) or 0 for none
 char dt_kp_key_at(int x, int y);
 // Custom velocity-factor keypad (same grid): 0..11, or -1
 int dt_vf_key_at(int x, int y);
 #define DT_KEY_DOWN   "\x01"
 #define DT_KEY_UP     "\x02"
-#define DT_LIST_ROW_H 38
+#define DT_LIST_ROW_H (DT_SMALL ? 30 : 38)
 // Which soft key a touch at x falls on (0..3), given the model's key layout
 // Star rating for a band's best SWR: 5 at 1.2 or lower, 4 to 1.5, 3 to 2.0,
 // 2 to 2.5, 1 to 3.0, 0 above 3

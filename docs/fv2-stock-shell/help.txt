@@ -1,0 +1,31 @@
+help
+There are all commands
+help:                lists all the registered commands
+reset:               usage: reset
+cwfreq:              usage: cwfreq {frequency(Hz)}
+saveconfig:          usage: saveconfig
+clearconfig:         usage: clearconfig {protection key}
+data:                usage: data [array]
+frequencies:         usage: frequencies
+scan:                usage: scan {start(Hz)} {stop(Hz)} [points] [outmask]
+sweep:               usage: sweep [start(Hz)] [stop(Hz)] [points]
+touchcal:            usage: touchcal
+touchtest:           usage: touchtest
+pause:               usage: pause
+resume:              usage: resume
+cal:                 usage: cal [load|open|short|thru|done|reset|on|off]
+save:                usage: save {id}
+recall:              usage: recall {id}
+trace:               usage: trace [0|1|2|3|all] [{format}|scale|refpos|channel|off] [{value}]
+marker:              usage: marker [1|2|3|4] [on|off|{index}]
+edelay:              usage: edelay {value}
+pwm:                 usage: pwm {0.0-1.0}
+beep:                usage: beep on/off
+lcd:                 usage: lcd X Y WIDTH HEIGHT FFFF
+capture:             usage: capture
+version:             usage: Show NanoVNA version
+info:                usage: NanoVNA-F V2 info
+SN:                  usage: NanoVNA-F V2 Serial Numbel
+resolution:          usage: LCD resolution
+LCD_ID:              usage: LCD ID
+ch> 

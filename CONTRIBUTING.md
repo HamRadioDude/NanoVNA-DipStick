@@ -95,8 +95,61 @@ version>; load and main reading: <...>; checked: <list>; not checked: <list>.
 three pull requests. Small ones are reviewed and merged within days; a large
 mixed one has to wait until every part of it can be checked.
 
+## Bringing a port to another analyzer
+
+Ports to other analyzers are welcome here. You are just as free to publish
+yours on its own: the GPL allows both, as long as the credits and the source
+go with it.
+
+Why bringing it here can help:
+
+- **More testers.** Owners of your model find its test files on the same
+  releases page as everyone else's, and report in one issue.
+- **Help with bugs.** Fixes to the shared screens and the analyzer reach your
+  build too, and other contributors can look into problems with you.
+- **One place to look.** Users do not have to work out which copy is newest.
+- **You keep the credit.** You are named as the port's maintainer in its
+  README, in the main README and in its release notes.
+
+How it goes:
+
+1. Say what you are working on in the model's issue (open one if there is
+   none), then open a pull request.
+2. Keep the port in its own folder. Changes to shared files should be small
+   and take effect only in your build: every other model's files must come out
+   byte for byte the same.
+3. Say who maintains it, and which units it has run on.
+4. Once it builds here and has run on a real unit, it goes out as a test file
+   (a pre-release), as [RELEASING.md](RELEASING.md) describes, and it stays
+   experimental until owners have run the checks.
+
 ## House rules
 
+DipStick was made to be easy, not to do everything. A NanoVNA can do far more
+than DipStick shows, and for all of it the stock NanoVNA-D firmware is the one
+to run: switching back is always possible. These rules keep DipStick what it
+set out to be. They are about the project's direction, not about anyone's
+work.
+
+- **DipStick Lite is finished for now. Bug fixes will occur.** Lite cannot
+  hold everything, and it is not meant to. Features for the full DipStick
+  (the H4 and the units that share its screens) are still welcome.
+- **Want a Lite with something extra?** Build it in your own repository, give
+  it its own name, keep the license and the credits, and tell us: the README
+  links to community builds. Its questions and bugs then go to your page.
+  The options Lite already has (the Smith chart build, the SD card) stay.
+- **A change is for something.** Say what it lets a user do, or which fault it
+  fixes. A change that frees memory or reworks code with nothing waiting for
+  it is kept in mind, not merged: every change has to be tested on real
+  units, and that time is scarce.
+- **No new build options for optional features.** Each one is another
+  version of the firmware that somebody has to build, test and support, and
+  nobody owns a unit for every combination. A change that is worth having is
+  on for everyone. Options that pick a board (`REVC=1`, `V3=1`, `SCREEN=28`)
+  are a different thing and are fine.
+- **A feature has to explain itself on the screen.** If a key needs a
+  paragraph in the manual before it can be used, it is not ready. (The JIG key
+  of DT-2.0 worked, and was folded into MEASURE in DT-2.01 for this reason.)
 - **Space is tight.** On the H4 the firmware has room to grow before the
   calibration area, but fixed RAM must stay under **32 KB**: that is all an H4
   whose chip reports 128 KB is guaranteed, and the build stops if it goes over.

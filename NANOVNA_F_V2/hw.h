@@ -41,13 +41,16 @@
 #define C_BAD    RGB(255, 70, 70)
 #define C_KEY    RGB(45, 45, 45)
 
-extern uint32_t cpu_hz;          /* on the crystal 168000000 (Rev.C: 84000000), 64000000 on the fallback */
+extern uint32_t cpu_hz;          /* on the crystal 168000000 (Rev.C: 72000000), 64000000 on the fallback */
 int  hw_clock_init(void);        /* 1 = running from the crystal, 0 = internal oscillator fallback */
 void hw_gpio_init(void);
 void pin_mode(uint32_t port, int pin, uint32_t mode);
 void delay_ms(uint32_t ms);
+void wdt_feed(void);             /* in case the bootloader started the watchdog */
 void udelay(uint32_t us);
 void lcd_init(void);
+void lcd_brightness(int pct);
+void lcd_set_orient(int flipped);
 extern uint8_t lcd_id[3];      /* the screen's ID bytes (the bootloader shows them as "LCD:") */
 extern uint8_t lcd_alt;        /* 1 = right key held at power-on */
 void fill(int x, int y, int w, int h, uint16_t c);
@@ -61,8 +64,8 @@ int  buttons(void);              /* bit mask of the keys held now */
 /* Free-running clock in milliseconds (no interrupts: call it at least every 6 seconds) */
 void time_init(void);
 uint32_t now_ms(void);
-#ifdef DT_FV2_REVC
-static inline void spin(uint32_t n) { for (n /= 2; n; n--) __asm volatile ("nop"); }   /* half the clock, half the turns */
+#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
+static inline void spin(uint32_t n) { for (n /= 2; n; n--) __asm volatile ("nop"); }   /* under half the clock (72 MHz on Rev.C, 73.7 MHz on the DeepVNA), half the turns: waits run a little long, never short */
 #else
 static inline void spin(uint32_t n) { while (n--) __asm volatile ("nop"); }   /* about 20 ns a turn at 168 MHz */
 #endif
@@ -74,7 +77,22 @@ void spi_flash_read(uint32_t addr, uint8_t *buf, uint32_t len);
 /* One band of screen pixels, w x h at (x, y); each pixel has its two bytes swapped (as the SPI screens want) */
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px);
 /* Where settings and calibrations live, 2 KB sectors. Both return 1 when the flash reads back right. */
-#if defined(DT_FV2_REVC) || defined(DT_FV3)
+#if defined(DT_DEEPVNA)
+/* SP6VWN's layout (flash audit, pull request #299): everything of DipStick's sits below 0x08060000.
+   Stock 1.0.5 keeps its settings at 0x08060000 and seven 16 KB calibration slots from 0x08060800
+   (0x08060800 + slot << 14, slot < 7); its bulk erase reaches 0x0807C800. V0.2.2 and earlier kept
+   DipStick's settings at 0x08070000, on top of stock slots 5 to 7. 0x08060000 up is left alone. */
+#define FLASH2_BASE   0x08053000u       /* settings, saved results, five calibrations: to 0x0805E000 */
+#define FLASH2_SIZE   0xB000u           /* just what dipstick.c uses */
+#define CAL_JOURNAL_BASE 0x0805E000u     /* the calibration journal (SP6VWN's RC1): to 0x08060000 */
+#define CAL_JOURNAL_SIZE 0x2000u
+#elif defined(DT_FV3)
+/* The V3's stock firmware keeps its settings in files, not in this chip, and its own image runs to
+   0x08049B84, so the chip has at least 512 KB. From 2.0 the program may be 224 KB (link_v3.ld), and
+   what is kept sits well above it: six calibrations. (Up to V0.3 it was at 0x0803C000, five.) */
+#define FLASH2_BASE   0x08060000u
+#define FLASH2_SIZE   0xD000u
+#elif defined(DT_FV2_REVC)
 #define FLASH2_BASE   0x0803C000u       /* no second bank: the space after the program (see link_revc.ld) */
 #define FLASH2_SIZE   0xB000u           /* just what dipstick.c uses; the stock settings start at 0x08048000 */
 #else
@@ -84,7 +102,17 @@ void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px);
 #define FLASH2_SECTOR 0x800u
 int  flash2_erase(uint32_t addr, uint32_t len);
 int  flash2_write(uint32_t addr, const void *data, uint32_t len);
+#ifdef DT_DEEPVNA
+void lcd_set_flipped(int on);    /* 1 = picture turned 180 degrees; touch follows */
+extern uint8_t lcd_flipped;
+void backlight_set(int pct);     /* 0..100 */
+void encoder_init(void);         /* rotary encoder on PC7 / PC9 (interrupt), push on PC8 */
+#endif
 void bat_init(void);
+#ifdef DT_F1
+extern uint16_t bat_sw_mv[2];   /* original NanoVNA-F: the battery pin in mV with PA15 low, and with PA15 high */
+int  hw_f1_is_32(void);         /* original NanoVNA-F: 1 on hardware 3.2 */
+#endif
 int  bat_pin_mv(void);           /* voltage at PC0 in mV */
 char *fmt_int(char *b, int32_t v);
 char *fmt_fix(char *b, int32_t v, int dec);   /* v is the value x 10^dec */
