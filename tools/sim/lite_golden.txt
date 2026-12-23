@@ -18,8 +18,8 @@
 18_cable_start 0bf4946a8cfe5a30
 19_cable_open 4c0b0ea4caf8c3b7
 20_cable_short 45a8db772b760ab1
-21_coax_length ed81d9c2d69bd14a
-22_coax_length_set 98330612a43acce6
+21_coax_length c9001799b7ae9b50
+22_coax_length_set 739316aea62a40ac
 23_coax_open 6535a96612c84255
 24_coax_open_shorted a5007c824c3dd00f
 25_coax_not_shorted 93e2d4f320a7b78d
@@ -55,3 +55,4 @@
 55_custom_cal_setup 4bb43d3b4a8cf7de
 56_custom_bands_set 5f5b55f3c3207225
 57_custom_replace 14f3aa1641cfaaa6
+58_coax_length_metres fa8b0a497a1459e3
