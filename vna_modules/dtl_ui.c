@@ -675,6 +675,17 @@ static void l_save_coax(void) {
   }
 }
 
+// Sweep a calibration slot for Cable Check. On VHF/UHF (45-475 MHz) stop below the
+// 300 MHz harmonic/gain transition so the sweep stays in fundamental mode with finer
+// frequency steps and no 300/400 MHz PLL/codec settling glitches (#212).
+static void l_cable_sweep(int slot) {
+  load_properties(slot);
+  freq_t hi = cal_frequency1;
+  if (cal_frequency0 < 295000000U && hi > 295000000U) hi = 295000000U;
+  dt_sweep_now(cal_frequency0, hi, SWEEP_POINTS_MAX);
+  dt_cable_analyze(&L.cab, cal_frequency0, hi);
+}
+
 static void l_cable_measure(void) {
   l_save_coax();
   l_busy();
@@ -682,18 +693,14 @@ static void l_cable_measure(void) {
   if (s < 0) { s = sb; sb = -1; }
   L.cab.flags = 0;
   if (s >= 0) {
-    load_properties(s);
-    dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
-    dt_cable_analyze(&L.cab, cal_frequency0, cal_frequency1);
+    l_cable_sweep(s);
     // Short cables (issue #113): the HF sweep turns the phase too little to read a
     // few feet, so measure again on the VHF/UHF sweep and keep that if it is clean
     if (sb >= 0 && (L.cab.flags & (DT_CABLE_VALID | DT_CABLE_ALIAS | DT_CABLE_LOADED)) == DT_CABLE_VALID &&
         299792458.0f * 0.66f * L.cab.delay / 2 < 5.0f) {
       dt_cable_t hf = L.cab;
-      load_properties(sb);
-      dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
-      dt_cable_analyze(&L.cab, cal_frequency0, cal_frequency1);
-      if ((L.cab.flags & (DT_CABLE_VALID | DT_CABLE_ALIAS)) != DT_CABLE_VALID) L.cab = hf;
+      l_cable_sweep(sb);
+      if ((L.cab.flags & (DT_CABLE_VALID | DT_CABLE_ALIAS | DT_CABLE_LOADED)) != DT_CABLE_VALID) L.cab = hf;
     }
   }
   L.cab_done = 1;
