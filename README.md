@@ -606,6 +606,32 @@ targets.
 With the unit in update mode, `make TARGET=F303 flash` (or `TARGET=F072`) writes
 the build with dfu-util.
 
+#### A single-part H4 image (`DT_SINGLE_PART=1`)
+
+```
+make TARGET=F303 DT_SINGLE_PART=1     # build/H4.bin, one run of flash, install as a .bin
+```
+
+The released H4 firmware is in two parts around the stock calibration slot at
+`0x08023800`, which it never writes, so a user can go back to stock firmware
+with the factory calibration still there. This option builds it as one run of
+flash instead, from `0x08000000` up to DipStick's own slots, with part B's
+fonts in `.rodata` with everything else. There is no `.dfu` and no part B: the
+`.bin` is the whole image and installs like any other model's.
+
+> **This gives up the stock calibration slot.** An image built this way covers
+> `0x08023800`, so installing it erases the factory calibration, and a factory
+> calibration that has not been exported is gone for good. **Do not build this
+> for an ordinary H4** -- install the released `.dfu` or `.hex`.
+
+It is for an H4 where that slot has already gone and cannot be kept: a unit
+running an SD-card boot selector or another loader that owns low flash and
+erases everything above it every time it writes a firmware. There the 18 KB
+hole protects nothing, and two parts only make the image harder to handle.
+
+The released file is the two-part one; this option is off by default and the
+two-part build is byte for byte the same with it off.
+
 ### Source map
 
 | File | What it does |

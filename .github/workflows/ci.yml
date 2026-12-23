@@ -52,6 +52,27 @@ jobs:
             echo "$s at 0x$a"
           done
 
+      - name: The two H4 linker scripts agree where they must
+        run: python3 tools/check_f303_ld.py
+
+      - name: Build the single-part H4 image (DT_SINGLE_PART=1)
+        run: |
+          # For an H4 whose low flash belongs to a boot selector: one run of flash instead
+          # of two parts, which gives up the stock calibration slot. Built here so the option
+          # cannot rot untested; the released image is the two-part one above.
+          make -j"$(nproc)" TARGET=F303 DT_SINGLE_PART=1 BUILDDIR=build_single
+          arm-none-eabi-size build_single/H4.elf
+          size=$(stat -c %s build_single/H4.bin)
+          end=$(( 0x08000000 + size ))
+          slots=$(( 0x0802D800 ))
+          [ "$end" -le "$slots" ] || { printf "single-part image ends at 0x%08X, past DipStick's slots\n" "$end"; exit 1; }
+          # One part: no part B and no DfuSe file, or something still thinks there are two.
+          for f in build_single/H4-partB.bin build_single/H4.dfu; do
+            if [ -e "$f" ]; then echo "$f exists in a single-part build"; exit 1; fi
+          done
+          printf -- "- Single-part H4: %s bytes, ends 0x%08X, %s free below the slots\n" \
+                 "$size" "$end" "$(( slots - end ))" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run the simulator tests
         working-directory: tools/sim
         env:
