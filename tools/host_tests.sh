@@ -17,5 +17,8 @@ run chprintf
 run si5351 -DNANOVNA_F303 -Itools/sim/stub -I. -Ivna_modules
 run si5351 -Itools/sim/stub -I. -Ivna_modules
 run fv2_revc_sampling -DDT_FV2_REVC -INANOVNA_F_V2 -Ivna_modules
+# The original NanoVNA-F's keys-or-knob check, taken straight out of its source file (#339)
+python3 -c "import sys; s = open('NANOVNA_F_V2/hw.c').read(); open(sys.argv[1], 'w').write(s[s.index('static volatile uint8_t enc_on;'):s.index('void SysTick_Handler(void)')])" "$T/enc_extract.h"
+run f1_keys_or_knob -I"$T" -Wno-unused-variable
 python3 tools/check_argf.py
 python3 tools/check_argf.py SMITH=1

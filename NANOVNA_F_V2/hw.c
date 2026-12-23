@@ -134,7 +134,8 @@ static int xtal_khz(int mul) {
  * Hardware 3.2 keeps the press on PC8 but has a rotary encoder on PC7 and PC9 that switches to ground:
  * owners' probe 3 showed PC7 and PC9 moving only while pulled up (issue #52). With pull-downs a turn
  * can never show. The 3.2 board also has a different processor (its ID reads 410FC24x, a Cortex-M4,
- * where the 3.1 reads 411FC231), and that is how the two are told apart here.
+ * where the 3.1 boards seen until then read 411FC231), and that is the first guess here. A three-key
+ * 3.1 board with the newer processor turned up later (issue #339): see enc_knob_seen below.
  *
  * Up to test 4 the two contacts were sampled only where the firmware waits and where the keys are
  * read, and owners found that a fast spin lost steps (a sweep or a redraw leaves long gaps). Now
@@ -149,10 +150,12 @@ static uint8_t  enc_prev = 3, enc_vkey;
 /* A board with the 3.2's processor and the 3.1's three keys (issue #339: ID 410FC241, keys that do
  * nothing). The processor ID alone took it for the knob board. So, until the knob has shown itself
  * (a contact read low while pulled up, which a key to 3.3 V never does), the two pins are pulled
- * down for 16 ms out of every 128 and read: only a key can hold a pin high against the pull-down.
- * Seen twice running, the board is run as a key board from then on. Once a knob contact has closed,
- * the check stops for good, so a working knob loses nothing. */
-static uint8_t  enc_knob_seen, enc_key_hits, enc_probe_t;
+ * down for 16 ms out of every 128 and read. Keys at rest let both pins fall; a pressed key holds one
+ * high. So: both low three times running (at rest), then one high twice running (a press), and the
+ * board is run as a key board from then on. A pin that is high from switch-on decides nothing: that
+ * could be a stuck key, or a knob board with pull-up resistors of its own. Once a knob contact has
+ * closed, the check stops for good, so a working knob loses nothing. */
+static uint8_t  enc_knob_seen, enc_rest, enc_key_hits, enc_probe_t;
 #define ENC_PINS ((1u << 7) | (1u << 9))
 static int8_t   enc_acc;
 #define ENC_QUEUE 1                                  /* steps that may wait: 1 x 80 ms at most after the knob stops */
@@ -167,12 +170,12 @@ static void enc_sample(void) {
       if (t < 128) return;
       uint32_t held = G_IDR(GPIOC) & ENC_PINS;
       enc_probe_t = 0;
-      if (held && ++enc_key_hits >= 2) {                                   /* keys: run as hardware 3.1 from here */
+      if (!held) { enc_key_hits = 0; if (enc_rest < 3) enc_rest++; }       /* both at rest, as keys leave them */
+      else if (enc_rest >= 3 && ++enc_key_hits >= 2) {                     /* keys: run as hardware 3.1 from here */
         enc_on = 0; enc_pending = 0; enc_vkey = 0;
         SYST_CSR = 5;                                                      /* no more samples (as hw_init leaves it); the pull-downs stay */
         return;
       }
-      if (!held) enc_key_hits = 0;
       G_BSRR(GPIOC) = ENC_PINS;                                            /* pull-ups back */
       return;
     }
