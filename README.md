@@ -21,7 +21,7 @@ installer at nanovna-dipstick.com, are run by their own authors.
 | Your unit | Does DipStick run on it? | Newest build | What to do |
 |---|---|---|---|
 | **NanoVNA-H4** (4" screen) | **Yes** | [DT-2.01](../../releases/tag/DT-2.01) | [Install it on an H4](#install) |
-| **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Lite 0.18](../../releases/tag/lite-0.18) | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
+| **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Lite 0.18](../../releases/tag/lite-0.18). In testing: [0.19 test 1](../../releases/tag/lite-0.19-test1), fixes for two freezes and a safer installer, not run on a unit yet | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
 | **NanoVNA-F V2** | Yes | Rev.D: [2.0](../../releases/tag/fv2-2.0). Rev.C: [2.0](../../releases/tag/fv2-revc-2.0) | [Read this first](#other-hardware-nanovna-f-v2-experimental) |
 | **NanoVNA-F V3** | Yes. Two V3s have passed it; nobody on the project owns one | [2.0](../../releases/tag/fv3-2.0) | [Read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
 | **NanoVNA-F** (the original) or **DeepVNA 101** | Yes, but still experimental | [V0.2](../../releases/tag/f-0.2). In testing for the DeepVNA 101: [V0.5 test 5](../../releases/tag/deepvna-0.5-test5). Three keys and left and right do nothing? [V0.3 test 1](../../releases/tag/f-0.3-test1) | [Read this first](#other-hardware-the-original-nanovna-f-experimental) |
@@ -94,7 +94,7 @@ everything works counts as much as a bug report.
 | If you own | This would help | Report it on |
 |---|---|---|
 | An H4 | Install [DT-2.01](../../releases/tag/DT-2.01) and say how it goes, good or bad. Choke Check on 6m and 2m is the new part | [#147](../../issues/147) |
-| A 2.8" H | Run [Lite 0.18](../../releases/tag/lite-0.18) and say what works, above all the standard file and Cable Check on a cable of known length | [#218](../../issues/218) |
+| A 2.8" H | Try [Lite 0.19 test 1](../../releases/tag/lite-0.19-test1) and say what works: the install itself on Windows, power-on, and a PC program over USB. It has not run on a unit yet | [#268](../../issues/268), [#198](../../issues/198) |
 | A NanoVNA-F V2 with a Rev.D board | [2.0](../../releases/tag/fv2-2.0) is released. Both full passes are on screen 00 40 00, so a report from a board with another screen number is the most useful | [#187](../../issues/187) |
 | A NanoVNA-F V2 with a Rev.C or C3 board | [Rev.C 2.0](../../releases/tag/fv2-revc-2.0) is released. Reports are still welcome, with your screen ID | [#187](../../issues/187) |
 | A NanoVNA-F V3 | [2.0](../../releases/tag/fv3-2.0) is released, with the PORT 2 screens. Only LMX-type V3s have reported so far: a MAX-type report is welcome | A [new issue](../../issues/new/choose) |
@@ -182,7 +182,7 @@ velocity factor. Handy for odd or home-made transmission lines.
 
 - **Install:** new to this? Follow the [step-by-step guide](INSTALL-Lite.md). In short, the same way as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin`.
   From the stock firmware, update (DFU) mode is under CONFIG → EXPERT SETTINGS → DFU.
-  **On Windows the easiest way is the Windows kit** on the [Lite 0.18 release](../../releases/tag/lite-0.18): unzip it and double-click `install.bat`.
+  **On Windows the easiest way is the Windows kit** on the [Lite 0.18 release](../../releases/tag/lite-0.18): unzip it and double-click `install.bat`. **If an install stops partway, do not switch the H off**, whatever that kit's message says: leave it on, replug through a USB 2 hub and run it again ([why](FAQ.md#can-flashing-brick-my-nanovna)).
   **Use dfu-util on the H.** Many H units show *NVM size 64 KB* in
   STM32CubeProgrammer even though they have the full 128 KB, and
   STM32CubeProgrammer won't write a file bigger than the size it shows. dfu-util
