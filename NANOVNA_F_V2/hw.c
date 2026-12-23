@@ -144,14 +144,43 @@ static int xtal_khz(int mul) {
  * which is what the screens already understand. */
 #define SCB_CPUID_F1 REG(0xE000ED00)
 #define SCB_ICSR_F1  REG(0xE000ED04)
-static uint8_t  enc_on, enc_prev = 3, enc_vkey;
+static volatile uint8_t enc_on;
+static uint8_t  enc_prev = 3, enc_vkey;
+/* A board with the 3.2's processor and the 3.1's three keys (issue #339: ID 410FC241, keys that do
+ * nothing). The processor ID alone took it for the knob board. So, until the knob has shown itself
+ * (a contact read low while pulled up, which a key to 3.3 V never does), the two pins are pulled
+ * down for 16 ms out of every 128 and read: only a key can hold a pin high against the pull-down.
+ * Seen twice running, the board is run as a key board from then on. Once a knob contact has closed,
+ * the check stops for good, so a working knob loses nothing. */
+static uint8_t  enc_knob_seen, enc_key_hits, enc_probe_t;
+#define ENC_PINS ((1u << 7) | (1u << 9))
 static int8_t   enc_acc;
 #define ENC_QUEUE 1                                  /* steps that may wait: 1 x 80 ms at most after the knob stops */
 static volatile int8_t enc_pending;                  /* written by the interrupt and by buttons() */
 static uint32_t enc_t;
 static void enc_sample(void) {
+  if (!enc_on) return;
+  if (!enc_knob_seen) {
+    uint8_t t = ++enc_probe_t;
+    if (t == 112) { G_BSRR(GPIOC) = ENC_PINS << 16; return; }             /* pull both down */
+    if (t > 112) {
+      if (t < 128) return;
+      uint32_t held = G_IDR(GPIOC) & ENC_PINS;
+      enc_probe_t = 0;
+      if (held && ++enc_key_hits >= 2) {                                   /* keys: run as hardware 3.1 from here */
+        enc_on = 0; enc_pending = 0; enc_vkey = 0;
+        SYST_CSR = 5;                                                      /* no more samples (as hw_init leaves it); the pull-downs stay */
+        return;
+      }
+      if (!held) enc_key_hits = 0;
+      G_BSRR(GPIOC) = ENC_PINS;                                            /* pull-ups back */
+      return;
+    }
+    if (t < 16) return;                                                    /* let the pull-ups settle */
+  }
   uint32_t idr = G_IDR(GPIOC);
   uint8_t cur = (uint8_t)((((idr >> 7) & 1) << 1) | ((idr >> 9) & 1));     /* 3 = both contacts open */
+  if (cur != 3) enc_knob_seen = 1;                                         /* a contact to ground: this is the knob */
   if (cur == enc_prev) return;
   static const int8_t step[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
   enc_acc = (int8_t)(enc_acc + step[(enc_prev << 2) | cur]);
