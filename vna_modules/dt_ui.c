@@ -1130,9 +1130,12 @@ static void dt_build_model(void) {
     M.cal = dt_slot_state(U.tune_cal);             // STARTER when the slot in use is one
     M.uncal = U.tune_cal < 0;
     // The band that was chosen, while the frequency is still in it; else the first band that holds it.
-    // (Bands overlap: 5.8G WLAN sits in 6cm, 868 and 915 in the LoRa and RC bands.)
+    // (Bands overlap: 5.8G WLAN sits in 6cm, 868 and 915 in the LoRa and RC bands.) The LiteVNA 64 for
+    // now (#381); the other models take it with their next versions.
+#ifdef DT_LITEVNA
     if (dt_band >= 0 && U.tune_f >= dt_band_lo(dt_band) && U.tune_f <= dt_band_hi(dt_band)) M.band = dt_bands[dt_band].name;
     else
+#endif
       for (int b = 0; b < DT_BAND_COUNT; b++)
         if (U.tune_f >= dt_band_lo(b) && U.tune_f <= dt_band_hi(b)) { M.band = dt_bands[b].name; break; }
     M.tune_f = U.tune_f; M.tune_step = dt_tune_steps[U.tune_step];
