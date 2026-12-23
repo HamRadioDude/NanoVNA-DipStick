@@ -144,7 +144,15 @@ include $(CHIBIOS)/os/hal/lib/streams/streams.mk
 
 # Define linker script file here
 ifeq ($(TARGET),F303)
+# DipStick: DT_SINGLE_PART=1 builds the H4 firmware as one run of flash instead of two
+# parts around the stock calibration slot. For an H4 whose low flash belongs to a boot
+# selector, where that slot is erased anyway. It GIVES UP the stock calibration slot:
+# see NANOVNA_STM32_F303/STM32F303xC_single.ld and README.md.
+ifeq ($(DT_SINGLE_PART),1)
+ LDSCRIPT= NANOVNA_STM32_F303/STM32F303xC_single.ld
+else
  LDSCRIPT= NANOVNA_STM32_F303/STM32F303xC.ld
+endif
 else
  LDSCRIPT= NANOVNA_STM32_F072/STM32F072xB.ld
 endif
@@ -272,10 +280,13 @@ ifeq ($(TARGET),F303)
  DT_BUILD_HM := $(shell date -u -d @$(DT_BUILD_EPOCH) +%H:%M 2>/dev/null || date -u -r $(DT_BUILD_EPOCH) +%H:%M)
 # The compiler's own __DATE__ and __TIME__ (the "Build Time" of the USB info text) are that moment too
  export SOURCE_DATE_EPOCH := $(DT_BUILD_EPOCH)
- UDEFS += -D__DT_PART_B__ -DDT_BUILD_ID=$(DT_BUILD_ID)u -DDT_BUILD_DAY=\"$(DT_BUILD_DAY)\" -DDT_BUILD_HM=\"$(DT_BUILD_HM)\"
+ UDEFS += -DDT_BUILD_ID=$(DT_BUILD_ID)u -DDT_BUILD_DAY=\"$(DT_BUILD_DAY)\" -DDT_BUILD_HM=\"$(DT_BUILD_HM)\"
+ifneq ($(DT_SINGLE_PART),1)
+ UDEFS += -D__DT_PART_B__
 # The .bin holds part A only. A .bin of both parts would carry zeros over the stock slot in
 # between and erase the factory calibration when flashed. Install the .dfu or the .hex.
  BIN = $(CP) -O binary -R .dt_partb
+endif
 endif
 # DipStick Lite with a Smith chart and no SD card support: make TARGET=F072 SMITH=1
 ifeq ($(SMITH),1)
@@ -315,7 +326,16 @@ include $(RULESPATH)/rules.mk
 DT_HOT_SRC = dsp vna_math
 $(addprefix $(OBJDIR)/,$(addsuffix .o,$(DT_HOT_SRC))): OPT := $(subst -Os,-O2,$(OPT))
 
+# DipStick: a two-part image only on an H4 build with DT_SINGLE_PART off. A single-part
+# build is one run of flash, so it installs like every other model's .bin.
+DT_TWO_PART =
 ifeq ($(TARGET),F303)
+ifneq ($(DT_SINGLE_PART),1)
+DT_TWO_PART = 1
+endif
+endif
+
+ifeq ($(DT_TWO_PART),1)
 # The H4's two parts in one DfuSe file: dfu-util erases and writes only the pages each part
 # covers, so the stock calibration slot between them is left alone.
 DT_DFU = $(BUILDDIR)/$(PROJECT).dfu
