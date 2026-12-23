@@ -377,13 +377,13 @@ float dt_port_z(void) { return (DT_CFG_FLAGS_RAW & DT_FLAG_Z75) ? 75.0f : 50.0f;
 static void dt_rereference(const float *v, float *o) {
   float z = dt_port_z();
   if (z == 50.0f) { o[0] = v[0]; o[1] = v[1]; return; }
-  // Z = 50 (1 + G) / (1 - G), then G' = (Z - z) / (Z + z)
-  float dr = 1.0f - v[0], di = -v[1], l = dr * dr + di * di;
-  if (l < 1e-12f) { o[0] = 1; o[1] = 0; return; }
-  float zr = 50.0f * (2.0f * dr / l - 1.0f), zi = 50.0f * (2.0f * v[1] / l);
-  float nr = zr - z, mr = zr + z, ml = mr * mr + zi * zi;
-  o[0] = (nr * mr + zi * zi) / ml;
-  o[1] = (zi * mr - nr * zi) / ml;
+  // G' = (G - r) / (1 - r G), where r = (z - 50) / (z + 50)
+  float r = (z - 50.0f) / (z + 50.0f);
+  float nr = v[0] - r, ni = v[1];
+  float dr = 1.0f - r * v[0], di = -r * v[1], d = dr * dr + di * di;
+  if (d < 1e-12f) { o[0] = 1.0f; o[1] = 0.0f; return; }
+  o[0] = (nr * dr + ni * di) / d;
+  o[1] = (ni * dr - nr * di) / d;
 }
 
 void dt_point(int i, float *gr, float *gi, float *r, float *x) {
@@ -599,7 +599,8 @@ void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
   int n = sweep_points;
   c->flags = 0;
   if (n < 8) return;
-  // Least squares on the unwrapped phase against frequency (MHz, for float range)
+  // Least squares on the unwrapped phase against frequency (MHz offset from start, for float precision)
+  float x0 = getFrequency(0) * 1e-6f;
   float prev = 0, unw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, mag = 0, maxstep = 0;
   for (int i = 0; i < n; i++) {
     const float *v = measured[0][i];
@@ -610,7 +611,7 @@ void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
       unw += d;
     } else unw = ph;
     prev = ph;
-    float x = getFrequency(i) * 1e-6f;
+    float x = getFrequency(i) * 1e-6f - x0;
     sx += x; sy += unw; sxx += x * x; sxy += x * unw;
     mag += vna_sqrtf(v[0] * v[0] + v[1] * v[1]);
   }
@@ -618,7 +619,7 @@ void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
   float den = n * sxx - sx * sx;
   if (den <= 0) return;
   float slope = (n * sxy - sx * sy) / den;           // rad per MHz
-  float icpt = (sy - slope * sx) / n;                // phase at 0 Hz
+  float icpt = (sy - slope * sx) / n - slope * x0;   // phase at 0 Hz
   c->flags = DT_CABLE_VALID;
   if (mag < 0.3f) c->flags |= DT_CABLE_LOADED;       // most of the signal is absorbed at the far end
   if (maxstep > 0.75f * VNA_PI) c->flags |= DT_CABLE_ALIAS;

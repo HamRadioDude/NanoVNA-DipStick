@@ -46,7 +46,11 @@ typedef uint32_t systime_t;
 #define __LCD_BRIGHTNESS__
 enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
 #define SWEEP_POINTS_MIN 21
+#ifdef DT_FV2
+#define FREQUENCY_MIN 50000U
+#else
 #define FREQUENCY_MIN 600
+#endif
 #define FREQUENCY_MAX 2700000000U
 enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define MEASURE_NONE 0
@@ -1150,6 +1154,8 @@ static int dt_sim_fv2(void) {
   tap(290, DT_STATUS_H + 100 + 25); expect_view(V_KEYPAD, 0);
   expect("tapping Tune Mode's frequency types nothing, not even over the 3 key (#292)", U.kp[0] == 0);
   keyl("BACK"); expect_view(V_TUNE, 0); keyl("FREQ");
+  strcpy(U.kp, "25"); keyl("kHz"); dt_build_model();
+  expect("25 kHz refused on F V2 (50 kHz min)", U.view == V_KEYPAD && U.kp_err && strstr(U.kp_err, "50 kHz"));
   strcpy(U.kp, "9000"); keyl("MHz"); dt_build_model();
   expect("too high a frequency: the message does not name the H4", U.view == V_KEYPAD && U.kp_err && !strstr(U.kp_err, "H4"));
   keyl("BACK");
