@@ -134,7 +134,9 @@ work.
 - **DipStick Lite is finished for now. Bug fixes will occur.** Lite cannot
   hold everything, and it is not meant to. Features for the full DipStick
   (the H4 and the units that share its screens) are still welcome.
-- **Want a Lite with something extra?** Build it in your own repository, give
+- **Want a Lite with something extra?** There are two ways. Offer it as a
+  build option that is off by default (see the rule on build options below),
+  for people who build their own. Or build it in your own repository, give
   it its own name, keep the license and the credits, and tell us: the README
   links to community builds. Its questions and bugs then go to your page.
   The options Lite already has (the Smith chart build, the SD card) stay.
@@ -142,11 +144,14 @@ work.
   fixes. A change that frees memory or reworks code with nothing waiting for
   it is kept in mind, not merged: every change has to be tested on real
   units, and that time is scarce.
-- **No new build options for optional features.** Each one is another
-  version of the firmware that somebody has to build, test and support, and
-  nobody owns a unit for every combination. A change that is worth having is
-  on for everyone. Options that pick a board (`REVC=1`, `V3=1`, `SCREEN=28`)
-  are a different thing and are fine.
+- **Build options for optional features can live in the code, but the
+  project does not build, release or support them.** They are for people who
+  build their own firmware. An option must be off by default, and with it
+  off every released file must come out byte for byte the same. Whoever adds
+  an option keeps it compiling as the code changes, and an option that stops
+  building may be removed. Nobody owns a unit for every combination, so a
+  file built with an option is its builder's to test. Options that pick a
+  board (`REVC=1`, `V3=1`, `SCREEN=28`) are a different thing and are fine.
 - **A feature has to explain itself on the screen.** If a key needs a
   paragraph in the manual before it can be used, it is not ready. (The JIG key
   of DT-2.0 worked, and was folded into MEASURE in DT-2.01 for this reason.)
