@@ -615,7 +615,7 @@ void lcd_init(void) {
     lcd_read_id();
     uint8_t a = lcd_id[0], b = lcd_id[1], c = lcd_id[2];
     if (b == 0x82)                                LCD_SEND(lcd_nt_82);
-    else if (a == 0xA0 && b == 0x80)              LCD_SEND(lcd_nt_a0);
+    else if (a == 0xA0 && b == 0x80)              LCD_SEND(lcd_nt_default);
     else if (a == 0xB0 && b == 0x80 && c == 0x00) LCD_SEND(lcd_nt_b0);
     else if (a == 0x00 && b == 0x80 && c == 0x00) { if (lcd_alt) LCD_SEND(lcd_nt_alt); else LCD_SEND(lcd_nt_default); }
 #ifdef DT_FV3                                         /* the V3's stock firmware: first panel by its ID, this set for the rest */
@@ -640,7 +640,7 @@ void lcd_init(void) {
     lcd_read_id();
     uint8_t a = lcd_id[0], b = lcd_id[1], c = lcd_id[2];
     if (b == 0x82)                                LCD_SEND(lcd_nt_82);
-    else if (a == 0xA0 && b == 0x80)              LCD_SEND(lcd_nt_a0);
+    else if (a == 0xA0 && b == 0x80)              LCD_SEND(lcd_nt_default);
     else if (a == 0xB0 && b == 0x80 && c == 0x00) LCD_SEND(lcd_nt_b0);
     else if (a == 0x00 && b == 0x40 && c == 0x00) lcd_send_otm();
     else if (lcd_alt)                             lcd_send_otm();
@@ -701,19 +701,19 @@ int text_width(const dt_font_t *f, const char *s) {
   return w;
 }
 
-/* alpha line buffer, so glyphs can overlap without erasing */
+/* alpha line buffer, so glyphs can overlap without erasing (two pixels a byte) */
 #define TBUF_PX (LCD_W * 48)
-#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)   /* short of RAM: two pixels a byte */
+#ifdef DT_V2
+_Static_assert(TBUF_PX / 2 <= sizeof spi_buffer, "tbuf fits in spi_buffer");
+#define tbuf ((uint8_t *)spi_buffer)
+#else
 static uint8_t tbuf[TBUF_PX / 2];
+#endif
 #define TB_GET(i) tb_get(i)
 static int  tb_get(int i) { return (tbuf[i >> 1] >> ((i & 1) * 4)) & 15; }
 static void tb_max(int i, int a) {
   if (a > tb_get(i)) tbuf[i >> 1] = (uint8_t)(i & 1 ? (tbuf[i >> 1] & 0x0F) | (a << 4) : (tbuf[i >> 1] & 0xF0) | a);
 }
-#else
-static uint8_t tbuf[TBUF_PX];
-#define TB_GET(i) tbuf[i]
-#endif
 void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align, const char *s) {
   if (align == 1) x -= text_width(f, s) / 2;
   if (align == 2) x -= text_width(f, s);
@@ -738,11 +738,7 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
   if (bot > LCD_H) bot = LCD_H;
   int bw = rgt - lft, bh = bot - top;
   if (bw <= 0 || bh <= 0 || bw * bh > TBUF_PX) return;
-#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
   memset(tbuf, 0, (size_t)(bw * bh + 1) / 2);
-#else
-  memset(tbuf, 0, (size_t)(bw * bh));
-#endif
   for (; *s; s++) {
     uint8_t ch = *s;
     if (ch < f->first || ch > f->last) continue;
@@ -757,12 +753,7 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
       for (int k = 0; k < run && pos < n; k++, pos++) {
         int px = gx + pos % w, py = gy + pos / w;
         if (px >= 0 && px < bw && py >= 0 && py < bh) {
-#if defined(DT_FV2_REVC) || defined(DT_DEEPVNA)
           tb_max(py * bw + px, a);
-#else
-          uint8_t *t = &tbuf[py * bw + px];
-          if (a > *t) *t = (uint8_t)a;
-#endif
         }
       }
     }
@@ -773,7 +764,11 @@ void text(int x, int y, const dt_font_t *f, uint16_t fg, uint16_t bg, int align,
 
 void lcd_blit_swapped(int x, int y, int w, int h, const uint16_t *px) {
   lcd_window(x, y, w, h);
+#ifdef DT_NATIVE_RGB565
+  for (int32_t n = (int32_t)w * h; n > 0; n--, px++) LCD_DAT = *px;
+#else
   for (int32_t n = (int32_t)w * h; n > 0; n--, px++) LCD_DAT = (uint16_t)((*px >> 8) | (*px << 8));
+#endif
 }
 
 /* ---- clock: timer 6 counts quarter milliseconds (16.38 s wrap), we add up the steps ---- */
