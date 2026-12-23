@@ -87,9 +87,19 @@ version>; load and main reading: <...>; checked: <list>; not checked: <list>.
    with the sanitizers CI uses, are in `.github/workflows/ci.yml`.
 4. Add a simulator test for anything new (see how the existing ones in
    `tools/sim/dt_sim.c` drive the jog, keys and touch).
-5. Open a pull request. GitHub builds it and runs the tests automatically, and
-   reports the firmware size and RAM use. Say which unit you tried it on, or
-   that it has only run in the simulator.
+5. Check the size: `tools/size_report.sh --compare` builds the H4, DipStick
+   Lite and the F V2 (Rev.D and Rev.C) and prints how much flash and RAM your
+   change adds or saves against [doc/SIZES.md](doc/SIZES.md), the figures for
+   main. Paste that table into the pull request description.
+6. Open a pull request. GitHub builds it and runs the tests automatically, and
+   shows the same size table in the run summary. Say which unit you tried it
+   on, or that it has only run in the simulator.
+
+**Size figures.** Use the compiler CI uses, `arm-none-eabi-gcc` 13.2.1
+(Ubuntu 24.04's `gcc-arm-none-eabi`); another version gives different sizes,
+and the script says so. Don't change `doc/SIZES.md` in a feature pull request:
+after a merge, a maintainer refreshes it on main with
+`tools/size_report.sh --baseline` and commits it on its own.
 
 **One change per pull request.** A bug fix, a new screen and a refactor are
 three pull requests. Small ones are reviewed and merged within days; a large
