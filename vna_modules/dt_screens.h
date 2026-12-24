@@ -54,6 +54,9 @@ enum {
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
   DT_SCR_FILTER,       // Filter Check: what the filter between the ports passes and blocks (DT_S21)
+#ifdef DT_LITEVNA
+  DT_SCR_PART,         // Coil / Capacitor meter: what a part on PORT 1 is worth (LiteVNA 64)
+#endif
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
@@ -165,6 +168,12 @@ typedef struct {
   const char *cx_len;          // real length typed so far, e.g. "50.0", or NULL = not given
   const char *cx_unit, *cx_stepv;   // "ft" / "m", the jog step e.g. "1 ft"
   const char *cx_msg;          // a warning for this step, or NULL
+#ifdef DT_LITEVNA
+  // DT_SCR_PART (state and flags as dt_part.h: DT_PART_*, DT_PARTF_*; state 0: nothing measured yet)
+  uint8_t part_state, part_cap, part_flags, part_busy, part_more;   // part_more: a VHF/UHF calibration would read smaller parts
+  float part_val, part_r, part_x, part_q, part_lim;   // henry or farad (ohm for a resistor), the series resistance, the reactance there and Q, the limit that was crossed (H or F)
+  dt_hz_t part_f, part_srf, part_flo, part_fhi;   // read at; the part's self-resonance (0: not in the sweeps); the range swept
+#endif
   float cx_z0, cx_vf, cx_delay; // results: Z0 (0 = couldn't tell), VF (0 = no length), one-way delay s
   // keypad
   const char *kp_text;         // digits typed so far
