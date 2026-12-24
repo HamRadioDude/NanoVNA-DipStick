@@ -1437,7 +1437,8 @@ static void build_swr_chart(const dt_model_t *m) {
   int y0 = DT_CHART_PY;
   #define SY(v) swr_chart_y(v, top)
   for (int g = 2; g < top; g += top > 5 ? 2 : 1) {
-    if (g != 2) dt_hline(DT_CHART_PX, SY(g), DT_CHART_PW, 1, T->rule);
+    if (g == 2) continue;                             // "2:1" is written there, over this "2"
+    dt_hline(DT_CHART_PX, SY(g), DT_CHART_PW, 1, T->rule);
     char b[4] = {(char)('0' + g), 0};
     dt_text(DT_CHART_PX + 4, SY(g) - 13, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
   }
