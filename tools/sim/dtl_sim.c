@@ -824,7 +824,7 @@ int main(int argc, char **argv) {
     __typeof__(L) saved = L;
     l_go(LV_BANDS, 0); loop_once();
     int pages = (DT_BAND_COUNT + L_ROWS - 1) / L_ROWS;
-    expect("the band list is longer than a page", DT_BAND_COUNT > L_ROWS);
+    expect("the band list is longer than two pages, so it pages", DT_BAND_COUNT > 2 * L_ROWS);
     keyl("DOWN"); expect("DOWN: next page, its first row", L.sel == L_ROWS && L.top == L_ROWS && L.view == LV_BANDS);
     for (int i = 1; i < pages; i++) keyl("DOWN");
     expect("DOWN on the last page wraps to the first", L.sel == 0 && L.top == 0);
@@ -837,6 +837,16 @@ int main(int argc, char **argv) {
     long_push(); L.sel = LM_CAL; push(); expect("calibrate list open", L.view == LV_CAL_SETUP);
     keyl("DOWN"); expect("a list that fits on one page: DOWN still moves one row", L.sel == 1);
     keyl("UP"); expect("and UP one row", L.sel == 0);
+    // a list only a row or two over a page (Smith main menu, Settings) steps by row, as the jog does
+    l_go(LV_MENU, 0); loop_once();
+    keyl("DOWN"); expect("main menu: DOWN is the next row", L.sel == 1 && L.top == 0);
+    keyl("UP"); expect("main menu: UP is the row above", L.sel == 0);
+    keyl("UP"); expect("main menu: UP from the first row wraps to the last", L.sel == LM_MAIN_N - 1);
+    l_go(LV_SETTINGS, 0); loop_once();
+    expect("Settings is over a page but under two", LM_SET_N > 0 && LM_SET_N <= 2 * L_ROWS);
+    keyl("DOWN"); expect("Settings: DOWN is the next row", L.sel == 1 && L.top == 0);
+    for (int i = 1; i < L_ROWS; i++) keyl("DOWN");
+    expect("Settings: the page follows the row", L.sel == L_ROWS && (LM_SET_N <= L_ROWS || L.top > 0));
     l_go(LV_BANDS, L_ROWS + 3); loop_once();
     expect("opening a list on a row: the page UP/DOWN would show", L.top == L_ROWS && L.sel == L_ROWS + 3);
     L = saved;
