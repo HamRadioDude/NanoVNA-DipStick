@@ -638,8 +638,13 @@ static const char *const dt_menu_notes[] = {
   "SWR across the band with a marker. Jog moves it, tap the chart to jump.",
   "Length, loss and open or shorted far end of a coax run. Leave the far end open.",
   "Results you saved in Antenna Check. Lay one over a live sweep to see what changed.",
+#if defined(DT_LITEVNA) && defined(DT_S21)
+  "Step-by-step open, short and load calibration on PORT 1, plus an optional THRU step for the PORT 2 tests.",
+  "The Smith and R + jX charts, Coax Test, and Loss / Gain, Filter Check and Choke Check between PORT 1 and PORT 2.",
+#else
   "Step-by-step open, short and load calibration on PORT 1.",
   "The Smith and R + jX charts and Coax Test, for when you want more than SWR.",
+#endif
   "Theme, brightness, screen orientation, jog direction, touch calibration and SD backup.",
 };
 _Static_assert(sizeof dt_menu_notes / sizeof dt_menu_notes[0] == M_COUNT, "one note per main menu entry");
@@ -804,7 +809,11 @@ static void dt_build_model(void) {
       if (n) { char *p = dt_fmt_uint(cnt, n); strcpy(p, " saved"); M.items[M_SAVED].value = cnt; }
       else M.items[M_SAVED].value = "none"; }
     M.items[M_SWR].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
+#if defined(DT_LITEVNA) && defined(DT_S21)
+    M.items[M_ADV].value = "charts, tests";
+#else
     M.items[M_ADV].value = "charts, coax";
+#endif
     M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_state() == 1 ? "OK" : "NEEDED";
     M.items[M_CAL].value_good = any_cal && dt_cal_state() == 1;
     M.items[M_CAL].value_warn = !M.items[M_CAL].value_good;
@@ -822,7 +831,11 @@ static void dt_build_model(void) {
   case V_ADV: {
 #ifdef DT_S21
     static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test", "Loss / Gain", "Filter Check", "Choke Check"};
+#ifdef DT_LITEVNA
+    M.items[A_LOSS].value = M.items[A_FILTER].value = M.items[A_CHOKE].value = "PORT 1 + 2";   // they use both ports
+#else
     M.items[A_LOSS].value = M.items[A_FILTER].value = M.items[A_CHOKE].value = "PORT 2";
+#endif
 #else
     static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test"};
 #endif
