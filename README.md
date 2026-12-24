@@ -21,13 +21,13 @@ installer at nanovna-dipstick.com, are run by their own authors.
 | Your unit | Does DipStick run on it? | Newest build | What to do |
 |---|---|---|---|
 | **NanoVNA-H4** (4" screen) | **Yes** | [DT-2.01](../../releases/tag/DT-2.01) | [Install it on an H4](#install) |
-| **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Lite 0.18](../../releases/tag/lite-0.18). In testing: [0.19 test 1](../../releases/tag/lite-0.19-test1), fixes for two freezes and a safer installer, not run on a unit yet | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
+| **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Lite 0.18](../../releases/tag/lite-0.18). In testing: [0.19 test 1](../../releases/tag/lite-0.19-test1), fixes for two freezes and a safer installer, installed on one real unit so far | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
 | **NanoVNA-F V2** | Yes | Rev.D: [2.0](../../releases/tag/fv2-2.0). Rev.C: [2.0](../../releases/tag/fv2-revc-2.0) | [Read this first](#other-hardware-nanovna-f-v2-experimental) |
 | **NanoVNA-F V3** | Yes. Two V3s have passed it; nobody on the project owns one | [2.0](../../releases/tag/fv3-2.0) | [Read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
 | **NanoVNA-F** (the original) or **DeepVNA 101** | Yes, but still experimental | [V0.2](../../releases/tag/f-0.2). In testing for the DeepVNA 101: [V0.5 test 6](../../releases/tag/deepvna-0.5-test6). Three keys and left and right do nothing? [V0.3 test 1](../../releases/tag/f-0.3-test1) | [Read this first](#other-hardware-the-original-nanovna-f-experimental) |
 | **SAA-2N** (NanoVNA V2_2) | Yes, ukbodypilot's port, released here | [2.0](../../releases/tag/saa2n-2.0) | [Read this first](#other-hardware-nanovna-v2_2-saa-2n) |
 | **LiteVNA 64** | Yes. Three units have passed it; nobody on the project owns one | [2.0](../../releases/tag/litevna64-2.0). In testing: [2.1 test 2](../../releases/tag/litevna64-2.1-test2), to 6.3 GHz | [Read this first](../../releases/tag/litevna64-2.0) |
-| **NanoVNA-H4 PLUS** | In testing. Its changes ran on one unit on an older DipStick; this build has not run on a unit yet | [DT-2.01 test 1](../../releases/tag/h4plus-2.01-test1), with the dial working. Not the regular H4 file | [Follow it here](../../issues/223) |
+| **NanoVNA-H4 PLUS** | In testing. Two units report the dial and the colors working | [DT-2.01 test 1](../../releases/tag/h4plus-2.01-test1), with the dial working. Not the regular H4 file | [Follow it here](../../issues/223) |
 | Anything else | No | | |
 
 DipStick 2.0 (the PORT 2 screens and Custom range) is released on the H4, the NanoVNA-F V2 (Rev.D and Rev.C), the NanoVNA-F V3, the LiteVNA 64 and the SAA-2N.
@@ -210,14 +210,8 @@ velocity factor. Handy for odd or home-made transmission lines.
   and small tweaks. New features go to the H4 version first and come to Lite
   only if they fit. The H4 still has room to grow.
 
-### Community forks of Lite
-
-- **Italian edition, by iv3ote:**
-  [iv3ote/NanoVNA-DipStick-IT](https://github.com/iv3ote/NanoVNA-DipStick-IT),
-  DipStick Lite in Italian for the 2.8" NanoVNA-H, with an RLC measurement
-  mode and memory savings of his own. It is his project, not this one's:
-  it has not been built or tested here, and its questions and bugs go to his
-  page ([issue #333](../../issues/333)).
+Editions of Lite made by others, such as the Italian one, are under
+[Community projects](#community-projects).
 
 ## Other hardware: NanoVNA-F V2 (experimental)
 
@@ -309,14 +303,46 @@ One unit has run it so far, so a report from a second is welcome. His own
 builds stay on
 [his page](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/releases).
 
-### Other community ports
+## Community projects
+
+These are made by other people. They are not built, tested or supported here,
+and questions about them go to their makers. A place on this list is a pointer,
+not a recommendation. To add a project, open an issue with a link to it.
+
+**Install and try**
+
+- **[nanovna-dipstick.com](https://nanovna-dipstick.com)**, by RaveOfTheWaves of
+  the DipStick team. Installs DipStick from Chrome or Edge on an H4 or a 2.8" H,
+  hands you the file for the NanoVNA-F V2, and has a demo that runs DipStick in
+  your browser. Still in beta.
+- **[ds.vu22dx.com](https://ds.vu22dx.com/)**, by VU22DX. Another browser
+  installer for the same release files.
+
+**On your phone or computer**
+
+- **[DipDesk](https://github.com/myqrplife/DipDesk)**, by myqrplife. A desktop
+  app for Windows and Linux in DipStick's style.
+- **[VNA Air](https://vnaair.com)**. A small Bluetooth bridge that plugs into
+  the NanoVNA's USB port and sends its readings to a phone or computer, with a
+  DipStick-style app.
+- **[VNA Mirror](https://vnamirror.com)**. Shows the NanoVNA's screen on your
+  computer over USB.
+
+**DipStick on other hardware, and other editions**
 
 - **SAA-2 and SAA-2N, by juanvelo:**
-  [Juanvelo/SAA2-DipStick](https://github.com/Juanvelo/SAA2-DipStick), his
-  own GPL v3 port for the Zeenko NanoVNA-SAA2 and SAA-2N, with an English
-  and Spanish screen. It is his project, not this one's: it has not been
-  built or tested here, and its questions and bugs go to his page
-  ([issue #194](../../issues/194)).
+  [Juanvelo/SAA2-DipStick](https://github.com/Juanvelo/SAA2-DipStick), his own
+  port, with an English and Spanish screen ([issue #194](../../issues/194)).
+- **SAA-2N, by ukbodypilot:**
+  [his own builds](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/releases)
+  of the port that is also released here.
+- **Original NanoVNA-F, by alvarezschanz-wq:**
+  [DipStick-F RF Toolbox](https://github.com/alvarezschanz-wq/NanoVNA-DipStick),
+  his own extended edition for the first-generation NanoVNA-F.
+- **Italian edition of Lite, by iv3ote:**
+  [iv3ote/NanoVNA-DipStick-IT](https://github.com/iv3ote/NanoVNA-DipStick-IT),
+  DipStick Lite in Italian with an RLC mode of his own
+  ([issue #333](../../issues/333)).
 
 ## Features
 
