@@ -123,12 +123,9 @@
 // frees holds Choke Check on PORT 2. Off by default; not built, released or supported by the project.
 #if defined(__DT_LITE__) && defined(DT_LITE_CHOKE)
 #undef __USE_SD_CARD__
-#undef DT_LITE_VERSION
-#ifdef DT_LITE_SMITH
-#define DT_LITE_VERSION "Lite 0.18-smith-choke"
+#define DT_LITE_OPTION "-choke"      // after DT_LITE_VERSION, so a new version number needs no change here
 #else
-#define DT_LITE_VERSION "Lite 0.18-choke"
-#endif
+#define DT_LITE_OPTION ""
 #endif
 // Add Z normalization feature
 //#define __VNA_Z_RENORMALIZATION__
