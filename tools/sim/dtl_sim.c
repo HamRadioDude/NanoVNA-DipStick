@@ -423,6 +423,11 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
 }
 #define plot_printf snprintf
 #define DT_LITE_VERSION "Lite 0.9"
+#ifdef DT_LITE_CHOKE
+#define DT_LITE_OPTION "-choke"
+#else
+#define DT_LITE_OPTION ""
+#endif
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
@@ -1372,6 +1377,11 @@ int main(int argc, char **argv) {
     keyl("ISOLN"); expect("weak unit joined ISOLN under -20 dB raw passes step 1", (l_ck_st & L_CK_ISOLN) != 0);
     keyl("ZERO"); expect("ZERO catches THRU matching ISOLN and clears bad ISOLN", l_ck_warn == L_CK_W_SAME && !(l_ck_st & (L_CK_ZERO | L_CK_ISOLN)));
     screen("choke_zero_matched_isoln");
+    // The other way round, ISOLN joined and then ZERO apart: the difference is large, but nothing gets through
+    keyl("ISOLN"); p2 = P2_APART; keyl("ZERO");
+    expect("weak unit, ISOLN joined then ZERO apart: refused, not zeroed", l_ck_warn == L_CK_W_NOSIG && !(l_ck_st & L_CK_ZERO));
+    p2 = P2_JOINED; keyl("ZERO");
+    expect("...and joining the leads then finds the bad ISOLN", l_ck_warn == L_CK_W_SAME && !(l_ck_st & (L_CK_ZERO | L_CK_ISOLN)));
     keyl("ZERO"); expect("the weak unit's joined leads zero cleanly", !l_ck_warn && (l_ck_st & L_CK_ZERO));
     l_ck_span(); p2 = P2_APART; keyl("ZERO"); expect("the weak unit with the leads apart is still refused", l_ck_warn == L_CK_W_NOSIG && !(l_ck_st & L_CK_ZERO));
     raw_scale = 1.0;
@@ -1379,9 +1389,12 @@ int main(int argc, char **argv) {
     expect("ZERO with the leads joined: zeroed in RAM (THRU as ET, calibration applied)",
            !l_ck_warn && (l_ck_st & L_CK_ZERO) && (cal_status & (CALSTAT_APPLY | CALSTAT_ET)) == (CALSTAT_APPLY | CALSTAT_ET));
     expect("nothing saved by the ZERO", !memcmp(keep_slots, slots, sizeof slots) && config_saves == saves);
+    // A raw sweep that completed just before the ZERO key: its redraw must not show the raw THRU as a reading
+    l_ck_span(); dt_sweep_fresh = true; l_ck_zero(); dt_ui_draw(REDRAW_PLOT);
+    expect("no reading until a zeroed sweep has completed", (l_ck_st & L_CK_ZERO) && !L.have && L.mode == 1);
     loop_once();
-    expect("the leads still joined: straight thru", L.mode == 4);
-    screen("choke_straight_thru");
+    expect("the leads still joined: asks for the choke", L.mode == 4);
+    screen("choke_put_choke");
     // Ferrite choke: 60 uH, 4 pF, 4.5 k ohm (peak ~4.5 k ohm at 10.27 MHz)
     p2 = P2_CHOKE;
     loop_once();
@@ -1446,8 +1459,9 @@ int main(int argc, char **argv) {
       int ok = 1; for (unsigned i = 0; i < sizeof db / sizeof *db; i++) ok &= l_ck_stars(db[i]) == want[i];
       expect("stars: DT-2.0 scale (33/30/25/20/10 dB down, rounded whole dB)", ok);
       char b[16]; l_fmt_ohm(b, sizeof b, 3062); int a = !strcmp(b, "3.1k");
-      l_fmt_ohm(b, sizeof b, 640); a &= !strcmp(b, "640"); l_fmt_ohm(b, sizeof b, 12000); a &= !strcmp(b, ">10k");
-      expect("ohms shown as 640, 3.1k, >10k", a);
+      l_fmt_ohm(b, sizeof b, 640); a &= !strcmp(b, "640"); l_fmt_ohm(b, sizeof b, 199.7f); a &= !strcmp(b, "200");
+      l_fmt_ohm(b, sizeof b, 999.8f); a &= !strcmp(b, "1.0k"); l_fmt_ohm(b, sizeof b, 12000); a &= !strcmp(b, ">10k");
+      expect("ohms shown as 200, 640, 1.0k, 3.1k, >10k", a);
       l_ck_fmt_db(b, sizeof b, -29.8f); a = !strcmp(b, "-30 dB");
       l_ck_fmt_db(b, sizeof b, -65.0f); a &= !strcmp(b, "<-60 dB");
       expect("dB shown rounded and capped at <-60 dB (as DT-2.0)", a); }

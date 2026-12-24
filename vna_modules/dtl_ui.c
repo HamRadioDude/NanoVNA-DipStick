@@ -1330,7 +1330,7 @@ static void l_about_screen(void) {
   l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   l_text(8, 28, 0, 3, C_ACCENT, C_BG, "DipStick");
   l_text(8, 62, 0, 2, C_ACCENT, C_BG, "Lite");
-  l_text(L_W - 8, 68, 2, 1, C_TEXT, C_BG, DT_LITE_VERSION);
+  l_text(L_W - 8, 68, 2, 1, C_TEXT, C_BG, DT_LITE_VERSION DT_LITE_OPTION);
   l_text(8, 86, 0, 1, C_ACCENT, C_BG, "Community built");     // for everyone who tests, reports and sends code
   l_text(8, 99, 0, 1, C_TEXT, C_BG, "by Dude Tested and Friends");
   l_lines(8, 118, 1, C_MUTED, 12, "Free and open source (GPL).\nBuilt on NanoVNA-D by DiSlord,\nfrom the original NanoVNA by edy555.");
@@ -1372,6 +1372,7 @@ static void l_keypad_screen(void) {
 // in RAM only: no caldata_save, no flash format change, and leaving reloads the
 // saved calibration.
 //------------------------------------------------------------------------------
+#include "dtl_choke.h"
 static void l_back(void);
 #define L_CK_ISOLN 0x01                            // l_ck_st: the leads-apart sweep is taken
 #define L_CK_ZERO  0x02                            //          the leads-joined one: zeroed
@@ -1396,13 +1397,9 @@ static void l_ck_span(void) {
 static void l_ck_isoln(void) {
   l_busy();
   cal_collect(CAL_ISOLN);
-  // Open leads read near the noise floor (~0.0003 raw, even 10x leakage is ~0.004).
-  // Over 0.1 (-20 dB raw) on most points means the leads are still joined.
+  // Leads apart read near the noise floor. Strong on most points: they are still joined
   int n = sweep_points, strong = 0;
-  for (int i = 0; i < n; i++) {
-    float re = cal_data[CAL_ISOLN][i][0], im = cal_data[CAL_ISOLN][i][1];
-    if (re * re + im * im > 0.01f) strong++;
-  }
+  for (int i = 0; i < n; i++) if (l_ck_joined(cal_data[CAL_ISOLN][i][0], cal_data[CAL_ISOLN][i][1])) strong++;
   if (strong > n / 2) {
     cal_status &= (uint16_t)~CALSTAT_ISOLN;
     l_ck_st &= (uint8_t)~L_CK_ISOLN;
@@ -1413,60 +1410,45 @@ static void l_ck_isoln(void) {
   }
   L.dirty = true;
 }
-// Nothing gets through, so the leads are apart or broken: |S21| under 0.01 (40 dB down, raw)
-// on most points. Not 0.25: one H reads a full reflection as 0.09 raw (issue #45), and its good
-// zero would be refused. Open leads read about 0.0003.
+// The THRU sweep itself has to get through, whatever ISOLN holds: a weak unit's ISOLN taken with the
+// leads joined is under l_ck_joined()'s limit, and the difference alone would let a ZERO with the
+// leads apart pass.
 static void l_ck_zero(void) {
   l_busy();
   cal_collect(CAL_THRU);                           // (cal_done() below turns it into ET, in its place)
-  int n = sweep_points, weak = 0, raw_ok = 0;
+  int n = sweep_points, through = 0, differ = 0;
   for (int i = 0; i < n; i++) {
     float re = cal_data[CAL_THRU][i][0], im = cal_data[CAL_THRU][i][1];
-    if (re * re + im * im >= 1e-4f) raw_ok++;
+    if (l_ck_through(re, im)) through++;
     if (l_ck_st & L_CK_ISOLN) { re -= cal_data[CAL_ISOLN][i][0]; im -= cal_data[CAL_ISOLN][i][1]; }
-    if (re * re + im * im < 1e-4f) weak++;
+    if (l_ck_through(re, im)) differ++;
   }
-  if (weak > n / 2) {
-    if ((l_ck_st & L_CK_ISOLN) && raw_ok > n / 2) {
-      cal_status &= (uint16_t)~CALSTAT_ISOLN;
-      l_ck_st &= (uint8_t)~L_CK_ISOLN;
-      l_ck_warn = L_CK_W_SAME;                     // ISOLN was taken with leads joined
-    } else l_ck_warn = L_CK_W_NOSIG;
+  if (through <= n / 2) l_ck_warn = L_CK_W_NOSIG;
+  else if (differ <= n / 2) {                      // ISOLN was taken with the leads joined
+    cal_status &= (uint16_t)~CALSTAT_ISOLN;
+    l_ck_st &= (uint8_t)~L_CK_ISOLN;
+    l_ck_warn = L_CK_W_SAME;
   } else {
     l_ck_warn = 0;
     cal_done();
     l_ck_st |= L_CK_ZERO;
   }
+  // measured[] now holds the raw THRU sweep: a sweep that completed just before the key must not
+  // have it shown as a zeroed reading
+  dt_sweep_fresh = false;
   L.have = false; L.dirty = true;
 }
-// R + jX at point i. X has the sign stock NanoVNA-D's S21 Xser has: + is inductive.
-static void l_ck_zi(int i, float *r, float *x) {
-  float re = measured[1][i][0], im = measured[1][i][1], p = re * re + im * im;
-  if (p < 1e-12f) p = 1e-12f;
-  *r = 100.0f * (re / p - 1.0f); *x = -100.0f * im / p;
-}
+static void l_ck_zi(int i, float *r, float *x) { l_ck_z(measured[1][i][0], measured[1][i][1], r, x); }   // R + jX at point i
 static float l_ck_zabs(int i) { float r, x; l_ck_zi(i, &r, &x); return vna_sqrtf(r * r + x * x); }
 static float l_ck_db(int i) {
   float re = measured[1][i][0], im = measured[1][i][1], p = re * re + im * im;
   return p < 1e-12f ? -120.0f : vna_log10f_x_10(p);
 }
-static int l_ck_dbr(float d) { return (int)(d < 0 ? d - 0.5f : d + 0.5f); }   // whole dB, rounded
-// Stars as on DT-2.0, judged by the rounded whole dB shown on screen:
-// 33 dB down (about 4.4 k ohm) 5, 30 (3 k) 4, 25 (1.7 k) 3, 20 (900) 2, 10 (220) 1
-static int l_ck_stars(float db) {
-  int d = l_ck_dbr(db);
-  return d <= -33 ? 5 : d <= -30 ? 4 : d <= -25 ? 3 : d <= -20 ? 2 : d <= -10 ? 1 : 0;
-}
 static pixel_t l_ck_dbcol(float db) { int d = l_ck_dbr(db); return d <= -30 ? C_GOOD : d > -20 ? C_WARN : C_TEXT; }
-// R clearly below zero above the noise floor means the leads upset the reading (as DT-2.0)
-static bool l_ck_leads_bad(float r, float x, float db) {
-  float ax = x < 0 ? -x : x;
-  return db >= -40.0f && r < -5.0f && r < -0.2f * ax;
-}
 static void l_fmt_ohm(char *b, int n, float z) {
   if (z >= 10000) strcpy(b, ">10k");               // past what S21 can tell apart (#284)
-  else if (z >= 1000) plot_printf(b, n, "%.1fk", ARG_F(z / 1000.0f));
-  else plot_printf(b, n, "%d", (int)z);
+  else if (z >= 999.5f) plot_printf(b, n, "%.1fk", ARG_F(z / 1000.0f));
+  else plot_printf(b, n, "%d", (int)(z + 0.5f));
 }
 static void l_ck_fmt_db(char *b, int n, float db) {
   int d = l_ck_dbr(db);
@@ -1519,8 +1501,8 @@ static void l_ck_screen(void) {
   l_keys("MENU", "SPAN", "ZERO", mode == 2 ? "GRAPH" : "TABLE");
   if (mode == 1) { l_text(8, 34, 0, 2, C_MUTED, C_BG, "Measuring..."); return; }
   if (mode == 4) {
-    l_text(8, 30, 0, 2, C_WARN, C_BG, "Straight thru");
-    l_lines(8, 62, 1, C_MUTED, 12, "Nothing blocks: take the jumper\noff, or ZERO again without the\nchoke on.");
+    l_lines(8, 30, 2, C_TEXT, 26, "Now put the choke\nbetween the leads");   // what a good ZERO leaves: the leads still joined
+    l_lines(8, 92, 1, C_MUTED, 12, "The signal goes straight through\nnow. If the choke is in already,\nit blocks nothing, or it was in\nduring ZERO: ZERO again without it.");
     return;
   }
   if (mode == 2) {                                 // one row per band in the span, at its middle

@@ -1,0 +1,8 @@
+# More symbol rules (tools/check_lite.sh) for the Lite builds that leave SD card support out:
+# SMITH=1 and CHOKE=1. The format is that of lite_symbols.txt.
+
+# A card left in the slot is still switched to SPI mode, or it upsets the screen (issue #180)
++sd_card_to_spi_mode
+-disk_initialize
+-f_mount
+-f_open

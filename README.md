@@ -491,6 +491,21 @@ targets.
 With the unit in update mode, `make TARGET=F303 flash` (or `TARGET=F072`) writes
 the build with dfu-util.
 
+#### Choke Check on the 2.8" H (`CHOKE=1`)
+
+```
+make TARGET=F072 CHOKE=1          # build/H.bin, DipStick Lite with Choke Check on PORT 2
+```
+
+For people who build their own: the project does not release or support this
+file. It adds Choke Check to the menu (how much a common-mode choke blocks,
+160m to 70cm) and leaves out SD card support to make room, as `SMITH=1` does;
+the two can be combined. It needs two short leads, no THRU calibration: the
+screen asks for its own ZERO, which is kept in RAM only. Off by default, and
+with it off the released files are byte for byte the same
+(`tools/check_option_off.sh`). It builds on **ByteViper**'s Choke Test for
+DipStick Lite (PR #284).
+
 ### Source map
 
 | File | What it does |
