@@ -567,6 +567,21 @@ static int graph_y(float swr) {
   return G_Y + G_H - (int)((swr - 1.0f) * G_H / 3.0f);
 }
 
+// The marker's line, left out where the band's name is written: the name is drawn first, the line after it,
+// and a marker inside the band's first letters would run through them
+static void marker_line(const dt_model_t *m, int x, int y, int h, int t, dt_color_t c, int lx, int ly) {
+  if (m->band && m->band_hi > m->band_lo) {
+    int lw = dt_text_width(&dt_font_small, m->band);
+    if (x + t > lx - 1 && x < lx + lw + 1) {
+      int ly1 = ly + dt_font_small.height;
+      if (ly > y) dt_vline(x, y, ly - y, t, c);
+      if (y + h > ly1) dt_vline(x, ly1, y + h - ly1, t, c);
+      return;
+    }
+  }
+  dt_vline(x, y, h, t, c);
+}
+
 static void build_check(const dt_model_t *m) {
   char b1[32], b2[32];
   // Hero row: big SWR
@@ -745,7 +760,7 @@ static void build_check(const dt_model_t *m) {
     }
     dt_polyline(pts, m->curve_n, 2, T->trace_color);
   }
-  if (ok) dt_vline(graph_x(m, m->f_dip) - 1, G_Y, G_H, 2, T->strong);
+  if (ok) marker_line(m, graph_x(m, m->f_dip) - 1, G_Y, G_H, 2, T->strong, graph_x(m, m->band_lo) + 4, G_Y + 3);
   dt_fmt_fixed(b1, m->f0 / 1e6f, 3);
   dt_fmt_fixed(b2, m->f1 / 1e6f, 3);
   dt_text(G_X, G_Y + G_H + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b1));
@@ -1398,7 +1413,8 @@ static void chart_frame(const dt_model_t *m) {
 
 static void chart_marker(const dt_model_t *m) {
   if (m->chart_n < 2) return;
-  dt_vline(chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong);
+  marker_line(m, chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong,
+              graph_x(m, m->band_lo) - G_X + DT_CHART_PX + 4, DT_CHART_PY + 3);
 }
 
 static int swr_chart_y(float v, float top) {
