@@ -219,7 +219,7 @@ int main(void) {
     check("aliased cable sets DT_CABLE_ALIAS", (cab.flags & DT_CABLE_ALIAS) != 0);
   }
 
-  // 5. Non-50 ohm (75 ohm, 100 ohm) and dispersive cables
+  // 5. Non-50 ohm (75 ohm, 100 ohm) medium and dispersive cables at n=101
   static const double z0s[] = {50.0, 75.0, 100.0};
   for (int zi = 0; zi < 3; zi++) {
     for (int disp = 0; disp <= 2; disp++) {
@@ -233,6 +233,49 @@ int main(void) {
       dt_cable_analyze(&cab, 1500000U, 31000000U);
       got = c_mps * 0.85 * cab.delay / 2.0;
       check("HF non-50/disp 20m", (cab.flags & 0x0F) == DT_CABLE_VALID && fabs(got - 20.0) < 1.0);
+    }
+  }
+
+  // 6. Medium and long non-50 ohm cables (75 and 100 ohm, n=101):
+  //    clean medium cables must read accurately without ALIAS/SHORT; long lossy cables
+  //    where Pass 2 rejects >1/3 of points must flag DT_CABLE_ALIAS rather than a bogus short/SHORT reading.
+  {
+    static const struct { freq_t f0, f1; double z0, vf, k, len_m; } med[] = {
+      {45000000U, 295000000U,  75.0, 0.66, 0.173,  5.0},
+      {45000000U, 295000000U,  75.0, 0.85, 0.050, 10.0},
+      {45000000U, 295000000U, 100.0, 0.66, 0.050,  6.0},
+      { 1500000U,  31000000U,  75.0, 0.85, 0.050, 50.0},
+      { 1500000U,  31000000U, 100.0, 0.66, 0.050, 50.0},
+    };
+    for (unsigned i = 0; i < sizeof med / sizeof *med; i++) {
+      fill_sweep(med[i].f0, med[i].f1, 101, med[i].len_m, med[i].vf, med[i].k, 1.0, med[i].z0, 0);
+      dt_cable_t cab;
+      dt_cable_analyze(&cab, med[i].f0, med[i].f1);
+      double got = c_mps * med[i].vf * cab.delay / 2.0;
+      check("medium non-50 ohm cable accurate and clean",
+            (cab.flags & 0x0F) == DT_CABLE_VALID && fabs(got - med[i].len_m) < 0.05 * med[i].len_m + 0.1);
+    }
+
+    static const struct { freq_t f0, f1; double z0, vf, k, len_m; } lng[] = {
+      { 1500000U,  31000000U,  75.0, 0.66, 0.173,  75.0},
+      { 1500000U,  31000000U,  75.0, 0.85, 0.120, 100.0},
+      { 1500000U,  31000000U,  75.0, 0.85, 0.120, 120.0},
+      { 1500000U,  31000000U,  75.0, 0.85, 0.120, 140.0},
+      { 1500000U,  31000000U, 100.0, 0.66, 0.173,  50.0},
+      { 1500000U,  31000000U, 100.0, 0.66, 0.173,  75.0},
+      { 1500000U,  31000000U, 100.0, 0.66, 0.173, 100.0},
+      { 1500000U,  31000000U, 100.0, 0.66, 0.173, 120.0},
+      { 1500000U,  31000000U, 100.0, 0.85, 0.120, 100.0},
+      {45000000U, 295000000U, 100.0, 0.66, 0.173,  15.0},
+      {45000000U, 295000000U, 100.0, 0.66, 0.173,  16.0},
+    };
+    for (unsigned i = 0; i < sizeof lng / sizeof *lng; i++) {
+      fill_sweep(lng[i].f0, lng[i].f1, 101, lng[i].len_m, lng[i].vf, lng[i].k, 1.0, lng[i].z0, 0);
+      dt_cable_t cab;
+      dt_cable_analyze(&cab, lng[i].f0, lng[i].f1);
+      char msg[96];
+      snprintf(msg, sizeof msg, "long non-50 ohm (z0=%.0f L=%.0fm) flags ALIAS (got fl=%x)", lng[i].z0, lng[i].len_m, cab.flags);
+      check(msg, (cab.flags & DT_CABLE_ALIAS) != 0);
     }
   }
 
