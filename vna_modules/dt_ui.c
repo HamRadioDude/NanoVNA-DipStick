@@ -238,6 +238,9 @@ static struct {
   uint8_t view, sel, group;
   uint8_t cal_range;               // 0..2 presets, 3 = this band only
   uint8_t cal_step, cal_done, cal_warn, cal_busy, cal_save_bad;
+#ifdef DT_LITEVNA
+  uint8_t cal_bad;                                 // see dt_model_t
+#endif
   dt_result_t res;
   // multi-band scan
   uint8_t multi_group, multi_busy, multi_n;
@@ -314,6 +317,9 @@ static struct {
   float fl_loss, fl_blk[3];
 #endif
 } U;
+#ifdef DT_LITEVNA
+static const char *dt_redo_key(void);
+#endif
 static char dt_cal_warn[64];                       // what dt_cal_start() found ("Replaces what " + band + " and others use. START again.")
 
 static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
@@ -992,6 +998,9 @@ static void dt_build_model(void) {
   case V_CAL_STEP:
     M.screen = DT_SCR_CAL_STEP; M.cal_name = dt_cal_name;
     M.cal_step = U.cal_step; M.cal_done_mask = U.cal_done; M.cal_warn = U.cal_warn; M.cal_busy = U.cal_busy;
+#ifdef DT_LITEVNA
+    M.cal_bad = U.cal_bad;
+#endif
     M.key_wide_last = 1;
 #ifdef DT_S21
     if (U.cal_step == 3) {                         // the THRU step: PORT 1 joined to PORT 2
@@ -1007,8 +1016,13 @@ static void dt_build_model(void) {
     else if (U.cal_warn == 6) dt_set_keys("BACK", "MEASURE AGAIN", NULL, NULL);
     else if (U.cal_warn == 7) dt_set_keys("BACK", "REDO OPEN", NULL, NULL);
 #endif
+#ifdef DT_LITEVNA
+    else if (U.cal_warn == 5 || U.cal_warn == 8) dt_set_keys("BACK", dt_redo_key(), NULL, NULL);
+    else if (U.cal_warn == 4) dt_set_keys("BACK", "IGNORE", dt_redo_key(), NULL);
+#else
     else if (U.cal_warn == 5) dt_set_keys("BACK", "REDO OPEN", NULL, NULL);
     else if (U.cal_warn == 4) dt_set_keys("BACK", "IGNORE", "REDO OPEN", NULL);
+#endif
     else if (U.cal_warn) dt_set_keys("BACK", "IGNORE", "MEASURE AGAIN", NULL);
     else                 dt_set_keys("BACK", "MEASURE", NULL, NULL);
     break;
@@ -1738,6 +1752,65 @@ static uint8_t dt_cal_check(uint8_t step) {
   return 0;
 }
 
+#ifdef DT_LITEVNA
+// The same judgement for parts measured in any order (the LiteVNA 64 lets you pick the next part).
+// x is the part just measured (0 OPEN, 1 SHORT, 2 LOAD); U.cal_done says which others are there.
+//  - OPEN and SHORT alone are compared as dt_cal_check() does at its SHORT step;
+//  - all three are compared as it does at its LOAD step, whichever was measured last;
+//  - one part alone, or a LOAD with only one of the two, has nothing to be compared with: no verdict yet.
+// U.cal_bad gets the parts to measure again. 8 = SHORT and LOAD read alike (new, for the free order).
+static uint8_t dt_cal_check_any(uint8_t x) {
+  uint8_t d = U.cal_done | (1u << x);
+  U.cal_bad = 1u << x;
+  if (d != 3 && d != 7) return 0;
+  bool all = d == 7;
+  int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, es_bad = 0;
+  for (int i = 0; i < n; i++) {
+    const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
+    if (!all) {
+      float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
+      float dif2 = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
+      if (sum2 <= 0.81f * dif2) continue;
+      float mo2 = o[0] * o[0] + o[1] * o[1], ms2 = s[0] * s[0] + s[1] * s[1];
+      if (s[0] * o[0] + s[1] * o[1] > 0 && mo2 < 4 * ms2 && ms2 < 4 * mo2) votes_open++;   // the same part twice
+      else if (ms2 < mo2) votes_load++;                                // the SHORT reads far smaller: a load
+      else votes_open_load++;                                          // the OPEN reads far smaller
+    } else {
+      float span2 = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
+      float dopen = (l[0] - o[0]) * (l[0] - o[0]) + (l[1] - o[1]) * (l[1] - o[1]);
+      float dshort = (l[0] - s[0]) * (l[0] - s[0]) + (l[1] - s[1]) * (l[1] - s[1]);
+      if (dopen < dshort) {
+        if (dopen < 0.0625f * span2) {
+          float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
+          if (sum2 <= 0.16f * span2) votes_open++; else votes_open_load++;
+        }
+      }
+      else if (dshort < 0.0625f * span2) votes_short++;
+      float op0 = o[0] - l[0], op1 = o[1] - l[1], sp0 = s[0] - l[0], sp1 = s[1] - l[1];
+      if ((op0 + sp0) * (op0 + sp0) + (op1 + sp1) * (op1 + sp1) >
+          (op0 - sp0) * (op0 - sp0) + (op1 - sp1) * (op1 - sp1)) es_bad++;
+    }
+  }
+  int half = n / 2;
+  if (!n) return 0;
+  if (!all) {
+    if (votes_open_load > half) { if (x == 0) return 3; U.cal_bad = 1; return 4; }   // the OPEN reads like a LOAD
+    if (votes_load > half)      { if (x == 1) return 3; U.cal_bad = 2; return 4; }   // the SHORT does
+    if (votes_open > half) return x == 1 ? 1 : 2;                      // the one just measured reads like the other
+    return 0;
+  }
+  if (votes_open + votes_open_load > half) {                           // the LOAD reads like the OPEN
+    if (x == 2 && votes_open >= votes_open_load) return 1;
+    U.cal_bad = 7; return 4;                                           // which of the two was wrong is not known
+  }
+  if (votes_short > half) { if (x == 2) return 2; U.cal_bad = 6; return 8; }
+  if (es_bad > half) { U.cal_bad = 3; return 5; }
+  return 0;
+}
+// The soft key that measures the parts in cal_bad again
+static const char *dt_redo_key(void) { return (U.cal_bad & 1) ? "REDO OPEN" : (U.cal_bad & 2) ? "REDO SHORT" : "REDO LOAD"; }
+#endif
+
 #ifndef DT_V2
 // Where "This band only" saves; the preset ranges keep slots 0 to DT_CAL_PRESETS - 1. It used to
 // be DT_CAL_PRESETS + (band & 3), so 40m, 2m, 23cm and Airband shared one slot, and the first
@@ -1783,7 +1856,14 @@ static int dt_band_only_slot(freq_t lo, freq_t hi) {
 static void dt_cal_advance(void) {
   U.cal_warn = 0;
   U.cal_done |= 1 << U.cal_step;
+#ifdef DT_LITEVNA
+  if (U.cal_done != 7) {                           // any order: on to the next part that is still missing
+    do U.cal_step = (U.cal_step + 1) % 3; while ((U.cal_done >> U.cal_step) & 1);
+    U.dirty = true; return;
+  }
+#else
   if (U.cal_step < 2) { U.cal_step++; U.dirty = true; return; }
+#endif
   // All three done: compute and save
 #ifdef DT_DEEPVNA
   if (U.cal_done != 7 || !cal_done()) { U.cal_done &= ~(1u << U.cal_step); U.cal_warn = 7; U.dirty = true; return; }
@@ -1946,7 +2026,14 @@ static void dt_cal_clear(void) {
 
 // The SHORT step showed the OPEN was really a LOAD: back to step 1
 static void dt_cal_redo_open(void) {
+#ifdef DT_LITEVNA
+  // Only the parts that were wrong (cal_bad), the others stay measured; the first of them is next
+  uint8_t bad = U.cal_bad & 7 ? U.cal_bad & 7 : 7;
+  U.cal_done &= ~bad; U.cal_warn = 0;
+  U.cal_step = (bad & 1) ? 0 : (bad & 2) ? 1 : 2;
+#else
   U.cal_step = 0; U.cal_done = 0; U.cal_warn = 0;
+#endif
 #ifdef DT_DEEPVNA
   cal_status = 0;
 #endif
@@ -1971,7 +2058,11 @@ static void dt_cal_measure(void) {
   cal_collect(dt_cal_type[U.cal_step]);
   U.cal_busy = 0;
 #endif
+#ifdef DT_LITEVNA
+  U.cal_warn = dt_cal_check_any(U.cal_step);
+#else
   U.cal_warn = dt_cal_check(U.cal_step);
+#endif
   if (!U.cal_warn) dt_cal_advance();
   U.dirty = true;
 }
@@ -3241,6 +3332,14 @@ static void dt_move(int dir) {
     U.dirty = true;
     return;
   }
+#ifdef DT_LITEVNA
+  if (U.view == V_CAL_STEP && U.cal_step < 3) {    // jog picks the part to measure next
+    if (U.cal_busy) return;
+    U.cal_step = (uint8_t)((U.cal_step + 3 + (dir > 0 ? 1 : 2)) % 3);
+    U.cal_warn = 0; U.dirty = true;
+    return;
+  }
+#endif
   int n = dt_list_len();
   if (!n) return;
   U.del_armed = 0; U.sd_armed = 0; U.sd_msg = NULL; U.dfu_armed = 0; U.cal_armed = 0;
@@ -3299,7 +3398,11 @@ static void dt_key(int k) {
     else if (U.cal_warn == 6) dt_cal_measure();
     else if (U.cal_warn == 7) dt_cal_redo_open();
 #endif
+#ifdef DT_LITEVNA
+    else if (U.cal_warn == 5 || U.cal_warn == 8) dt_cal_redo_open();
+#else
     else if (U.cal_warn == 5) dt_cal_redo_open();
+#endif
     else if (U.cal_warn && k == 1) dt_cal_advance();
     else if (U.cal_warn == 4) dt_cal_redo_open();
     else dt_cal_measure();
@@ -3495,11 +3598,23 @@ static void dt_touch(int lx, int ly) {
   // Calibration steps: a tap on the highlighted step measures, as MEASURE and the jog push do.
   // The row carries a "now" arrow and looks like a button; a tap on it used to do nothing, and
   // a calibration that was tapped through instead of measured was never made.
+#ifdef DT_LITEVNA
+  // Any part may come next: a tap on another row picks it (a warning belonged to the one before);
+  // a tap on the picked row measures it, as before
+  if (U.view == V_CAL_STEP && U.cal_step < 3 && y >= DT_CAL_ROWS_Y && y < DT_CAL_ROWS_Y + 3 * DT_CAL_ROW_H) {
+    if (U.cal_busy) return;
+    int row = (y - DT_CAL_ROWS_Y) / DT_CAL_ROW_H;
+    if (row != U.cal_step) { U.cal_step = (uint8_t)row; U.cal_warn = 0; U.dirty = true; return; }
+    if (U.cal_warn == 4 || U.cal_warn == 5 || U.cal_warn == 8) dt_cal_redo_open(); else dt_cal_measure();
+    return;
+  }
+#else
   if (U.view == V_CAL_STEP && y >= DT_CAL_ROWS_Y + U.cal_step * DT_CAL_ROW_H && y < DT_CAL_ROWS_Y + (U.cal_step + 1) * DT_CAL_ROW_H) {
     if (U.cal_busy) return;
     if (U.cal_warn == 4 || U.cal_warn == 5) dt_cal_redo_open(); else dt_cal_measure();
     return;
   }
+#endif
 #endif
 #ifdef DT_S21
   int row_h = U.view == V_CHOKE ? DT_CHOKE_ROW_H : U.view == V_MENU || U.view == V_ADV ? DT_MENU_ROW_H : DT_LIST_ROW_H;
@@ -3598,7 +3713,11 @@ static void dt_ui_input(void) {
 #ifdef DT_DEEPVNA
       else if (U.view == V_CAL_STEP && U.cal_warn == 7) dt_cal_redo_open();
 #endif
+#ifdef DT_LITEVNA
+      else if (U.view == V_CAL_STEP && (U.cal_warn == 4 || U.cal_warn == 5 || U.cal_warn == 8)) dt_cal_redo_open();
+#else
       else if (U.view == V_CAL_STEP && (U.cal_warn == 4 || U.cal_warn == 5)) dt_cal_redo_open();
+#endif
       else if (U.view == V_CAL_STEP && U.cal_warn) dt_cal_measure();
       else dt_select();
     }
