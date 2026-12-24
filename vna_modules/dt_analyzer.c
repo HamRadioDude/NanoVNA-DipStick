@@ -548,7 +548,11 @@ void dt_filter_analyze(dt_filter_t *r, float ref) {
   r->peak_db = pk;
   r->notch_db = mn; r->f_notch = getFrequency(im);
   r->f_lo = frequency0; r->f_hi = frequency1;
+#ifdef DT_DEEPVNA
+  if (n < 3 || pk < -50.0f) { r->type = DT_FILT_NOSIG; return; }   // a 40 dB pad reads 40-41 dB here (#52); PORT 2's floor is near -60 dB
+#else
   if (n < 3 || pk < -40.0f) { r->type = DT_FILT_NOSIG; return; }
+#endif
   float lim = pk - 3.0f;
   int a = ip, b = ip;
   if (dt_s21_db(0) >= lim && dt_s21_db(n - 1) >= lim) {
