@@ -72,6 +72,15 @@ const char *dt_strdup(const char *s);
 // pixels are byte-swapped RGB565, ready for the LCD.
 typedef void (*dt_flush_t)(int y, int h, const uint16_t *buf);
 #ifdef DT_LITEVNA
+typedef struct {                                       // a shaded picture baked in at build time (dt_port_runs.h)
+  int16_t x0, y0; uint16_t w, h;                       // its box
+  const uint16_t *off;                                 // h + 1 offsets into runs: where each row's runs start
+  const uint32_t *runs;                                // x (9 bits) | length (9 bits) << 9 | coverage 0..15 << 18
+} dt_aaruns_t;
+void dt_aaruns(const dt_aaruns_t *t, int ox, int oy, dt_color_t c);
+#ifdef DT_GFX_AAPATH
+void dt_aapath(const int16_t *q, int n, int thick4, dt_color_t c);    // smooth open line: q and thick4 in quarter pixels
+#endif
 void dt_gfx_invalidate(void);   // the panel was drawn on by someone else: send every band again
 #endif
 void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush);

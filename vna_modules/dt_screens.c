@@ -1590,6 +1590,9 @@ static void build_filter(const dt_model_t *m) {
   } else if (!m->fl_state) {
     dt_text(18, y + 14, &dt_font_big, T->strong, DT_LEFT, "Connect the filter");
     wrap(18, y + 46, DT_W - 36, &dt_font_body, T->para, "Between PORT 1 and PORT 2, with two cables. Then press MEASURE.", 18);
+#ifdef DT_PORT_PICTURE
+    port_picture(y + h + 14, PP_PART);                // the ports with the filter between them (LiteVNA 64)
+#endif
   } else if (m->fl_type == DTM_FILT_NOSIG) {
     dt_text(18, y + 26, &dt_font_title, T->warn, DT_LEFT, "No signal");
     dt_text(18, y + 64, &dt_font_body, T->para, DT_LEFT, "Nothing gets from PORT 1 to PORT 2");
@@ -1860,7 +1863,11 @@ static void build_cable(const dt_model_t *m) {
       shorted ? "The far end reads as a short. If it should be open, there is a short (or crushed spot) at this distance." :
       "Length uses the coax type's velocity factor. Loss is one way, through the whole cable. TABLE: loss on every band.";
 #endif
-  wrap(18, y, DT_W - 36, DT_SMALL ? &dt_font_small : &dt_font_body, T->para, msg, DT_SMALL ? 15 : 18);
+  int msg_h = wrap(18, y, DT_W - 36, DT_SMALL ? &dt_font_small : &dt_font_body, T->para, msg, DT_SMALL ? 15 : 18);
+#ifdef DT_PORT_PICTURE
+  if (!m->cab_flags && !m->cab_nocal && y + msg_h + 14 + 92 <= DT_KEYS_Y - 4)   // before the first reading, if the picture fits
+    port_picture(y + msg_h + 14, PP_ONE);
+#endif
   soft_keys(m);
 }
 
@@ -1996,6 +2003,23 @@ static void build_keypad(const dt_model_t *m) {
 
 // Coax Test: the real length (optional), then the far end open, then shorted;
 // the results card shows Z0 big, with VF and delay under it
+#if defined(DT_PORT_PICTURE) && defined(DT_S21)
+// Before the first measurement of Loss / Gain and Choke Check: what to connect, with the picture
+static void build_connect(const dt_model_t *m) {
+  int y = DT_STATUS_H, h = 100;
+  highlight(y, h, T->accent);
+  dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "CONNECT");
+  dt_text(18, y + 30, &dt_font_body, T->text, DT_LEFT, m->conn == 2 ? "The choke between" : "The part between");
+  dt_text(18, y + 52, &dt_font_title, T->accent_text, DT_LEFT, "PORT 1 AND 2");
+  y += h + 14;
+  y += wrap(18, y, DT_W - 36, &dt_font_body, T->para, m->conn == 2
+       ? "Join the shield at one end of the choke to the center pin of PORT 1, and the shield at the other end to the center pin of PORT 2. Then press START."
+       : "Connect whatever you want to measure between PORT 1 and PORT 2, with the cables you calibrated with. Then press START.", 18);
+  if (y + 14 + 92 <= DT_KEYS_Y - 4) port_picture(y + 14, m->conn == 2 ? PP_CHOKE : PP_DUT);
+  soft_keys(m);
+}
+#endif
+
 static void build_coaxt(const dt_model_t *m) {
   char b1[32];
   int y = DT_STATUS_H, h = 100;
@@ -2026,10 +2050,13 @@ static void build_coaxt(const dt_model_t *m) {
       dt_text(18, y + 52, &dt_font_title, T->accent_text, DT_LEFT, m->cx_step == 1 ? "OPEN" : "A SHORT");
     }
     y += h + 14;
-    wrap(18, y, DT_W - 36, &dt_font_body, T->para, m->cx_step == 1
+    int ye = y + wrap(18, y, DT_W - 36, &dt_font_body, T->para, m->cx_step == 1
          ? "Connect the cable to PORT 1 (CH0) and leave the far end open, with nothing on it. Then press MEASURE."
          : "Put a short on the far end: a shorting plug, or the centre pin tied to the shield. Then press MEASURE.", 18);
-    if (m->cx_msg && !m->cx_busy) wrap(18, y + 4 * 18 + 12, DT_W - 36, &dt_font_body, T->warn, m->cx_msg, 18);
+    if (m->cx_msg && !m->cx_busy) ye = y + 4 * 18 + 12 + wrap(18, y + 4 * 18 + 12, DT_W - 36, &dt_font_body, T->warn, m->cx_msg, 18);
+#ifdef DT_PORT_PICTURE
+    if (!m->cx_busy && ye + 14 + 92 <= DT_KEYS_Y - 4) port_picture(ye + 14, PP_ONE);   // the cable is on PORT 1 (LiteVNA 64)
+#endif
     soft_keys(m);
     return;
   }
@@ -2085,6 +2112,9 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_CABLE:    status_bar(m); build_cable(m); break;
     case DT_SCR_HELP:     status_bar(m); build_help(m); break;
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
+#if defined(DT_LITEVNA) && defined(DT_PORT_PICTURE) && defined(DT_S21)
+    case DT_SCR_CONNECT:  status_bar(m); build_connect(m); break;
+#endif
 #ifdef DT_S21
     case DT_SCR_FILTER:   status_bar(m); build_filter(m); break;
 #endif

@@ -54,6 +54,9 @@ enum {
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
   DT_SCR_FILTER,       // Filter Check: what the filter between the ports passes and blocks (DT_S21)
+#ifdef DT_LITEVNA
+  DT_SCR_CONNECT,      // connect the part before Loss / Gain or Choke Check measures (LiteVNA 64)
+#endif
 };
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
@@ -165,6 +168,9 @@ typedef struct {
   const char *cx_len;          // real length typed so far, e.g. "50.0", or NULL = not given
   const char *cx_unit, *cx_stepv;   // "ft" / "m", the jog step e.g. "1 ft"
   const char *cx_msg;          // a warning for this step, or NULL
+#ifdef DT_LITEVNA
+  uint8_t conn;                // DT_SCR_CONNECT: 1 Loss / Gain, 2 Choke Check
+#endif
   float cx_z0, cx_vf, cx_delay; // results: Z0 (0 = couldn't tell), VF (0 = no length), one-way delay s
   // keypad
   const char *kp_text;         // digits typed so far
