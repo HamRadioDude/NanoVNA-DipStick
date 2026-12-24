@@ -3534,8 +3534,8 @@ int main(void)
  */
 #ifdef __USE_SD_CARD__
   disk_initialize(0);
-#elif defined(DT_LITE_SMITH)
-  sd_card_to_spi_mode();       // the same switch, in the build with no SD card support (issue #180)
+#elif defined(DT_LITE_SMITH) || defined(DT_LITE_CHOKE)
+  sd_card_to_spi_mode();       // the same switch, in builds with no SD card support (issue #180)
 #endif
 
 /*

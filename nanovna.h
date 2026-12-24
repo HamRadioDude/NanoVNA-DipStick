@@ -119,6 +119,17 @@
 #undef DT_LITE_VERSION
 #define DT_LITE_VERSION "Lite 0.18-smith"
 #endif
+// Optional Lite build (make TARGET=F072 CHOKE=1): SD card support is left out, and the flash it
+// frees holds Choke Check on PORT 2. Off by default; not built, released or supported by the project.
+#if defined(__DT_LITE__) && defined(DT_LITE_CHOKE)
+#undef __USE_SD_CARD__
+#undef DT_LITE_VERSION
+#ifdef DT_LITE_SMITH
+#define DT_LITE_VERSION "Lite 0.18-smith-choke"
+#else
+#define DT_LITE_VERSION "Lite 0.18-choke"
+#endif
+#endif
 // Add Z normalization feature
 //#define __VNA_Z_RENORMALIZATION__
 
@@ -1488,7 +1499,7 @@ typedef struct {
 #define _BMP32(d)  (((d)>>24)&0xFF), (((d)>>16)&0xFF), (((d)>>8)&0xFF), ((d)&0xFF)
 
 void lcd_init(void);
-#ifdef DT_LITE_SMITH
+#if defined(DT_LITE_SMITH) || defined(DT_LITE_CHOKE)
 void sd_card_to_spi_mode(void);  // lcd.c: a card in the slot is switched to SPI mode, then left alone
 #endif
 void lcd_bulk(int x, int y, int w, int h);

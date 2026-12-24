@@ -133,6 +133,13 @@ jobs:
       - name: Build DipStick Lite debug image (dtlog, dtstack)
         run: make -j"$(nproc)" TARGET=F072 DT_DEBUG=1 BUILDDIR=build_dbg
 
+      - name: Build DipStick Lite with Choke Check (CHOKE=1)
+        run: |
+          # Optional build (off by default, drops SD card support like SMITH=1).
+          # Built here so the option cannot rot untested; not released by the project.
+          make -j"$(nproc)" TARGET=F072 CHOKE=1 BUILDDIR=build_choke
+          tools/check_lite.sh build_choke/H.elf
+
       - name: Build NanoVNA-F V2 (Rev.D, Rev.C), F V3, and NanoVNA-F firmware
         run: |
           make -C NANOVNA_F_V2 clean all
