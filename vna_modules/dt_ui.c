@@ -47,6 +47,9 @@ void lcd_set_flip(bool flip);
 #define DT_THEME_IDX     ((DT_CFG_THEME & 0x0F) % DT_THEME_COUNT)
 #define DT_COAX_IDX      ((DT_CFG_THEME >> 4) % DT_COAX_COUNT)
 
+#if defined(DT_LITEVNA) && defined(DT_S21)
+#define DT_BAND_PICK                                // BAND on Loss / Gain, Filter Check and the charts: the band list from there
+#endif
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV,
        V_CUSTOM,     // V_CUSTOM: BANDS > Custom range (only with DT_CUSTOM_RANGE)
        V_FILTER, V_CHOKE };   // Filter Check and Choke Check on PORT 2 (only with DT_S21)
@@ -241,6 +244,9 @@ static struct {
   dt_result_t res;
   // multi-band scan
   uint8_t multi_group, multi_busy, multi_n;
+#ifdef DT_BAND_PICK
+  uint8_t band_pick;                   // V_GROUPS / V_BANDS were opened from another screen: its view + 1, and it gets the band picked
+#endif
   uint8_t multi_state[DT_MULTI_MAX];   // 0 not scanned, 1 measured, 2 no calibration, 3 scanning
   float   multi_swr[DT_MULTI_MAX];
   freq_t  multi_f[DT_MULTI_MAX];
@@ -425,6 +431,9 @@ static void dt_go(uint8_t view, uint8_t sel) {
   }
 #endif
   U.cab_pick = 0;
+#ifdef DT_BAND_PICK
+  if (view != V_GROUPS && view != V_BANDS) U.band_pick = 0;
+#endif
   U.vf_edit = 0;
   U.about_taps = 0;
   U.cal_armed = 0;
@@ -696,7 +705,7 @@ static const char *dt_help_text(uint8_t view) {
                           "Loss is one way through the whole run: on the band you last used, and for every band under TABLE. The LoRa rows need a LoRa / 33cm calibration.\n"
                           "If the far end reads as a SHORT, the length shown is the distance to it: look for a short or a crushed spot there.";
 #ifdef DT_S21
-  case V_FILTER:   return "#FILTER CHECK\nConnect the filter between PORT 1 and PORT 2 with two cables and press MEASURE. Pick the band the filter is for first (Antenna Check, BAND).\n"
+  case V_FILTER:   return "#FILTER CHECK\nConnect the filter between PORT 1 and PORT 2 with two cables and press MEASURE. Pick the band the filter is for first (BAND).\n"
                           "It says what kind of filter it is, how much it loses on your band, where it passes (down 3 dB at the edges) and what it does at half, twice and three times your frequency.\n"
                           "CHART shows the whole curve.\n"
                           "#THRU\nThe ports must be calibrated together once: join PORT 1 to PORT 2 with the cables you will use, without the filter. THRU asks for it.";
@@ -712,7 +721,7 @@ static const char *dt_help_text(uint8_t view) {
 #ifdef DT_S21
     if (U.chart == DT_CHART_LOSS)
                    return "#LOSS / GAIN\nWhat gets from PORT 1 to PORT 2, in dB: 0 is everything, " MINUS "20 is a hundredth of the power. Above 0 is gain. For filters, attenuators, cable loss and chokes.\n"
-                          "Roll the jog to move the marker or tap the chart. WIDE shows from a third of the band's frequency to three times it, BAND the band itself. FILTER reads the curve for you.\n"
+                          "Roll the jog to move the marker or tap the chart. WIDE shows from a third to three times the band's frequency, BAND the band itself. FILTER reads the curve for you.\n"
                           "#THRU\nThe ports must be calibrated together once: join PORT 1 to PORT 2 with the cables you will use, and nothing between. THRU asks for it.\n"
                           "The H4 cannot tell less than about " MINUS "60 dB from nothing (less above 300 MHz).";
 #endif
@@ -922,6 +931,9 @@ static void dt_build_model(void) {
       } else M.items[DT_GROUPS].value = "type your own";
       M.n_items = DT_GROUPS + 1;
       M.note = "Pick a group, then a band, or type a range of your own. Bands without a calibration go straight to the calibration steps."; }
+#endif
+#ifdef DT_BAND_PICK
+    if (U.band_pick) { M.n_items = DT_GROUPS; M.note = "Pick a group, then the band for this screen."; }
 #endif
     dt_set_keys(dt_band >= 0 ? "BACK" : "MENU", "UP", "DOWN", "SELECT");
     break;
@@ -1186,7 +1198,7 @@ static void dt_build_model(void) {
         M.loss_mk = M.ca[U.mk]; M.mk_f = getFrequency(U.mk * (sweep_points - 1) / (n - 1));
         M.loss_pk = M.ca[best]; M.loss_pk_f = getFrequency(best * (sweep_points - 1) / (n - 1));
       }
-      M.note = "Jog moves the marker. Push: the band, or wide";
+      M.note = "Jog moves the marker. Push: pick a band";
       dt_set_keys("BACK", DT_KEY_DOWN, DT_KEY_UP, "FILTER");
 #ifdef DT_CUSTOM_RANGE
       if (dt_band == DT_BAND_CUSTOM) { M.note = "Jog moves the marker"; break; }   // swept as typed: no wide view
@@ -1223,6 +1235,9 @@ static void dt_build_model(void) {
     }
     M.note = !M.cal ? "NO CAL: readings are rough" : "Jog moves the marker. Push: next chart";
     dt_set_keys(U.chart_adv ? "BACK" : "MENU", DT_KEY_DOWN, DT_KEY_UP, "CHART");
+#ifdef DT_BAND_PICK
+    M.keys[4] = "BAND";
+#endif
     break;
   }
 #ifdef DT_S21
@@ -1253,6 +1268,9 @@ static void dt_build_model(void) {
     }
     if (U.fl_busy) dt_set_keys("BACK", "MEASURING", NULL, NULL);
     else           dt_set_keys("BACK", "CHART", "MEASURE", NULL);
+#ifdef DT_BAND_PICK
+    if (!U.fl_busy) M.keys[3] = "BAND";
+#endif
     break;
   }
   case V_CHOKE: {
@@ -2532,7 +2550,11 @@ static int dt_list_len(void) {
     case V_CHOKE:     return U.multi_n;
 #endif
 #ifdef DT_CUSTOM_RANGE
+#ifdef DT_BAND_PICK
+    case V_GROUPS:    return DT_GROUPS + (U.band_pick ? 0 : 1);   // and Custom range, not when a screen asks for its band
+#else
     case V_GROUPS:    return DT_GROUPS + 1;        // and Custom range
+#endif
     case V_CUSTOM:    return 3;
 #else
     case V_GROUPS:    return DT_GROUPS;
@@ -2613,6 +2635,9 @@ static void dt_cal_cancel(void) {
 }
 #endif
 static void dt_open_check(void);
+#ifdef DT_BAND_PICK
+static void dt_pick_return(void);
+#endif
 static void dt_back(void) {
   switch (U.view) {
     // Through dt_open_check(): Calibrate (or a band sent there for want of one) leaves another
@@ -2621,7 +2646,11 @@ static void dt_back(void) {
     case V_MENU:      if (dt_band >= 0) dt_open_check(); else dt_go(V_GROUPS, 0); break;
     case V_CHECK:     dt_go(V_MENU, M_CHECK); break;
     case V_MULTI:     dt_go(V_MENU, M_MULTI); break;
+#ifdef DT_BAND_PICK
+    case V_GROUPS:    if (U.band_pick) { dt_pick_return(); break; } dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
+#else
     case V_GROUPS:    dt_go(dt_band >= 0 ? V_CHECK : V_MENU, 0); break;
+#endif
     case V_BANDS:     dt_go(V_GROUPS, U.group); break;
     case V_CAL_SETUP: dt_go(V_MENU, M_CAL); break;
     // An abandoned calibration: dt_cal_begin() cleared the one in use, so load the saved one
@@ -2691,8 +2720,36 @@ static void dt_open_check(void) {
   dt_go(V_CHECK, 0);
 }
 
+#ifdef DT_BAND_PICK
+// BAND on Loss / Gain, Filter Check and the charts: the band list, and back to that screen on the band picked
+static void dt_pick_start(void) {
+  uint8_t t = U.view + 1;
+  int sel = 0;
+  for (int i = 0; i < DT_GROUPS; i++)
+    if (dt_band >= dt_groups[i].first && dt_band < dt_groups[i].first + dt_groups[i].count) sel = i;
+  dt_go(V_GROUPS, sel);
+  U.group = sel;
+  U.band_pick = t;
+}
+static void dt_pick_return(void) {                 // the screen again, on the band in use
+  uint8_t t = U.band_pick - 1;
+  U.band_pick = 0;
+  U.have = false; U.cmp_seq = 0;
+  if (t == V_FILTER) dt_s21_open(V_FILTER);
+  else if (U.chart == DT_CHART_LOSS) dt_s21_open(V_CHART);
+  else dt_chart_open(U.chart);
+}
+#endif
 static void dt_open_band(int b) {
   U.cmp_seq = 0;
+#ifdef DT_BAND_PICK
+  if (U.band_pick) {                               // as the arrows do: a band with no calibration shows NO CAL
+    dt_select_band(b);
+    U.band_save = 1; U.band_time = chVTGetSystemTimeX();
+    dt_pick_return();
+    return;
+  }
+#endif
   if (dt_band_cal_slot(b) < 0) {                   // no calibration covers it: calibrate first
     dt_band = b;
     int sel = DT_CAL_SEL_BAND;
@@ -3156,7 +3213,11 @@ static void dt_select(void) {
   case V_CHART:
 #ifdef DT_S21
     if (U.chart == DT_CHART_LOSS) {                // jog push: the band, or wide
+#ifdef DT_BAND_PICK
+      dt_pick_start();
+#else
       if (!U.s21_need) { U.s21_wide ^= 1; U.mk_set = 0; dt_s21_setup(); }
+#endif
       break;
     }
 #endif
@@ -3339,6 +3400,9 @@ static void dt_key(int k) {
     if (k == 0) dt_back();
     else if (U.s21_need) dt_s21_fix(V_FILTER);
     else if (k == 1) { U.s21_wide = 1; dt_s21_open(V_CHART); }
+#ifdef DT_BAND_PICK
+    else if (k == 3) dt_pick_start();
+#endif
     else dt_filter_measure();
     break;
   case V_CHOKE:                                    // BACK, UP, DOWN, MEASURE (or BACK and THRU / CAL)
@@ -3376,6 +3440,9 @@ static void dt_key(int k) {
     if (k == 1) { dt_band_step(-1); U.mk_set = 0; }
     if (k == 2) { dt_band_step(1); U.mk_set = 0; }
     if (k == 3) { U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; }
+#ifdef DT_BAND_PICK
+    if (k == 4) dt_pick_start();
+#endif
     break;
   case V_CABLE:
     if (U.cab_busy) break;
