@@ -484,6 +484,7 @@ static float dt_loss_at(freq_t f) {
 
 float dt_cable_loss_at(freq_t f) { return dt_loss_at(f); }
 
+#ifdef __DT_LITE__
 // Finite float check that holds under -ffast-math (IEEE-754 exponent != 0xFF)
 static bool dt_isfinite(float x) {
   union { float f; uint32_t u; } v = {x};
@@ -621,7 +622,8 @@ void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
   float fit_step = slope * df;
   if (!(c->flags & DT_CABLE_LOADED) &&
       (step0 < -0.75f * VNA_PI || step0 > 0.10f * VNA_PI ||
-       fit_step < -0.75f * VNA_PI || (tot_steps > 0 && bad_steps * 4 > tot_steps)))
+       fit_step < -0.75f * VNA_PI || (tot_steps > 0 && bad_steps * 4 > tot_steps) ||
+       used * 3 < tot_ok * 2))
     c->flags |= DT_CABLE_ALIAS;
   float e = dt_wrap(icpt);
   if (e > VNA_PI / 2 || e < -VNA_PI / 2) c->flags |= DT_CABLE_SHORT;
@@ -632,6 +634,43 @@ finish:
   c->loss_lo = dt_loss_at(f_lo);
   c->loss_hi = dt_loss_at(f_hi);
 }
+#else
+void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
+  int n = sweep_points;
+  c->flags = 0;
+  if (n < 8) return;
+  // Least squares on the unwrapped phase against frequency (MHz, for float range)
+  float prev = 0, unw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, mag = 0, maxstep = 0;
+  for (int i = 0; i < n; i++) {
+    const float *v = measured[0][i];
+    float ph = vna_atan2f(v[1], v[0]);
+    if (i) {
+      float d = dt_wrap(ph - prev);
+      if (d < 0 ? -d > maxstep : d > maxstep) maxstep = d < 0 ? -d : d;
+      unw += d;
+    } else unw = ph;
+    prev = ph;
+    float x = getFrequency(i) * 1e-6f;
+    sx += x; sy += unw; sxx += x * x; sxy += x * unw;
+    mag += vna_sqrtf(v[0] * v[0] + v[1] * v[1]);
+  }
+  mag /= n;
+  float den = n * sxx - sx * sx;
+  if (den <= 0) return;
+  float slope = (n * sxy - sx * sy) / den;           // rad per MHz
+  float icpt = (sy - slope * sx) / n;                // phase at 0 Hz
+  c->flags = DT_CABLE_VALID;
+  if (mag < 0.3f) c->flags |= DT_CABLE_LOADED;       // most of the signal is absorbed at the far end
+  if (maxstep > 0.75f * VNA_PI) c->flags |= DT_CABLE_ALIAS;
+  float e = dt_wrap(icpt);
+  if (e > VNA_PI / 2 || e < -VNA_PI / 2) c->flags |= DT_CABLE_SHORT;
+  c->delay = -slope / (2 * VNA_PI) * 1e-6f;          // seconds, round trip
+  if (c->delay < 0) c->delay = 0;
+  c->f_lo = f_lo; c->f_hi = f_hi;
+  c->loss_lo = dt_loss_at(f_lo);
+  c->loss_hi = dt_loss_at(f_hi);
+}
+#endif
 
 //------------------------------------------------------------------------------
 // Coax Test. A line's input impedance with the far end open is -jZ0 cot(bl), and

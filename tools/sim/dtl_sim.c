@@ -113,7 +113,7 @@ static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } cu
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
 
-static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 70, 0};
+static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; uint32_t _harmonic_freq_threshold; } config = {{0}, 70, 0, 300000100U};
 static int band_mode_set = -1;
 static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
@@ -397,6 +397,7 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
 #define DT_LITE_VERSION "Lite 0.9"
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
+#define __DT_LITE__
 #define main dt_unused_main
 #include "../../vna_modules/dt_analyzer.c"
 #define __DFU_SOFTWARE_MODE__
@@ -1338,6 +1339,13 @@ int main(int argc, char **argv) {
     expect("26\" shorted cable under glitches still reads SHORT and accurate length",
            (L.cab.flags & (DT_CABLE_VALID | DT_CABLE_SHORT | DT_CABLE_ALIAS | DT_CABLE_LOADED)) == (DT_CABLE_VALID | DT_CABLE_SHORT) &&
            fabs(sh_ft - 26.0 / 12.0) < 0.12);
+    // Lowered harmonic threshold (e.g. 250 MHz) caps the VHF sweep 5 MHz below it
+    config._harmonic_freq_threshold = 250000000U; cab_end = 1;
+    keyl("MEASURE");
+    expect("lowered harmonic threshold caps VHF sweep below it (<=245 MHz)",
+           (L.cab.flags & (DT_CABLE_VALID | DT_CABLE_ALIAS | DT_CABLE_LOADED)) == DT_CABLE_VALID &&
+           L.cab.f_lo >= 45000000U && L.cab.f_hi == 245000000U);
+    config._harmonic_freq_threshold = 300000100U;
     glitch = 0; cab_end = 1; attached = PART_ANTENNA; l_go(LV_MENU, 0);
   }
   { char m[128]; snprintf(m, sizeof m, "every character drawn is in its font (missing: \"%s\")", l_missing_ch);

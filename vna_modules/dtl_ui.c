@@ -676,12 +676,16 @@ static void l_save_coax(void) {
 }
 
 // Sweep a calibration slot for Cable Check. On VHF/UHF (45-475 MHz) stop below the
-// 300 MHz harmonic/gain transition so the sweep stays in fundamental mode with finer
-// frequency steps and no 300/400 MHz PLL/codec settling glitches (#212).
+// harmonic/gain transition (295 MHz or 5 MHz under config._harmonic_freq_threshold)
+// so the sweep stays in fundamental mode with finer frequency steps and no 300/400 MHz
+// PLL/codec settling glitches (#212).
 static void l_cable_sweep(int slot) {
   load_properties(slot);
+  freq_t cap = 295000000U;
+  if (config._harmonic_freq_threshold > 5000000U && config._harmonic_freq_threshold - 5000000U < cap)
+    cap = config._harmonic_freq_threshold - 5000000U;
   freq_t hi = cal_frequency1;
-  if (cal_frequency0 < 295000000U && hi > 295000000U) hi = 295000000U;
+  if (cal_frequency0 < cap && hi > cap) hi = cap;
   dt_sweep_now(cal_frequency0, hi, SWEEP_POINTS_MAX);
   dt_cable_analyze(&L.cab, cal_frequency0, hi);
 }
