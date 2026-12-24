@@ -199,6 +199,31 @@ there. On a work or school computer, policy can block drivers like this
 altogether; then use another computer. Linux, a Mac or a Raspberry Pi need no
 driver at all.
 
+## Microsoft Defender or my antivirus flags the Windows kit
+
+Some antivirus tools flag a kit's zip, or remove `dfu-util.exe` from the folder.
+One owner saw Microsoft Defender block the Lite 0.18 kit as
+`Trojan:Script/Wacatac.H!ml` ([#404](../../issues/404)). As far as we can tell
+that is a false alarm: batch scripts next to a USB tool are the kind of thing
+such tools guess wrong on. You should not take our word for it, so here is how
+to check for yourself.
+
+- **What is in a kit.** `install.bat` and `restore.bat` are plain batch scripts
+  you can read in any text editor. They use no PowerShell and download nothing.
+  The firmware files and the text files are the same ones on the release page.
+- **The two program files are not ours.** `dfu-util.exe` and `libusb-1.0.dll`
+  are the unchanged files from the official dfu-util 0.11 Windows release:
+  - `dfu-util.exe`: SHA-256 `4c3242657d492bff4220ce412dbf55de1564bc3cb1508f0bb2ffd4decb47ffb7`
+  - `libusb-1.0.dll`: SHA-256 `3c3c1f47c8040d841a940218874bcf88a47e24f58a115a6baff0869d2532fb8e`
+- **Each release page lists the SHA-256 of its zip.** In a Windows Terminal,
+  `certutil -hashfile DipStick-Lite-0.18-Windows-kit.zip SHA256` prints the
+  checksum of your download to compare.
+
+If you would rather not use a kit at all, you do not need one. The
+[browser installer](https://nanovna-dipstick.com) for the 2.8" H needs no
+download, and the install guides have the steps with dfu-util from its own
+site.
+
 ## The Windows kit sits at "Don't unplug the H" and never finishes
 
 An install usually takes well under a minute. If the kit is still on "Don't
