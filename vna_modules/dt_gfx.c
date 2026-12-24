@@ -189,7 +189,11 @@ void dt_text(int x, int y, const dt_font_t *f, dt_color_t c, int align, const ch
 static uint16_t *band;          // current band buffer
 static int band_y, band_h;
 
+#ifdef DT_LITEVNA
+#define SWAP16(v) ((uint16_t)(v))              // the port sends 16-bit frames, MSB first: the colour as it is
+#else
 #define SWAP16(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
+#endif
 
 static inline void put(int x, int y, dt_color_t c) {
   if ((unsigned)x >= DT_DW) return;
@@ -343,15 +347,65 @@ static void draw_bits(const dt_prim_t *p) {
   }
 }
 
+
+#ifdef DT_LITEVNA
+// Only what changed is sent. A band's signature is a hash of everything that decides its pixels; a band whose
+// signature is the one last drawn there is left on the panel as it is. Whoever else draws on the panel
+// (the info and calibration screens, a screenshot) calls dt_gfx_invalidate() first. 0 = nothing drawn yet.
+#define DT_SIG_ROWS 4                       // the panel is sent in bands of this many rows when only changes go out
+#define DT_SIG_BANDS (480 / DT_SIG_ROWS + 8)
+static uint32_t band_sig_last[DT_SIG_BANDS];
+void dt_gfx_invalidate(void) { for (int i = 0; i < DT_SIG_BANDS; i++) band_sig_last[i] = 0; }
+static inline uint32_t sig_mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+static uint32_t band_signature(void) {
+  uint32_t h = 2166136261u;
+  h = sig_mix(h, bg_color); h = sig_mix(h, (uint32_t)band_y << 8 | (uint32_t)band_h);
+  for (int i = 0; i < n_prims; i++) {
+    const dt_prim_t *p = &prims[i];
+    if (p->y >= band_y + band_h || p->y + p->h <= band_y) continue;
+    h = sig_mix(h, (uint32_t)p->type | (uint32_t)p->a << 8 | (uint32_t)p->b << 16);
+    h = sig_mix(h, (uint32_t)p->c << 16 | (uint16_t)p->x);
+    h = sig_mix(h, (uint32_t)(uint16_t)p->y << 16 | (uint16_t)p->w);
+    h = sig_mix(h, (uint16_t)p->h);
+    switch (p->type) {
+      case P_TEXT:
+        h = sig_mix(h, (uint32_t)(uintptr_t)p->u.t.f);
+        for (const char *s = p->u.t.s; s && *s; s++) h = sig_mix(h, (uint8_t)*s);
+        break;
+      case P_POLY: case P_LINE: {
+        const int16_t *q = &points[p->u.p.first];
+        for (int k = 0; k < 2 * p->u.p.n; k++) h = sig_mix(h, (uint16_t)q[k]);
+        break; }
+      case P_BITS:
+        for (int k = 0; k < p->u.m.n * p->u.m.stride; k++) h = sig_mix(h, p->u.m.b[k]);
+        break;
+      default: break;
+    }
+  }
+  return h | 1;
+}
+#endif
+
 void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush) {
   int bh = buf_pixels / DT_DW;
   if (bh < 1 || !prims) return;
+#ifdef DT_LITEVNA
+  if (bh > DT_SIG_ROWS) bh = DT_SIG_ROWS;
+#endif
   if (y0 < 0) y0 = 0;
   if (y1 > DT_H) y1 = DT_H;
   y0 = DT_PX(y0); y1 = DT_PX(y1);
   band = buf;
   for (band_y = y0; band_y < y1; band_y += bh) {
     band_h = (band_y + bh <= y1) ? bh : y1 - band_y;
+#ifdef DT_LITEVNA
+    uint32_t sig = 0; int sbi = band_y / bh;
+    if (sbi < DT_SIG_BANDS && band_y % bh == 0) {
+      sig = band_signature();
+      if (sig == band_sig_last[sbi]) continue;       // this band is on the panel already
+      band_sig_last[sbi] = 0;                        // not valid again until the band is on the panel
+    }
+#endif
     fill(0, band_y, DT_DW, band_h, bg_color);
     for (int i = 0; i < n_prims; i++) {
       const dt_prim_t *p = &prims[i];
@@ -367,5 +421,8 @@ void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flu
       }
     }
     flush(band_y, band_h, buf);
+#ifdef DT_LITEVNA
+    if (sig) band_sig_last[sbi] = sig;
+#endif
   }
 }

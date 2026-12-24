@@ -36,7 +36,8 @@ void lv_sweep_begin(void);
 void lv_set_averaging(int n);          /* captures per point; 0 = by frequency */
 
 void lv_lcd_rotation(int alt);         /* 0: ports on top, 1: turned half a turn */
-void lv_blit_swapped(int x, int y, int w, int h, uint16_t *px);   /* px: bytes swapped, as DipStick draws; changed in place */
+void lv_blit(int x, int y, int w, int h, uint16_t *px);   /* px: RGB565 as drawn, sent as 16-bit frames */
+uint32_t lv_panel_epoch(void);         /* changes whenever something other than DipStick's display list drew on the panel */
 void lv_fill(int x, int y, int w, int h, uint16_t c);
 void lv_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int scale);
 int  lv_text_width(const char *s, int scale);

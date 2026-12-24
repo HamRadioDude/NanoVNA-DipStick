@@ -97,23 +97,26 @@ int lv_measure_s11_s21(uint64_t hz, float *re, float *im, float *tre, float *tim
 }
 
 /* ---------- screen ---------- */
+/* Counts what was drawn on the panel behind DipStick's display list, which then has to send every band again. */
+static uint32_t panel_epoch;
+uint32_t lv_panel_epoch(void) { return panel_epoch; }
 void lv_lcd_rotation(int alt)
 {
     uint8_t m = alt ? MADCTL_TURNED : MADCTL_UPRIGHT;
     if (m == madctl) return;
+    panel_epoch++;
     madctl = m;
     if (lcd_ready) lcd_cmd(0x36, &madctl, 1);
 }
-void lv_blit_swapped(int x, int y, int w, int h, uint16_t *px)
+void lv_blit(int x, int y, int w, int h, uint16_t *px)
 {
-    for (int i = 0; i < w * h; i++) px[i] = (uint16_t)((px[i] >> 8) | (px[i] << 8));
-    lcd_blit(x, y, w, h, px);
+    lcd_blit16(x, y, w, h, px);
     service();
 }
-void lv_fill(int x, int y, int w, int h, uint16_t c) { lcd_fill(x, y, w, h, c); }
-void lv_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int scale) { text(x, y, s, fg, bg, scale); }
+void lv_fill(int x, int y, int w, int h, uint16_t c) { panel_epoch++; lcd_fill(x, y, w, h, c); }
+void lv_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int scale) { panel_epoch++; text(x, y, s, fg, bg, scale); }
 int  lv_text_width(const char *s, int scale) { return text_w(s, scale); }
-void lv_capture(int on) { lcd_capture(on); }
+void lv_capture(int on) { panel_epoch++; lcd_capture(on); }
 
 /* PA5 is also DAC channel 2: full on as a plain output, below that an analog level. */
 void lv_backlight(int percent)
