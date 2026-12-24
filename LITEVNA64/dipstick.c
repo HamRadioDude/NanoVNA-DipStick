@@ -248,6 +248,7 @@ static int caldata_save(int id) {
   current_props.checksum = checksum(&current_props, offsetof(properties_t, checksum));
   return lv_flash_erase(SLOT_ADDR(id), 0x2000) && lv_flash_write(SLOT_ADDR(id), &current_props, sizeof current_props) ? 0 : -1;
 }
+void caldata_clear(uint32_t id) { if (id < SAVEAREA_MAX) lv_flash_erase(SLOT_ADDR(id), 0x2000); }   // Cal sets: a slot the loaded set does not have
 static int load_properties(int id) {
   const properties_t *p = get_properties(id);
   if (!p) return -1;
