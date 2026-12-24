@@ -25,6 +25,8 @@
 #include <stdlib.h>
 #include "board.h"
 #include "dt_gfx.h"
+#define __USE_SD_CARD__                     // Settings > Back up to SD / Restore from SD (dt_ui.c); the card is sd.c
+#include "FatFs/ff.h"
 
 //------------------------------------------------------------------------------
 // The NanoVNA-D names DipStick is written against
@@ -201,7 +203,20 @@ static struct { bool enabled; int type; } trace[TRACES_MAX];
 static int ui_mode = UI_NORMAL;
 static uint16_t operation_requested, redraw_request, last_button;
 static systime_t last_button_down_ticks;
-static uint16_t spi_buffer[SPI_BUFFER_SIZE];
+static uint16_t spi_buffer[SPI_BUFFER_SIZE] __attribute__((aligned(4)));
+// The card's FatFs work area and file object live at the end of spi_buffer, as on the H4:
+// nothing is drawn while a backup or a restore runs.
+#define fs_volume    (FATFS *)(((uint8_t *)(&spi_buffer[SPI_BUFFER_SIZE])) - sizeof(FATFS))
+#define fs_file      (FIL *)(((uint8_t *)(&spi_buffer[SPI_BUFFER_SIZE])) - sizeof(FATFS) - sizeof(FIL))
+_Static_assert((sizeof(FATFS) + sizeof(FIL)) % 4 == 0, "the FatFs work area keeps its alignment");
+_Static_assert(sizeof(FATFS) + sizeof(FIL) <= sizeof spi_buffer, "FatFs fits in the drawing band");
+
+// What Restore from SD accepts as a calibration slot (dt_ui.c): this port's own magic and sum
+#define DT_SD_PROPS_OK(p) ((p)->magic == LV_CAL_MAGIC && (p)->checksum == checksum((p), offsetof(properties_t, checksum)))
+// A card that blocks the touch controller is named on the result line of Back up / Restore (sd.c)
+int sd_touch_blocked(void);
+#define DT_SD_HINT   (sd_touch_blocked() ? ", card blocks touch" : "")
+#define DT_SD_HINT_LEN 20
 
 static uint32_t checksum(const void *p, uint32_t len) {
   const uint32_t *w = (const uint32_t *)p;
@@ -233,6 +248,7 @@ static int caldata_save(int id) {
   current_props.checksum = checksum(&current_props, offsetof(properties_t, checksum));
   return lv_flash_erase(SLOT_ADDR(id), 0x2000) && lv_flash_write(SLOT_ADDR(id), &current_props, sizeof current_props) ? 0 : -1;
 }
+void caldata_clear(uint32_t id) { if (id < SAVEAREA_MAX) lv_flash_erase(SLOT_ADDR(id), 0x2000); }   // Cal sets: a slot the loaded set does not have
 static int load_properties(int id) {
   const properties_t *p = get_properties(id);
   if (!p) return -1;
