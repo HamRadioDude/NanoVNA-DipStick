@@ -429,7 +429,8 @@ int buttons(void) {
   int8_t st = enc_steps;
   if (st) {
     __asm volatile ("cpsid i");
-    if (enc_steps > 0) { enc_steps--; cur = BTN_RIGHT; } else if (enc_steps < 0) { enc_steps++; cur = BTN_LEFT; }
+    /* clockwise is a right press with Jog direction on Normal (V0.5 test 5 had it the other way round, #52) */
+    if (enc_steps > 0) { enc_steps--; cur = BTN_LEFT; } else if (enc_steps < 0) { enc_steps++; cur = BTN_RIGHT; }
     __asm volatile ("cpsie i");
     t_start = now;
     return b | cur;

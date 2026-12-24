@@ -48,7 +48,7 @@ RF      = rf_v3.c
 OUT     = build/NanoVNA-FV3_DipStick-$(V3VERSION)
 endif
 
-DVVERSION = V0.5-test5
+DVVERSION = V0.5-test6
 ifeq ($(DEEPVNA),1)
 DEFS   += -DDT_DEEPVNA -DDT_SWR_COLORS -DTXQ=1024u   # the USB console stays (usb.c, -DDT_FV2_USB): Rev.C's smaller queue, 64 KB RAM
 LD      = link_deepvna.ld
