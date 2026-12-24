@@ -926,7 +926,11 @@ static void build_cal_step(const dt_model_t *m) {
 }
 #else
 static void build_cal_step(const dt_model_t *m) {
+#ifdef DT_LITEVNA
+  char b[96], step[16];   // longest line: "Screw the SHORT onto PORT 1, the solid connector on the right. Finger-tight is enough." (87 with the NUL)
+#else
   char b[80], step[16];   // longest line: "Step 2 needs the SHORT. Check the part on PORT 1 and measure again." (68 with the NUL)
+#endif
   char *p;
 #ifdef DT_S21
   if (m->cal_thru) {                                  // the THRU step: both ports, and it may be skipped
@@ -951,14 +955,30 @@ static void build_cal_step(const dt_model_t *m) {
   } else {
 #endif
   port_arrow();
+#ifdef DT_LITEVNA
+  // The parts may be measured in any order: the number counts the ones done, and a part
+  // that is done already says so
+  int ndone = (m->cal_done_mask & 1) + (m->cal_done_mask >> 1 & 1) + (m->cal_done_mask >> 2 & 1);
+  if ((m->cal_done_mask >> m->cal_step) & 1) cat(step, "MEASURE AGAIN");
+  else { p = cat(step, "STEP "); p = dt_fmt_uint(p, ndone + 1); cat(p, " OF 3"); }
+#else
   p = cat(step, "STEP "); p = dt_fmt_uint(p, m->cal_step + 1); cat(p, " OF 3");
+#endif
   cal_header(m, 92, dt_strdup(step));
   p = cat(b, "Attach the "); cat(p, cal_part[m->cal_step]);
   dt_text(18, 126, &dt_font_title, T->strong, DT_LEFT, dt_strdup(b));
+#ifdef DT_LITEVNA
+  if (m->cal_done_mask == 0) {
+    p = cat(b, "Screw the "); p = cat(p, cal_part[m->cal_step]);
+    cat(p, " onto PORT 1, the solid connector on the right. Finger-tight is enough.");
+    wrap(18, 168, DT_W - 36, &dt_font_body, T->para, dt_strdup(b), 18);
+  } else {
+#else
   if (m->cal_step == 0)
     wrap(18, 168, DT_W - 36, &dt_font_body, T->para,
          DT_PORT1_HINT, 18);
   else {
+#endif
     p = cat(b, "Swap in the "); p = cat(p, cal_part[m->cal_step]); cat(p, " on PORT 1, then press MEASURE.");
     wrap(18, 168, DT_W - 36, &dt_font_body, T->para, dt_strdup(b), 18);
   }
@@ -982,7 +1002,11 @@ static void build_cal_step(const dt_model_t *m) {
       dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->warn, DT_RIGHT, "check part");
 #endif
     else if (cur) {
+#ifdef DT_LITEVNA
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->accent_text, DT_RIGHT, done ? "again" : "now");
+#else
       dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->accent_text, DT_RIGHT, "now");
+#endif
       tri_right(DT_W - 48, y + rh / 2, 5, T->accent_text);
     } else if (done) {
       dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->good, DT_RIGHT, "done");
@@ -1027,8 +1051,24 @@ static void build_cal_step(const dt_model_t *m) {
       msg = warn == 6 ? "Check the connection and measure again." : "Redo OPEN and repeat all three steps.";
     } else
 #endif
+#ifdef DT_LITEVNA
+    if (warn == 4 && m->cal_bad != 7) {              // an earlier part read like a LOAD: say which, so that REDO says it too
+      const char *part = cal_part[m->cal_bad == 1 ? 0 : m->cal_bad == 2 ? 1 : 2];
+      p = cat(b, part); cat(p, " read like a LOAD");
+      dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, dt_strdup(b));
+      p = cat(b, "Put the "); p = cat(p, part); p = cat(p, " back on PORT 1 and press REDO "); cat(p, part);
+      msg = dt_strdup(b);
+    } else if (warn == 8) {                          // the SHORT and the LOAD measured the same part
+      dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, "SHORT and LOAD match");
+      msg = "One of them was the wrong part. Put the SHORT on PORT 1 and press REDO SHORT.";
+    } else
+#endif
     if (warn == 4) {
+#ifdef DT_LITEVNA
+      bool alike = true;                             // the LOAD matched the OPEN: which of the two was wrong is not known
+#else
       bool alike = m->cal_step == 2;                 // found at the LOAD step: which of the two was wrong is not known
+#endif
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, alike ? "OPEN and LOAD match" : "OPEN read like a LOAD");
       msg = alike ? "One of them was the wrong part. Put the OPEN on PORT 1 and press REDO OPEN."
                   : "Put the OPEN back on PORT 1 and press REDO OPEN.";
@@ -1039,16 +1079,25 @@ static void build_cal_step(const dt_model_t *m) {
       p = cat(b, "That reads like ");
       p = cat(p, warn == 1 ? "an OPEN" : warn == 2 ? "a SHORT" : "a LOAD");
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, dt_strdup(b));
+#ifdef DT_LITEVNA
+      p = cat(b, "This is the "); p = cat(p, cal_part[m->cal_step]); cat(p, ". Check the part on PORT 1 and measure again.");
+#else
       p = cat(b, "Step "); p = dt_fmt_uint(p, m->cal_step + 1); p = cat(p, " needs the ");
       p = cat(p, cal_part[m->cal_step]); cat(p, ". Check the part on PORT 1 and measure again.");
+#endif
     }
     wrap(60, y + 40, DT_W - 88, &dt_font_body, T->para, msg ? msg : dt_strdup(b), 17);
   } else {
     dt_frame(18, y + 2, 20, 20, 2, T->muted);
     dt_rect(27, y + 6, 2, 2, T->muted);
     dt_rect(27, y + 10, 2, 8, T->muted);
+#ifdef DT_LITEVNA
+    wrap(50, y, DT_W - 68, &dt_font_body, T->muted,
+         "Any order: tap a part or turn the jog, then MEASURE. A wrong part shows once two are done.", 18);
+#else
     wrap(50, y, DT_W - 68, &dt_font_body, T->muted,
          "The parts are usually stamped O, S and L. A wrong part is caught at the next step.", 18);
+#endif
   }
   soft_keys(m);
 }

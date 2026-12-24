@@ -182,6 +182,9 @@ typedef struct {
   uint8_t cal_save_bad;        // the calibration did not read back from flash
   uint8_t cal_warn;            // 0 none, else what the part reads like: 1 open, 2 short, 3 load; 4 the OPEN step was a load
   uint8_t cal_busy;            // measuring now
+#ifdef DT_LITEVNA
+  uint8_t cal_bad;             // with cal_warn 4, 5 or 8: the parts to measure again (bit 0 OPEN, 1 SHORT, 2 LOAD)
+#endif
   const char *cal_name;        // e.g. "HF ALL"
   dt_hz_t cal_lo, cal_hi;
   uint16_t cal_points;
