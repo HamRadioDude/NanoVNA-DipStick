@@ -1605,10 +1605,20 @@ static void build_filter(const dt_model_t *m) {
     dt_text(14, y + 14, &dt_font_huge, m->fl_type == DTM_FILT_FLAT ? T->strong : a <= 1.0f || gain ? T->good : a <= 3.0f ? T->strong : T->warn, DT_LEFT, dt_strdup(b2));
     dt_text(14 + dt_text_width(&dt_font_huge, b2) + 8, y + 62, &dt_font_big, T->text, DT_LEFT, floor ? "dB or more" : "dB");
     if (m->fl_type != DTM_FILT_FLAT) {                // is your band inside what it passes?
+#ifdef DT_LITEVNA
+      bool notch = m->fl_type == DTM_FILT_NOTCH;
+      bool part = !notch && m->fl_inside == 2;                // only a part of the band is inside what passes
+      bool lossy = notch && m->fl_inside == 3;                // outside the notch, but well under the filter's best
+      bool blocked = notch ? m->fl_inside == 1 : !m->fl_inside;
+      p = cat(b1, m->band); cat(p, blocked ? " IS BLOCKED" : part ? " PARTLY PASSES" : lossy ? " NOT IN NOTCH" : " PASSES");
+      dt_text(DT_W - 14, y + 6, &dt_font_small, blocked || part || lossy ? T->warn : T->good, DT_RIGHT, dt_strdup(b1));
+      if (!blocked && !part && !lossy) check_mark(DT_W - 44, y + 44, 28, 5, T->good);
+#else
       bool blocked = m->fl_type == DTM_FILT_NOTCH ? m->fl_inside : !m->fl_inside;
       p = cat(b1, m->band); cat(p, blocked ? " IS BLOCKED" : " PASSES");
       dt_text(DT_W - 14, y + 6, &dt_font_small, blocked ? T->warn : T->good, DT_RIGHT, dt_strdup(b1));
       if (!blocked) check_mark(DT_W - 44, y + 44, 28, 5, T->good);
+#endif
     }
   }
   y += h;
