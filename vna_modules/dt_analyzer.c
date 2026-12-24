@@ -465,6 +465,46 @@ static int dt_find_cal_slot(freq_t lo, freq_t hi) {
 
 int dt_cal_slot_for(freq_t lo, freq_t hi) { return dt_find_cal_slot(lo, hi); }
 
+#ifdef DT_LITEVNA
+//------------------------------------------------------------------------------
+// Coil / Capacitor meter (LiteVNA 64): what a part on PORT 1 is worth. Every calibrated range is swept, the
+// highest first, and LITEVNA64/dt_part.h reads the parts out of the sweeps. The port extension, if one is set,
+// is part of the sweep, as in every other S11 screen.
+//------------------------------------------------------------------------------
+#include "dt_part.h"
+static int8_t dt_part_slot[DT_PART_RANGES];
+
+static void dt_part_sweep(int k) {
+  load_properties(dt_part_slot[k]);
+  dt_sweep_now(cal_frequency0, cal_frequency1, SWEEP_POINTS_MAX);
+}
+static void dt_part_get(int i, float *r, float *x) {
+  const float *v = measured[0][i];
+  *r = resistance(i, v); *x = reactance(i, v);
+}
+
+// Measures the part. flo / fhi get the lowest and the highest frequency swept, rough whether a starter
+// calibration was among the ones used. dt_part_t.state is DT_PART_NOCAL when no calibration covers anything.
+void dt_part_measure(dt_part_t *out, float *flo, float *fhi, uint8_t *rough) {
+  static const struct { uint32_t lo, hi; } want[DT_PART_RANGES] = {{2000000, 30000000}, {50000000, 470000000}, {850000000, 950000000}};
+  dt_part_range_t rg[DT_PART_RANGES];
+  *flo = 0; *fhi = 0; *rough = 0;
+  for (int k = 0; k < DT_PART_RANGES; k++) {
+    rg[k].f0 = rg[k].f1 = 0; rg[k].n = 0; dt_part_slot[k] = -1;
+    int sl = dt_find_cal_slot(want[k].lo, want[k].hi);
+    for (int j = 0; j < k; j++) if (sl == dt_part_slot[j]) sl = -1;       // one calibration over several ranges is swept once
+    const properties_t *p = sl >= 0 ? get_properties(sl) : NULL;
+    if (!p) continue;
+    dt_part_slot[k] = (int8_t)sl;
+    rg[k].f0 = (float)p->_cal_frequency0; rg[k].f1 = (float)p->_cal_frequency1; rg[k].n = SWEEP_POINTS_MAX;
+    if (!*flo || rg[k].f0 < *flo) *flo = rg[k].f0;
+    if (rg[k].f1 > *fhi) *fhi = rg[k].f1;
+    if (p->_reserved == DT_CAL_STARTER) *rough = 1;
+  }
+  dt_part_run(rg, DT_PART_RANGES, dt_part_sweep, dt_part_get, out);
+}
+#endif
+
 #ifdef DT_S21
 //------------------------------------------------------------------------------
 // PORT 2 (DT-2.0): loss or gain through whatever joins PORT 1 to PORT 2. Every

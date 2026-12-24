@@ -2065,6 +2065,117 @@ static void build_coaxt(const dt_model_t *m) {
 }
 
 //------------------------------------------------------------------------------
+#ifdef DT_LITEVNA
+//------------------------------------------------------------------------------
+// Coil / Capacitor meter: the value big (three digits and the unit that fits), what it was read at, the
+// quality (Q) and series resistance, the part's own self-resonance; and, when nothing can be read, why not
+//------------------------------------------------------------------------------
+// "4.70 uH", "47.2 pF": three digits and the unit that fits; a coil in H, a capacitor in F. Returns where the unit starts.
+static char *part_value(char *b, float v, int cap, char **unit) {
+  static const char *const lu[] = {"nH", "uH", "mH"}, *const cu[] = {"pF", "nF", "uF"};
+  float x; int u;
+  if (cap) { u = v < 1e-9f ? 0 : v < 1e-6f ? 1 : 2; x = v * (u == 0 ? 1e12f : u == 1 ? 1e9f : 1e6f); }
+  else     { u = v < 1e-6f ? 0 : v < 1e-3f ? 1 : 2; x = v * (u == 0 ? 1e9f : u == 1 ? 1e6f : 1e3f); }
+  char *e = dt_fmt_fixed(b, x, x < 9.995f ? 2 : x < 99.95f ? 1 : 0);
+  if (unit) *unit = (char *)(cap ? cu[u] : lu[u]);
+  return e;
+}
+static char *part_with_unit(char *b, float v, int cap) {
+  char *u; char *e = part_value(b, v, cap, &u);
+  e = cat(e, " "); return cat(e, u);
+}
+
+// The unit in the big font; a leading "u" is drawn as the micro sign (the font has none): the u with its left stem pulled down
+static void part_unit(int x, int y, const char *u) {
+  if (u[0] != 'u') { dt_text(x, y, &dt_font_big, T->text, DT_LEFT, u); return; }
+  const dt_font_t *f = &dt_font_big;
+  const dt_glyph_t *g = &f->g['u' - f->first];
+  dt_text(x, y, f, T->text, DT_LEFT, "u");
+  dt_rect(x + g->xo + 1, y + f->ascent - 2, 3, 9, T->text);
+  dt_text(x + g->adv, y, f, T->text, DT_LEFT, u + 1);
+}
+static char part_why[200];                           // what the screen says about a part that cannot be read (too long for the stack)
+static void build_part(const dt_model_t *m) {
+  char b1[48], b2[48], b3[48];
+  int y = DT_STATUS_H, h = 100;
+  highlight(y, h, T->accent);
+  bool ok = m->part_state == 2;                      // DT_PART_OK
+  if (m->part_state == 0 && !m->part_busy) {         // before the first reading: where to put the part
+    dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "CONNECT");
+    dt_text(18, y + 30, &dt_font_body, T->text, DT_LEFT, "The coil or capacitor on");
+    dt_text(18, y + 52, &dt_font_title, T->accent_text, DT_LEFT, "PORT 1");
+    y += h + 14;
+    wrap(18, y, DT_W - 36, &dt_font_body, T->para, "Put the part on the center pin and the shield of PORT 1, or on the cable you calibrated with, with the shortest leads you can. Then press START.", 18);
+    soft_keys(m);
+    return;
+  }
+  if (m->part_busy) {
+    dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "COIL / CAPACITOR");
+    dt_text(18, y + 40, &dt_font_big, T->accent_text, DT_LEFT, "Measuring...");
+  } else if (ok) {
+    dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, m->part_cap ? "CAPACITOR" : "COIL (INDUCTOR)");
+    char *u; part_value(b1, m->part_val, m->part_cap, &u);
+    int w = dt_text_width(&dt_font_huge, b1);
+    dt_text(14, y + 14, &dt_font_huge, T->strong, DT_LEFT, dt_strdup(b1));
+    part_unit(14 + w + 8, y + 70, u);
+  } else if (m->part_state == 3) {                   // DT_PART_RES
+    dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, "A RESISTOR");
+    char *p = dt_fmt_fixed(b1, m->part_val, m->part_val < 9.995f ? 2 : m->part_val < 99.95f ? 1 : 0);
+    int w = dt_text_width(&dt_font_huge, b1);
+    dt_text(14, y + 14, &dt_font_huge, T->strong, DT_LEFT, dt_strdup(b1));
+    (void)p;
+    dt_text(14 + w + 8, y + 70, &dt_font_big, T->text, DT_LEFT, OHM);
+  } else {
+    const char *what = m->part_state == 1 ? "NO CALIBRATION"
+                     : m->part_state == 4 ? "A SHORT"
+                     : m->part_state == 5 ? (m->part_cap ? "TOO LARGE" : "TOO LARGE")
+                     : m->part_state == 6 ? (m->part_cap ? "NOTHING TO READ" : "TOO SMALL") : "";
+    dt_text(18, y + 8, &dt_font_small, T->muted, DT_LEFT, m->part_state == 5 || m->part_state == 6 ? (m->part_cap ? "CAPACITOR" : "COIL") : "COIL / CAPACITOR");
+    dt_text(18, y + 38, &dt_font_big, T->warn, DT_LEFT, what);
+    if (m->part_state == 5 && m->part_lim > 0) { char *p = cat(b1, "above about "); part_with_unit(p, m->part_lim, m->part_cap); dt_text(18, y + 72, &dt_font_body, T->para, DT_LEFT, dt_strdup(b1)); }
+    if (m->part_state == 6 && m->part_lim > 0 && m->part_cap) { char *p = cat(b1, "no part, or under about "); part_with_unit(p, m->part_lim, 1); dt_text(18, y + 72, &dt_font_body, T->para, DT_LEFT, dt_strdup(b1)); }
+    if (m->part_state == 6 && m->part_lim > 0 && !m->part_cap) { char *p = cat(b1, "under about "); part_with_unit(p, m->part_lim, 0); dt_text(18, y + 72, &dt_font_body, T->para, DT_LEFT, dt_strdup(b1)); }
+    if (m->part_state == 4 && m->part_lim > 0) { char *p = cat(b1, "or a coil under about "); part_with_unit(p, m->part_lim, 0); dt_text(18, y + 72, &dt_font_body, T->para, DT_LEFT, dt_strdup(b1)); }
+  }
+  y += h;
+  int rh = DT_CHECK_ROW_H;
+  if (ok && !m->part_busy) {
+    { char *p = dt_fmt_freq(b1, m->part_f); (void)p; }
+    row(y, rh, "READ AT", dt_strdup(b1), T->text); y += rh;
+    // R and so Q can only be told apart from the calibration's error above a floor that grows with the reactance
+    float rn = 0.4f + 0.01f * m->part_x;
+    bool rlow = m->part_r < rn;
+    if (rlow) { char *p = cat(b2, "over "); dt_fmt_fixed(p, m->part_x / rn, 0); }
+    else dt_fmt_fixed(b2, m->part_q, m->part_q < 9.95f ? 1 : 0);
+    row(y, rh, "QUALITY (Q)", dt_strdup(b2), (m->part_flags & 2) ? T->warn : T->text); y += rh;
+    if (rlow) { char *p = cat(b3, "under "); p = dt_fmt_fixed(p, rn, 1); cat(p, " " OHM); }
+    else { char *p = dt_fmt_fixed(b3, m->part_r, m->part_r < 9.995f ? 2 : 1); cat(p, " " OHM); }
+    row(y, rh, "SERIES RESISTANCE", dt_strdup(b3), T->text); y += rh;
+    if (m->part_srf) dt_fmt_freq(b1, m->part_srf);
+    else { char *p = cat(b1, "none up to "); dt_fmt_freq(p, m->part_fhi); }
+    row(y, rh, "SELF-RESONANCE", dt_strdup(b1), m->part_srf ? T->accent_text : T->muted); y += rh;
+    y += 10;
+    const char *note = (m->part_flags & 1) ? "The value moves with frequency: this is not a plain part, or it is close to its self-resonance. Take it as a rough value."
+                     : (m->part_flags & 2) ? "Q is under 2: mostly resistance, such as a ferrite bead or a lossy part. The value is only its reactive part."
+                     : (m->part_flags & 4) ? "Only a few points behind this value: the part is near the edge of what can be read."
+                     : "Read with the calibration where the part sits. Good to about 10 percent, best from 10 to 300 ohm of reactance. It is the low-frequency value, below the self-resonance.";
+    wrap(18, y, DT_W - 36, &dt_font_body, (m->part_flags & 7) ? T->warn : T->para, note, 18);
+  } else if (!m->part_busy) {
+    y += 14;
+    const char *why = "";
+    char *p = part_why;
+    if (m->part_state == 1) why = "No calibration covers a range to measure with. Calibrate HF all bands first (and VHF/UHF for small parts).";
+    else if (m->part_state == 5) { p = cat(part_why, "At "); p = dt_fmt_freq(p, m->part_flo); cat(p, m->part_cap ? ", the lowest frequency calibrated, it has less than 5 ohm of reactance: too little to tell from the calibration's error." : ", the lowest frequency calibrated, it already has over 800 ohm: too much to read, or it is too near its own resonance."); why = part_why; }
+    else if (m->part_state == 6) { p = cat(part_why, "At "); p = dt_fmt_freq(p, m->part_fhi); cat(p, m->part_cap ? ", the highest frequency calibrated, it still has over 800 ohm: no part, or one too small to read." : ", the highest frequency calibrated, it has less than 5 ohm."); why = part_why; }
+    else if (m->part_state == 4) why = "Under 1.5 ohm all over the calibrated range: a short, a very small coil, or a very large capacitor. They look alike here.";
+    y += wrap(18, y, DT_W - 36, &dt_font_body, T->para, dt_strdup(why), 18) + 8;
+    if (m->part_state >= 4 && m->part_more) wrap(18, y, DT_W - 36, &dt_font_body, T->muted, "A VHF/UHF calibration reads smaller parts, and a HF all bands one larger ones.", 18);
+  }
+  soft_keys(m);
+}
+#endif
+
+//------------------------------------------------------------------------------
 void dt_screen_build(const dt_model_t *m) {
   T = &dt_themes[m->theme < DT_THEME_COUNT ? m->theme : 0];
   dt_gfx_begin(T->bg);
@@ -2087,6 +2198,9 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_COAXT:    status_bar(m); build_coaxt(m); break;
 #ifdef DT_S21
     case DT_SCR_FILTER:   status_bar(m); build_filter(m); break;
+#endif
+#ifdef DT_LITEVNA
+    case DT_SCR_PART:     status_bar(m); build_part(m); break;
 #endif
   }
 }

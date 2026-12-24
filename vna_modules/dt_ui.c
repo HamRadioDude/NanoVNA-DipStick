@@ -49,7 +49,11 @@ void lcd_set_flip(bool flip);
 
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV,
        V_CUSTOM,     // V_CUSTOM: BANDS > Custom range (only with DT_CUSTOM_RANGE)
-       V_FILTER, V_CHOKE };   // Filter Check and Choke Check on PORT 2 (only with DT_S21)
+       V_FILTER, V_CHOKE      // Filter Check and Choke Check on PORT 2 (only with DT_S21)
+#ifdef DT_LITEVNA
+       , V_PART               // Advanced > Coil / Capacitor: what a part on PORT 1 is worth (LiteVNA 64)
+#endif
+};
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -82,7 +86,11 @@ static const struct { const char *name; freq_t f; } dt_loss_tbl[] = {
 // level down, under Advanced, so new ones never crowd the first screen.
 enum { M_CHECK, M_MULTI, M_TUNE, M_SWR, M_CABLE, M_SAVED, M_CAL, M_ADV, M_SETTINGS, M_COUNT };
 #ifdef DT_S21
+#ifdef DT_LITEVNA
+enum { A_SMITH, A_RX, A_COAXT, A_PART, A_LOSS, A_FILTER, A_CHOKE, A_COUNT };   // the last three measure through PORT 2
+#else
 enum { A_SMITH, A_RX, A_COAXT, A_LOSS, A_FILTER, A_CHOKE, A_COUNT };   // the last three measure through PORT 2
+#endif
 _Static_assert(DTM_FILT_NOSIG == DT_FILT_NOSIG && DTM_FILT_NOTCH == DT_FILT_NOTCH, "dt_screens.h has the filter types of nanovna.h");
 #else
 enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu: an SWR curve is a beginner's view too
@@ -296,6 +304,11 @@ static struct {
   // PORT 2 screens. (Choke Check keeps its rows in the multi-band scan's arrays: multi_state
   // (1 measured), multi_swr for the dB and multi_f for the ohms.)
   int8_t thru_slot;                    // the calibration the THRU step is added to
+#ifdef DT_LITEVNA
+  dt_part_t part;                      // Coil / Capacitor: the last reading (state 0: none yet)
+  float part_flo, part_fhi;            // the lowest and the highest frequency it was swept at
+  uint8_t part_busy, part_rough;
+#endif
   uint8_t thru_ret;                    // the PORT 2 screen that asked for the THRU step (0: the calibration steps did)
   uint8_t s21_wide;                    // Loss / Gain shows the wide sweep
   uint8_t s21_need;                    // as M.s21_need, for the screen that is open
@@ -647,6 +660,9 @@ static const char *const dt_adv_notes[] = {
   "Impedance on the Smith chart, with the 2:1 circle and a marker.",
   "Resistance and reactance across the band, with a marker.",
   "A cable's impedance (Z0) from open and shorted readings, and its VF if you know the length.",
+#ifdef DT_LITEVNA
+  "What a coil or a capacitor on PORT 1 is worth, in nH to mH or pF to uF, with its Q and self-resonance.",
+#endif
 #ifdef DT_S21
   "Loss or gain through whatever joins PORT 1 to PORT 2, across the band or wide. Needs the THRU step.",
   "Connect a filter between PORT 1 and PORT 2: what it passes, how much it loses and what it blocks.",
@@ -689,6 +705,12 @@ static const char *dt_help_text(uint8_t view) {
   case V_COAXT:    return "#COAX TEST\nMeasures a cable's impedance (Z0) and, if you know its real length, its velocity factor (VF). Handy for unmarked coax and home-made lines.\n"
                           "Measure with the far end open, then shorted: Z0 = square root of (Z open x Z short), so it needs no length or VF. Needs the HF calibration (and VHF/UHF for short cables).\n"
                           "USE VF saves the measured VF as Cable Check's custom VF.";
+#ifdef DT_LITEVNA
+  case V_PART:     return "#COIL / CAPACITOR\nPut a coil or capacitor on PORT 1 and press START. Every calibrated range is swept, and it shows what the part is worth, its Q and its own self-resonance.\n"
+                          "Above that resonance a coil acts as a capacitor and a capacitor as a coil, so only the part below half of it is used, and corrected.\n"
+                          "#WHAT IT CAN READ\n5 to 800 " OHM " of reactance at some calibrated frequency: with HF ALL about 0.1 to 85 uH and 6 pF to 20 nF, VHF/UHF adds smaller parts. Else: too large or too small.\n"
+                          "Good to about 10 percent. Calibrate where the part sits.";
+#endif
   case V_TUNE:     return "#TUNE MODE\nOne frequency, measured live: for adjusting a tuner, a matching network or a whip while you watch.\n"
                           "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
   case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it). Press COAX, tap a cable or press CUSTOM, then press MEASURE.\n"
@@ -821,7 +843,12 @@ static void dt_build_model(void) {
   }
   case V_ADV: {
 #ifdef DT_S21
+#ifdef DT_LITEVNA
+    static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test", "Coil / Capacitor", "Loss / Gain", "Filter Check", "Choke Check"};
+    M.items[A_PART].value = "PORT 1";
+#else
     static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test", "Loss / Gain", "Filter Check", "Choke Check"};
+#endif
     M.items[A_LOSS].value = M.items[A_FILTER].value = M.items[A_CHOKE].value = "PORT 2";
 #else
     static const char *const labels[A_COUNT] = {"Smith Chart", "R + jX Chart", "Coax Test"};
@@ -1353,6 +1380,23 @@ static void dt_build_model(void) {
     M.key_wide_last = 1;
     break;
   }
+#ifdef DT_LITEVNA
+  case V_PART: {
+    M.screen = DT_SCR_PART; M.title = "COIL / CAPACITOR";
+    M.part_busy = U.part_busy;
+    M.part_state = U.part.state; M.part_cap = U.part.cap; M.part_flags = U.part.flags;
+    M.part_val = U.part.val; M.part_r = U.part.r; M.part_x = U.part.x; M.part_q = U.part.q;
+    M.part_f = (dt_hz_t)U.part.f; M.part_srf = (dt_hz_t)U.part.srf;
+    M.part_flo = (dt_hz_t)U.part_flo; M.part_fhi = (dt_hz_t)U.part_fhi;
+    M.part_more = U.part_fhi < 400e6f || U.part_flo > 3e6f;
+    M.part_lim = U.part.state == DT_PART_BIG ? (U.part.cap ? dt_part_cmax(U.part_flo) : dt_part_lmax(U.part_flo))
+               : U.part.state == DT_PART_SMALL || U.part.state == DT_PART_SHORT ? (U.part.cap ? dt_part_cmin(U.part_fhi) : dt_part_lmin(U.part_fhi)) : 0;
+    if (U.part.state == 0 && !U.part_busy) dt_set_keys("BACK", "START", NULL, NULL);
+    else dt_set_keys("BACK", "AGAIN", NULL, NULL);
+    M.key_wide_last = 1;
+    break;
+  }
+#endif
   case V_COAXT: {
     static char len[12], stepv[12];
     bool feet = !(DT_CFG_FLAGS & DT_FLAG_METRES);
@@ -2566,6 +2610,27 @@ static void dt_cx_restore(void) {
   else { int sl = dt_any_cal_slot(); if (sl >= 0) load_properties(sl); }
   U.dirty = true;
 }
+#ifdef DT_LITEVNA
+_Static_assert(DT_PART_NOCAL == 1 && DT_PART_OK == 2 && DT_PART_RES == 3 && DT_PART_SHORT == 4 && DT_PART_BIG == 5 && DT_PART_SMALL == 6 &&
+               DT_PARTF_UNSTEADY == 1 && DT_PARTF_LOSSY == 2 && DT_PARTF_FEW == 4, "dt_screens.c has the part states of dt_part.h");
+// Advanced > Coil / Capacitor: says where to put the part first; START measures
+static void dt_part_open(void) {
+  memset(&U.part, 0, sizeof U.part);
+  dt_go(V_PART, 0);
+}
+// Measure the part on PORT 1: every calibrated range is swept (dt_part_measure), then the band is back as it was
+static void dt_part_go(void) {
+  if (U.part_busy) return;
+  U.part_busy = 1;
+  dt_render();
+  dt_part_measure(&U.part, &U.part_flo, &U.part_fhi, &U.part_rough);
+  U.part_busy = 0;
+  last_button = 0;
+  if (dt_band >= 0) dt_select_band(dt_band);
+  else { int sl = dt_any_cal_slot(); if (sl >= 0) load_properties(sl); }
+  U.have = false; U.dirty = true;
+}
+#endif
 static void dt_cx_open(void) {
   U.cx_busy = 1; U.cx_err = 0;
   dt_render();
@@ -2662,6 +2727,9 @@ static void dt_back(void) {
 #ifdef DT_S21
     case V_FILTER:    dt_go(V_ADV, A_FILTER); break;
     case V_CHOKE:     dt_go(V_ADV, A_CHOKE); break;
+#endif
+#ifdef DT_LITEVNA
+    case V_PART:      dt_go(V_ADV, A_PART); break;
 #endif
     case V_ADV:       dt_go(V_MENU, M_ADV); break;
     case V_CABLE:
@@ -3048,6 +3116,9 @@ static void dt_touch_calibrate(void) {
 static void dt_select(void) {
   switch (U.view) {
   case V_HELP: dt_back(); break;
+#ifdef DT_LITEVNA
+  case V_PART: dt_part_go(); break;               // jog push: START or AGAIN
+#endif
   case V_CABLE_TBL: dt_back(); break;
   case V_MENU:
     switch (U.sel) {
@@ -3063,6 +3134,9 @@ static void dt_select(void) {
     }
     break;
   case V_ADV:
+#ifdef DT_LITEVNA
+    if (U.sel == A_PART) { dt_part_open(); break; }
+#endif
     if (U.sel == A_COAXT) { U.cx_step = 0; U.cx_err = 0; if (!U.cx_lstep) U.cx_lstep = 1; dt_go(V_COAXT, 0); }
     else if (U.sel < A_COAXT) { U.chart_adv = 1; dt_chart_open(DT_CHART_SMITH + U.sel - A_SMITH); }
 #ifdef DT_S21
@@ -3254,6 +3328,11 @@ static void dt_move(int dir) {
 // Soft key k pressed on the current view
 static void dt_key(int k) {
   switch (U.view) {
+#ifdef DT_LITEVNA
+  case V_PART:                                     // BACK, START or AGAIN
+    if (k == 0) dt_back(); else dt_part_go();
+    break;
+#endif
   case V_CHECK:                                    // MENU, down, BAND or CLEAR, up, SAVE or CAL
     if (k == 0) dt_go(V_MENU, M_CHECK);
     if (k == 1) dt_band_step(-1);
