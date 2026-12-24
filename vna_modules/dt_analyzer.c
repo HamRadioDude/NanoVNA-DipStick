@@ -558,6 +558,37 @@ void dt_filter_analyze(dt_filter_t *r, float ref) {
   if (n < 3 || pk < -40.0f) { r->type = DT_FILT_NOSIG; return; }
   float lim = pk - 3.0f;
   int a = ip, b = ip;
+#ifdef DT_LITEVNA
+  // A trap with some loss of its own, or a tilt (the cheap RLC modules): the ends are not both within
+  // 3 dB of the least loss, but a low point has a side that comes back to within 6 dB of it on each
+  // side, and the low point is 10 dB under the lower of the two sides: a notch. Its edges are 3 dB
+  // under the lower side. A low-pass or a band-pass has no such second side. The deepest such point
+  // counts, which is not always the deepest point of the sweep (a second dip further out).
+  if (!(dt_s21_db(0) >= lim && dt_s21_db(n - 1) >= lim)) {
+    int bi = -1;
+    float bsh = 0;
+    for (int i = 2; i < n - 2; i++) {
+      float d = dt_s21_db(i);
+      if (d > dt_s21_db(i - 1) || d > dt_s21_db(i + 1) || d > dt_s21_db(i - 2) || d > dt_s21_db(i + 2)) continue;
+      float ls = -200, rs = -200;
+      for (int k = 0; k < i; k++) if (dt_s21_db(k) > ls) ls = dt_s21_db(k);
+      for (int k = i + 1; k < n; k++) if (dt_s21_db(k) > rs) rs = dt_s21_db(k);
+      float sh = ls < rs ? ls : rs;
+      if (sh >= pk - 6.0f && d <= sh - 10.0f && (bi < 0 || d < dt_s21_db(bi))) { bi = i; bsh = sh; }
+    }
+    if (bi >= 0) {
+      lim = bsh - 3.0f;
+      r->type = DT_FILT_NOTCH;
+      r->notch_db = dt_s21_db(bi); r->f_notch = getFrequency(bi);
+      a = b = bi;
+      while (a > 0 && dt_s21_db(a) < lim) a--;
+      while (b < n - 1 && dt_s21_db(b) < lim) b++;
+      r->f_lo = dt_s21_cross(a, a + 1, lim);
+      r->f_hi = dt_s21_cross(b, b - 1, lim);
+      return;
+    }
+  }
+#endif
   if (dt_s21_db(0) >= lim && dt_s21_db(n - 1) >= lim) {
     if (mn > pk - 10.0f) { r->type = DT_FILT_FLAT; return; }
     r->type = DT_FILT_NOTCH;                         // its 3 dB edges, walked out from the deepest point
