@@ -42,6 +42,15 @@ void spi_speed(int slow)
     SPI_CTRL1 = (SPI_CTRL1 & ~(7u << 3)) | ((slow ? 6u : 1u) << 3);   /* /128 (375 kHz) or /4 */
     SPI_CTRL1 |= 1u << 6;
 }
+/* The pixels go out at /2 = 24 MHz, a pixel to each 16-bit frame (tested on the LiteVNA 64's panel); commands, the
+ * touch controller and the SD card keep the speed and the 8-bit frames they had: the stream starts with
+ * lcd_window() and ends in lcd_end(). */
+static void spi_div(unsigned br)
+{
+    SPI_CTRL1 &= ~(1u << 6);
+    SPI_CTRL1 = (SPI_CTRL1 & ~(7u << 3)) | (br << 3);
+    SPI_CTRL1 |= 1u << 6;
+}
 uint8_t spi_xfer(uint8_t b)
 {
     while (SPI_STS & 1) (void)SPI_DT;
@@ -115,10 +124,11 @@ static void lcd_window(int x0, int y0, int x1, int y1)
     pin_set(P_LCD_CS, 0); pin_set(P_LCD_DC, 0);
     spi_tx(0x2C); spi_idle();
     pin_set(P_LCD_DC, 1);                            /* pixels follow; CS stays low */
+    spi_idle(); spi_div(0);                          /* the pixel stream: /2 */
 }
 static void lcd_end(void)
 {
-    if (!mute) { spi_idle(); pin_set(P_LCD_CS, 1); }
+    if (!mute) { spi_idle(); spi_div(1); pin_set(P_LCD_CS, 1); }   /* back to /4 for the commands, the touch and the card */
     if (cap) { cap_flush(); cap_k = 0; if (!sink_win) con_puts("\r\nE\r\n"); }
 }
 static void lcd_push(const uint16_t *px, int n)
@@ -130,6 +140,20 @@ void lcd_blit(int x, int y, int w, int h, const uint16_t *px)
 {
     if (w <= 0 || h <= 0) return;
     lcd_window(x, y, x + w - 1, y + h - 1); lcd_push(px, w * h); lcd_end();
+}
+/* The same as lcd_blit(), a pixel to each 16-bit SPI frame (MSB first, as the panel wants it): one write per pixel,
+ * with no waiting between two bytes. Captured (screenshot) it takes lcd_blit()'s way. */
+void lcd_blit16(int x, int y, int w, int h, const uint16_t *px)
+{
+    if (mute || w <= 0 || h <= 0) { lcd_blit(x, y, w, h, px); return; }
+    lcd_window(x, y, x + w - 1, y + h - 1);
+    spi_idle();
+    SPI_CTRL1 &= ~(1u << 6); SPI_CTRL1 |= 1u << 11; SPI_CTRL1 |= 1u << 6;        /* 16-bit frames */
+    for (int i = 0, n = w * h; i < n; i++) { while (!(SPI_STS & 2)) ; SPI_DT = px[i]; }
+    spi_idle();
+    SPI_CTRL1 &= ~(1u << 6); SPI_CTRL1 &= ~(1u << 11); SPI_CTRL1 |= 1u << 6;      /* and 8-bit again */
+    if (cap) for (int i = 0, n = w * h; i < n; i++) cap_px(px[i], 1);
+    lcd_end();
 }
 void lcd_fill(int x, int y, int w, int h, uint16_t c)
 {

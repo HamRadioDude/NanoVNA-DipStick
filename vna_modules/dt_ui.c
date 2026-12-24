@@ -1501,6 +1501,9 @@ static void dt_flush(int y, int h, const uint16_t *buf) {
 #else
 #define DT_CCM
 #endif
+#ifndef DT_PANEL_EPOCH
+#define DT_PANEL_EPOCH() 0u                        // the port says when someone else drew on the panel (dipstick.c)
+#endif
 static void dt_render(void) {
   // DipStick's own drawing memory. (It used to borrow the classic plot's
   // trace_index, but that shrinks with the point count: about 4 KB at 201.)
@@ -1508,6 +1511,11 @@ static void dt_render(void) {
   // (pointers), so it gets the same room for points and text
   static uint32_t DT_CCM dt_gfx_mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];
   DT_STEP("render v%d", U.view);
+#ifdef DT_LITEVNA
+  { static uint32_t seen_epoch;                    // something else drew on the panel (info screen, saving note, screenshot):
+    uint32_t e = DT_PANEL_EPOCH();                 // every band has to go out again
+    if (e != seen_epoch) { seen_epoch = e; dt_gfx_invalidate(); } }
+#endif
   dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
   dt_build_model();
   DT_STEP(" model ok scr%d stars%d", M.screen, M.stars);

@@ -71,6 +71,9 @@ const char *dt_strdup(const char *s);
 // flush() receives each finished band, DT_DW real pixels wide, y and h in real pixels:
 // pixels are byte-swapped RGB565, ready for the LCD.
 typedef void (*dt_flush_t)(int y, int h, const uint16_t *buf);
+#ifdef DT_LITEVNA
+void dt_gfx_invalidate(void);   // the panel was drawn on by someone else: send every band again
+#endif
 void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush);
 
 // Frame statistics (for tests)

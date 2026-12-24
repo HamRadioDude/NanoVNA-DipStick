@@ -542,7 +542,7 @@ static void lcd_set_rotation(uint8_t r) {
   rot_alt = r == 1;
   lv_lcd_rotation(rot_alt);
 }
-static void lcd_bulk(int x, int y, int w, int h) { lv_blit_swapped(x, y, w, h, spi_buffer); }
+static void lcd_bulk(int x, int y, int w, int h) { lv_blit(x, y, w, h, spi_buffer); }
 
 //------------------------------------------------------------------------------
 // The jog. Left and right move, and held they go on moving. The push (PB12) selects, and held
@@ -720,6 +720,7 @@ bool dt_ui_draw(uint16_t redraw);
 void dt_ui_start(void);
 void dt_ui_enter(void);
 #include "../vna_modules/dt_analyzer.c"
+#define DT_PANEL_EPOCH() lv_panel_epoch()
 #include "../vna_modules/dt_ui.c"
 #ifdef DT_S21
 // Loss / Gain (the live chart), Filter Check and Choke Check with its JIG steps
