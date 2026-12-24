@@ -98,7 +98,7 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
 #if defined(DT_FV2)
 #if defined(DT_DEEPVNA)           // DeepVNA 101: its own version number (the same number is in NANOVNA_F_V2/Makefile)
 #undef DT_FV2_VERSION
-#define DT_FV2_VERSION "V0.5-test5"
+#define DT_FV2_VERSION "V0.5-test6"
 #ifdef DT_DEEPVNA
 // The DeepVNA's PORT 2 hears nothing above about 840 MHz, in the stock firmware too (900-930 MHz
 // reads the same with and without a cable joining the ports, on two HW3.2 units, #52). Kept well

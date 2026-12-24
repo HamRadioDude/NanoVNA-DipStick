@@ -223,6 +223,9 @@ static float measured[2][SWEEP_POINTS_MAX][2];
 // (dt_ui_draw) never analyse the previous range's data as the new one's.
 // set_sweep_frequency() and load_properties() always clear it, set_sweep_points() when the count changes.
 static bool dt_sweep_fresh;
+#ifdef DT_DEEPVNA
+static bool dt_sweep_cut;   // the last sweep stopped for a key, the knob or touch, not for a failed reading
+#endif
 static struct { bool enabled; int type; } trace[TRACES_MAX];
 static int ui_mode = UI_NORMAL;
 static uint16_t operation_requested, redraw_request, last_button;
@@ -600,6 +603,7 @@ static int dt_read_retry(int (*fn)(cf_t *, uint32_t), cf_t *g) {
 static bool sweep(bool break_on_operation) {
 #ifdef DT_DEEPVNA
   dt_sweep_fresh = false;
+  dt_sweep_cut = false;
 #endif
   int n = sweep_points;
   bool apply = (cal_status & CALSTAT_APPLY) != 0;
@@ -665,7 +669,12 @@ static bool sweep(bool break_on_operation) {
     console_poll();                         // between two readings, never during one
     if (break_on_operation) {
       input_poll();
-      if (operation_requested || shell_line_waiting()) return false;   // a console command waits no longer than a key
+      if (operation_requested || shell_line_waiting()) {   // a console command waits no longer than a key
+#ifdef DT_DEEPVNA
+        dt_sweep_cut = true;
+#endif
+        return false;
+      }
     }
   }
   return true;
@@ -1435,7 +1444,10 @@ int main(void) {
     dt_ui_input();
     operation_requested = OP_NONE;
 #ifdef DT_DEEPVNA
-    if (completed || U.have || U.tune_have) redraw_request |= REDRAW_PLOT;
+    // A sweep that failed takes the old result off the screen (SP6VWN's RC1); one cut short by the knob,
+    // a key or touch keeps it, so turning the knob on a chart moves the marker over the last picture
+    // instead of clearing it at every click (V0.5 test 5, #52). A change of range still clears it.
+    if (completed || ((U.have || U.tune_have) && !dt_sweep_cut)) redraw_request |= REDRAW_PLOT;
 #else
     if (completed) redraw_request |= REDRAW_PLOT;
 #endif
