@@ -91,7 +91,9 @@ the file has to be renamed before it is copied over. The updater itself is never
 touched, so you can always go back.
 
 **Before you start:** download SYSJOINT's stock firmware for your unit from
-their website and keep it somewhere safe. That file is your way back.
+their website, [sysjoint.com](https://www.sysjoint.com/) (under Download
+Center; the page is in Chinese), and keep it somewhere safe. That file is your
+way back.
 
 1. **Rename** the download to `update.bin`.
    - Windows: right-click the file → Rename. If you can't see the `.bin` ending,

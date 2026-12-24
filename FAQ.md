@@ -118,9 +118,21 @@ to update mode: install the `.dfu` again. The 2.8" H and the F V2 still use a
 ## How do I go back to the stock firmware?
 
 Flash the backup you made before installing, the same way you flashed
-DipStick. No backup? On the H4 or H, use the file for your model from
-[NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases). For the
-F V2, see [its README](NANOVNA_F_V2/README.md).
+DipStick. That is the surest way back: it is the exact firmware your unit
+came with.
+
+No backup? This is where the factory firmware for each unit comes from:
+
+| Unit | Where to get it | Good to know |
+| --- | --- | --- |
+| NanoVNA-H4 and the 2.8" NanoVNA-H | [hugen79's releases](https://github.com/hugen79/NanoVNA-H/releases). hugen79 designed these units, and these are the maker's own builds | One file per generator chip: SI, MS or ZK. The label on the back of the unit tells you which: see [the Generator chip answer](#what-is-the-generator-chip-setting-and-which-one-do-i-pick) |
+| The same two units, straight from the code DipStick is built on | [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases) by DiSlord | One file per model. The generator chip is a setting: MODE under EXPERT SETTINGS |
+| NanoVNA-F V2 and F V3 | SYSJOINT's website, [sysjoint.com](https://www.sysjoint.com/), under Download Center. The page is in Chinese | Read [the F V2 README](NANOVNA_F_V2/README.md) first. Keep the version your unit shipped with: a newer unit may not run an older file |
+| Original NanoVNA-F and DeepVNA 101 | See [its README](NANOVNA_F/README.md) | It has you try a stock update before you install |
+| Any other model | Its release notes or its port's own README | |
+
+These are other people's sites and files. They are not kept or tested here,
+and the versions on them change.
 
 ## Will I lose my calibrations when I install or update?
 
