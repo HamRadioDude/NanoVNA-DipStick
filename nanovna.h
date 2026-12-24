@@ -64,8 +64,9 @@
 #define __USE_SD_CARD__
 // Use unique serial string for USB
 #define __USB_UID__
-// If enabled serial in halconf.h, possible enable serial console control (off in the DT build: USB still works)
-#ifndef NANOVNA_F303
+// If enabled serial in halconf.h, possible enable serial console control (off in the DT build: USB still works).
+// DT_H4_PCLINK puts it back on the H4, with a PC link row in Settings to choose it (#252).
+#if !defined(NANOVNA_F303) || defined(DT_H4_PCLINK)
 #define __USE_SERIAL_CONSOLE__
 #endif
 // Add show y grid line values option
@@ -972,7 +973,7 @@ enum {
 #ifdef __USE_SMOOTH__
   VNA_MODE_SMOOTH,       // Smooth function (0: Geom, 1: Arith)
 #endif
-#ifdef __USE_SERIAL_CONSOLE__
+#if defined(__USE_SERIAL_CONSOLE__) && !defined(DT_H4_PCLINK)
   VNA_MODE_CONNECTION,   // Connection flag (0: USB, 1: SERIAL)
 #endif
   VNA_MODE_SEARCH,       // Marker search mode (0: max, 1: min)
@@ -991,7 +992,14 @@ enum {
   VNA_MODE_TIFF,         // Save screenshot format (0: bmp, 1: tiff)
 #endif
 #ifdef __USB_UID__
-  VNA_MODE_USB_UID       // Use unique serial string for USB
+  VNA_MODE_USB_UID,      // Use unique serial string for USB
+#endif
+#ifdef DT_H4_PCLINK
+  // These bits are saved in flash, and an H4 keeps them from the firmware it had before. In the
+  // place above, this would move every flag after it, and would sit on stock's SMOOTH bit (the H4
+  // build has no SMOOTH): a unit left on Arith would start on the serial port, with USB silent.
+  // Stock uses bits 0 to 10, so on this one every unit starts on USB until the owner changes it.
+  VNA_MODE_CONNECTION = 11
 #endif
 };
 

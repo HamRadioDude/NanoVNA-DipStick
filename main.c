@@ -619,7 +619,7 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #ifdef __USE_SMOOTH__
     "|avg"
 #endif
-#ifdef __USE_SERIAL_CONSOLE__
+#if defined(__USE_SERIAL_CONSOLE__) && !defined(DT_H4_PCLINK)
     "|connection"
 #endif
     "|mode"
@@ -637,9 +637,15 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #ifdef __SD_CARD_DUMP_TIFF__
     "|tif"
 #endif
+#ifdef DT_H4_PCLINK
+    "|connection"        // last: its bit does not follow the others
+#endif
   ;
   int idx;
   if (argc == 2 && (idx = get_str_index(argv[0], cmd_mode_list)) >= 0) {
+#ifdef DT_H4_PCLINK
+    if (idx > VNA_MODE_SEPARATOR) idx = VNA_MODE_CONNECTION;
+#endif
     apply_VNA_mode(idx, my_atoui(argv[1]));
   }
   else

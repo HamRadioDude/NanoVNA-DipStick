@@ -166,6 +166,10 @@ enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COU
 // sit past S_COUNT, so they are never listed (their code stays as is). They
 // start at S_COUNT's own number so the last one stays inside M.items[].
 enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
+#elif defined(DT_H4_PCLINK)
+// H4 with the PC link row: USB or the board's serial pads, the stock CONNECTION setting, as on Lite,
+// and the stock SERIAL SPEED
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_LINK, S_SPEED, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 #else
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 #endif
@@ -516,6 +520,17 @@ static void dt_go(uint8_t view, uint8_t sel) {
 
 static void dt_save_config(void) { config_save(); }
 
+#ifdef DT_H4_PCLINK
+// The next speed up, then round to the slowest. A speed not listed (the console's usart_cfg takes
+// any) goes to the next one above it. Stock's faster ones are left out: they gain nothing here.
+static uint32_t dt_next_speed(uint32_t now) {
+  static const uint32_t speeds[] = {38400, 57600, 115200, 230400, 460800, 921600};
+  for (unsigned i = 0; i < sizeof speeds / sizeof speeds[0]; i++)
+    if (speeds[i] > now) return speeds[i];
+  return speeds[0];
+}
+#endif
+
 static void dt_set_keys(const char *a, const char *b, const char *c, const char *d) {
   M.keys[0] = a; M.keys[1] = b; M.keys[2] = c; M.keys[3] = d; M.keys[4] = NULL;
 }
@@ -820,6 +835,9 @@ static const char *dt_help_text(uint8_t view) {
                           "#TOUCH CALIBRATION\nUse the stylus or a fingernail, not a fingertip, or taps land a little off.\n"
 #ifndef DT_V2
                           "#SD CARD\nBack up to SD copies every calibration to the card's DIPSTICK folder."
+#endif
+#ifdef DT_H4_PCLINK
+                          "\n#PC LINK\nOn Serial port, USB programs get no answer."
 #endif
                           ;
   }
@@ -1220,12 +1238,21 @@ static void dt_build_model(void) {
     M.items[S_ITU].label = "ITU region";            M.items[S_ITU].value = dt_itu_name(dt_itu);
     { static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
       M.items[S_GEN].label = "Generator chip";      M.items[S_GEN].value = gen[config._band_mode < 3 ? config._band_mode : 0]; }
+#ifdef DT_H4_PCLINK
+    M.items[S_LINK].label = "PC link";              M.items[S_LINK].value = VNA_MODE(VNA_MODE_CONNECTION) ? "Serial port" : "USB";
+    { static char speed[12];
+      dt_fmt_uint(speed, config._serial_speed);
+      M.items[S_SPEED].label = "Serial speed";      M.items[S_SPEED].value = speed; }
+#endif
     M.items[S_DFU].label = "Firmware update";       M.items[S_DFU].value = U.dfu_armed ? "press again" : "DFU mode";
     M.items[S_DFU].value_warn = U.dfu_armed;
     M.items[S_ABOUT].label = "About";
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
+#ifdef DT_H4_PCLINK
+           : U.sel == S_LINK ? "Where PC programs talk to the H4. On Serial port, USB programs get no answer: set it back to USB here."
+#endif
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
@@ -3320,6 +3347,10 @@ static void dt_select(void) {
       }
       case S_GEN:    if (++config._band_mode >= 3) config._band_mode = 0;
                      si5351_set_band_mode(config._band_mode); break;
+#ifdef DT_H4_PCLINK
+      case S_LINK:   apply_VNA_mode(VNA_MODE_CONNECTION, VNA_MODE_TOGGLE); break;   // also moves the console over
+      case S_SPEED:  shell_update_speed(dt_next_speed(config._serial_speed)); break;
+#endif
       case S_DFU:
         if (!U.dfu_armed) { U.dfu_armed = 1; U.dirty = true; return; }   // first press asks
 #ifdef __DFU_SOFTWARE_MODE__
