@@ -9,7 +9,11 @@
 #define DT_MAX_POINTS  1200                     // Smith chart: grid circles plus a 101-point trace
 #define DT_TEXT_POOL  2048
 
-enum { P_RECT, P_TEXT, P_POLY, P_LINE, P_HDASH, P_VDASH, P_BITS };
+enum { P_RECT, P_TEXT, P_POLY, P_LINE, P_HDASH, P_VDASH, P_BITS
+#ifdef DT_LITEVNA
+       , P_AAPATH, P_AARUNS
+#endif
+};
 
 typedef struct {
   uint8_t  type;
@@ -20,6 +24,7 @@ typedef struct {
     struct { const dt_font_t *f; const char *s; } t;
     struct { uint16_t first, n; } p;
     struct { const uint8_t *b; uint8_t n, stride; } m;   // 1-bit image; a = scale
+    const void *r;                                       // P_AARUNS: the baked picture
   } u;
 } dt_prim_t;
 
@@ -134,6 +139,43 @@ static dt_prim_t *add_points(uint8_t type, const int16_t *xy, int n, dt_color_t 
 
 void dt_poly(const int16_t *xy, int n, dt_color_t c) { add_points(P_POLY, xy, n, c); }
 
+#ifdef DT_LITEVNA
+#ifdef DT_GFX_AAPATH                          // only the program that bakes the port picture (LITEVNA64/gen_port_runs.c)
+// A smooth line: coordinates and thickness in quarter pixels, every pixel shaded by how much of it the line
+// covers (round ends and joins). The LiteVNA 64's port picture is drawn with it.
+void dt_aapath(const int16_t *q, int n, int thick4, dt_color_t c) {
+  if (n < 2 || n_points + 2 * n > max_points) { overflow = 1; return; }
+  dt_prim_t *p = add(P_AAPATH, c);
+  if (!p) return;
+  int minx = 32767, miny = 32767, maxx = -32768, maxy = -32768;
+  for (int i = 0; i < n; i++) {
+    int x = DT_PX(q[2 * i]), y = DT_PX(q[2 * i + 1]);
+    points[n_points + 2 * i] = x; points[n_points + 2 * i + 1] = y;
+    if (x < minx) minx = x;
+    if (x > maxx) maxx = x;
+    if (y < miny) miny = y;
+    if (y > maxy) maxy = y;
+  }
+  int m = DT_PX(thick4) / 2 + 4;
+  p->u.p.first = n_points; p->u.p.n = n;
+  n_points += 2 * n;
+  p->a = (uint8_t)DT_PX(thick4);
+  p->x = (minx - m) >> 2; p->y = (miny - m) >> 2;
+  p->w = ((maxx + m) >> 2) - p->x + 1; p->h = ((maxy + m) >> 2) - p->y + 1;
+}
+#endif
+
+// A picture that was shaded when the firmware was built: shapes as runs of pixels with one coverage each (0..15),
+// row by row, drawn over what is there exactly as dt_aapath() draws them. ox, oy move it by whole pixels.
+void dt_aaruns(const dt_aaruns_t *t, int ox, int oy, dt_color_t c) {
+  dt_prim_t *p = add(P_AARUNS, c);
+  if (!p) return;
+  p->x = DT_PX(ox + t->x0); p->y = DT_PX(oy + t->y0); p->w = DT_PX(t->w); p->h = DT_PX(t->h);
+  p->u.r = t;
+}
+#endif
+
+
 void dt_bits(int x, int y, const uint8_t *bits, int n, int stride, int scale, dt_color_t c) {
   if (n <= 0 || scale <= 0) return;
   dt_prim_t *p = add(P_BITS, c);
@@ -189,7 +231,11 @@ void dt_text(int x, int y, const dt_font_t *f, dt_color_t c, int align, const ch
 static uint16_t *band;          // current band buffer
 static int band_y, band_h;
 
+#ifdef DT_LITEVNA
+#define SWAP16(v) ((uint16_t)(v))              // the port sends 16-bit frames, MSB first: the colour as it is
+#else
 #define SWAP16(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
+#endif
 
 static inline void put(int x, int y, dt_color_t c) {
   if ((unsigned)x >= DT_DW) return;
@@ -313,6 +359,74 @@ static void draw_line(const dt_prim_t *p) {
   }
 }
 
+#ifdef DT_GFX_AAPATH
+static uint32_t isqrt32(uint32_t v) {
+  uint32_t r = 0, b = 1u << 30;
+  while (b > v) b >>= 2;
+  while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }
+  return r;
+}
+// For each pixel: its distance to the path in quarter pixels, then 0..15 of the color by how far the line reaches
+static void draw_aapath(const dt_prim_t *p) {
+  const int16_t *q = &points[p->u.p.first];
+  int n = p->u.p.n, R = p->a / 2, M = R + 4;
+  int ya = p->y > band_y ? p->y : band_y;
+  int yb = p->y + p->h < band_y + band_h ? p->y + p->h : band_y + band_h;
+  int xa = p->x < 0 ? 0 : p->x, xb = p->x + p->w > (int)DT_DW ? (int)DT_DW : p->x + p->w;
+  for (int y = ya; y < yb; y++) {
+    int py = 4 * y + 2, act[64], na = 0;               // the segments near this row: usually two or three
+    for (int i = 0; i + 1 < n && na < 64; i++) {
+      int ay = q[2 * i + 1], by = q[2 * i + 3];
+      if (py < (ay < by ? ay : by) - M || py > (ay > by ? ay : by) + M) continue;
+      act[na++] = i;
+    }
+    if (!na) continue;
+    for (int x = xa; x < xb; x++) {
+      int px = 4 * x + 2;
+      int best = 0x7fffffff;
+      for (int k = 0; k < na; k++) {
+        int i = act[k];
+        int ax = q[2 * i], ay = q[2 * i + 1], bx = q[2 * i + 2], by = q[2 * i + 3];
+        if ((px < ax - M && px < bx - M) || (px > ax + M && px > bx + M)) continue;
+        int dx = bx - ax, dy = by - ay, ex = px - ax, ey = py - ay;
+        int l2 = dx * dx + dy * dy, cx, cy;
+        if (l2 == 0) { cx = ex; cy = ey; }
+        else {
+          int dot = ex * dx + ey * dy;
+          if (dot <= 0) { cx = ex; cy = ey; }
+          else if (dot >= l2) { cx = px - bx; cy = py - by; }
+          else { float t = (float)dot / (float)l2; cx = (int)(ex - dx * t); cy = (int)(ey - dy * t); }
+        }
+        int d2 = cx * cx + cy * cy;
+        if (d2 < best) best = d2;
+      }
+      if (best == 0x7fffffff) continue;
+      int d = (int)isqrt32((uint32_t)best);
+      int a = ((R + 2 - d) * 15 + 2) / 4;           // d = R + 2 and beyond: none, d = R - 2 and under: all
+      if (a > 15) a = 15;
+      if (a > 0) blend(x, y, p->c, a);
+    }
+  }
+}
+#endif
+
+#ifdef DT_LITEVNA
+static void draw_aaruns(const dt_prim_t *p) {
+  const dt_aaruns_t *t = (const dt_aaruns_t *)p->u.r;
+  int ya = p->y > band_y ? p->y : band_y;
+  int yb = p->y + p->h < band_y + band_h ? p->y + p->h : band_y + band_h;
+  for (int y = ya; y < yb; y++) {
+    int r = y - p->y;
+    for (int k = t->off[r]; k < t->off[r + 1]; k++) {
+      uint32_t v = t->runs[k];
+      int x = p->x + (int)(v & 511), len = (int)((v >> 9) & 511), a = (int)(v >> 18);
+      if (a >= 15) fill(x, y, len, 1, p->c);
+      else for (int i = 0; i < len; i++) blend(x + i, y, p->c, a);
+    }
+  }
+}
+#endif
+
 static void draw_dash(const dt_prim_t *p) {
   int period = p->a + p->b;
   if (p->type == P_HDASH) {
@@ -343,15 +457,66 @@ static void draw_bits(const dt_prim_t *p) {
   }
 }
 
+
+#ifdef DT_LITEVNA
+// Only what changed is sent. A band's signature is a hash of everything that decides its pixels; a band whose
+// signature is the one last drawn there is left on the panel as it is. Whoever else draws on the panel
+// (the info and calibration screens, a screenshot) calls dt_gfx_invalidate() first. 0 = nothing drawn yet.
+#define DT_SIG_ROWS 4                       // the panel is sent in bands of this many rows when only changes go out
+#define DT_SIG_BANDS (480 / DT_SIG_ROWS + 8)
+static uint32_t band_sig_last[DT_SIG_BANDS];
+void dt_gfx_invalidate(void) { for (int i = 0; i < DT_SIG_BANDS; i++) band_sig_last[i] = 0; }
+static inline uint32_t sig_mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+static uint32_t band_signature(void) {
+  uint32_t h = 2166136261u;
+  h = sig_mix(h, bg_color); h = sig_mix(h, (uint32_t)band_y << 8 | (uint32_t)band_h);
+  for (int i = 0; i < n_prims; i++) {
+    const dt_prim_t *p = &prims[i];
+    if (p->y >= band_y + band_h || p->y + p->h <= band_y) continue;
+    h = sig_mix(h, (uint32_t)p->type | (uint32_t)p->a << 8 | (uint32_t)p->b << 16);
+    h = sig_mix(h, (uint32_t)p->c << 16 | (uint16_t)p->x);
+    h = sig_mix(h, (uint32_t)(uint16_t)p->y << 16 | (uint16_t)p->w);
+    h = sig_mix(h, (uint16_t)p->h);
+    switch (p->type) {
+      case P_TEXT:
+        h = sig_mix(h, (uint32_t)(uintptr_t)p->u.t.f);
+        for (const char *s = p->u.t.s; s && *s; s++) h = sig_mix(h, (uint8_t)*s);
+        break;
+      case P_AARUNS: h = sig_mix(h, (uint32_t)(uintptr_t)p->u.r); break;
+      case P_POLY: case P_LINE: {
+        const int16_t *q = &points[p->u.p.first];
+        for (int k = 0; k < 2 * p->u.p.n; k++) h = sig_mix(h, (uint16_t)q[k]);
+        break; }
+      case P_BITS:
+        for (int k = 0; k < p->u.m.n * p->u.m.stride; k++) h = sig_mix(h, p->u.m.b[k]);
+        break;
+      default: break;
+    }
+  }
+  return h | 1;
+}
+#endif
+
 void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush) {
   int bh = buf_pixels / DT_DW;
   if (bh < 1 || !prims) return;
+#ifdef DT_LITEVNA
+  if (bh > DT_SIG_ROWS) bh = DT_SIG_ROWS;
+#endif
   if (y0 < 0) y0 = 0;
   if (y1 > DT_H) y1 = DT_H;
   y0 = DT_PX(y0); y1 = DT_PX(y1);
   band = buf;
   for (band_y = y0; band_y < y1; band_y += bh) {
     band_h = (band_y + bh <= y1) ? bh : y1 - band_y;
+#ifdef DT_LITEVNA
+    uint32_t sig = 0; int sbi = band_y / bh;
+    if (sbi < DT_SIG_BANDS && band_y % bh == 0) {
+      sig = band_signature();
+      if (sig == band_sig_last[sbi]) continue;       // this band is on the panel already
+      band_sig_last[sbi] = 0;                        // not valid again until the band is on the panel
+    }
+#endif
     fill(0, band_y, DT_DW, band_h, bg_color);
     for (int i = 0; i < n_prims; i++) {
       const dt_prim_t *p = &prims[i];
@@ -364,8 +529,17 @@ void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flu
         case P_HDASH:
         case P_VDASH: draw_dash(p); break;
         case P_BITS:  draw_bits(p); break;
+#ifdef DT_LITEVNA
+#ifdef DT_GFX_AAPATH
+        case P_AAPATH: draw_aapath(p); break;
+#endif
+        case P_AARUNS: draw_aaruns(p); break;
+#endif
       }
     }
     flush(band_y, band_h, buf);
+#ifdef DT_LITEVNA
+    if (sig) band_sig_last[sbi] = sig;
+#endif
   }
 }

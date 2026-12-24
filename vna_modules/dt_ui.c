@@ -296,6 +296,9 @@ static struct {
   // PORT 2 screens. (Choke Check keeps its rows in the multi-band scan's arrays: multi_state
   // (1 measured), multi_swr for the dB and multi_f for the ohms.)
   int8_t thru_slot;                    // the calibration the THRU step is added to
+#if defined(DT_LITEVNA) && defined(DT_S21)
+  uint8_t conn;                        // 1 / 2: Loss / Gain or Choke Check shows a connect page before the first measurement
+#endif
   uint8_t thru_ret;                    // the PORT 2 screen that asked for the THRU step (0: the calibration steps did)
   uint8_t s21_wide;                    // Loss / Gain shows the wide sweep
   uint8_t s21_need;                    // as M.s21_need, for the screen that is open
@@ -413,6 +416,14 @@ static void dt_tune_leave(void);
 static int dt_sd_restore(uint8_t mark);
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
+#if defined(DT_LITEVNA) && defined(DT_S21)
+// The connect page comes first when nothing stands in the way of measuring (a THRU step or a calibration still needed goes first)
+#define DT_CONN_SET(n) do { if (!U.s21_need) U.conn = (n); } while (0)
+#define DT_CONN_ON (U.conn != 0)
+#else
+#define DT_CONN_SET(n) do { } while (0)
+#define DT_CONN_ON 0
+#endif
 static void dt_go(uint8_t view, uint8_t sel) {
   if (view != U.view) DT_LOG("view %d -> %d", U.view, view);
   if (U.view == V_TUNE && view != V_TUNE && view != V_KEYPAD && view != V_HELP) dt_tune_leave();   // keypad and help stay in Tune Mode
@@ -425,6 +436,9 @@ static void dt_go(uint8_t view, uint8_t sel) {
   }
 #endif
   U.cab_pick = 0;
+#if defined(DT_LITEVNA) && defined(DT_S21)
+  U.conn = 0;
+#endif
   U.vf_edit = 0;
   U.about_taps = 0;
   U.cal_armed = 0;
@@ -773,6 +787,15 @@ static void dt_build_model(void) {
   M.sel = U.sel;
   M.z75 = (DT_CFG_FLAGS & DT_FLAG_Z75) != 0;
   M.help = dt_help_text(U.view) != NULL;
+#if defined(DT_LITEVNA) && defined(DT_S21)
+  if (U.conn) {                                    // the connect page: nothing else of the screen behind it is built
+    M.screen = DT_SCR_CONNECT; M.conn = U.conn; M.help = 0;
+    M.title = U.conn == 2 ? "CHOKE CHECK" : "LOSS / GAIN";
+    M.cal = dt_cal_state();
+    dt_set_keys("BACK", "START", NULL, NULL); M.key_wide_last = 1;
+    return;
+  }
+#endif
   switch (U.view) {
   case V_HELP:
     M.screen = DT_SCR_HELP; M.title = "HELP";
@@ -1501,6 +1524,9 @@ static void dt_flush(int y, int h, const uint16_t *buf) {
 #else
 #define DT_CCM
 #endif
+#ifndef DT_PANEL_EPOCH
+#define DT_PANEL_EPOCH() 0u                        // the port says when someone else drew on the panel (dipstick.c)
+#endif
 static void dt_render(void) {
   // DipStick's own drawing memory. (It used to borrow the classic plot's
   // trace_index, but that shrinks with the point count: about 4 KB at 201.)
@@ -1508,6 +1534,11 @@ static void dt_render(void) {
   // (pointers), so it gets the same room for points and text
   static uint32_t DT_CCM dt_gfx_mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];
   DT_STEP("render v%d", U.view);
+#ifdef DT_LITEVNA
+  { static uint32_t seen_epoch;                    // something else drew on the panel (info screen, saving note, screenshot):
+    uint32_t e = DT_PANEL_EPOCH();                 // every band has to go out again
+    if (e != seen_epoch) { seen_epoch = e; dt_gfx_invalidate(); } }
+#endif
   dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
   dt_build_model();
   DT_STEP(" model ok scr%d stars%d", M.screen, M.stars);
@@ -1539,7 +1570,7 @@ bool dt_ui_draw(uint16_t redraw) {
     dt_sweep_fresh = false;
     dt_analyze(&U.res);
     U.have = true;
-    if (U.view == V_CHECK || U.view == V_CHART) U.dirty = true;
+    if ((U.view == V_CHECK || U.view == V_CHART) && !DT_CONN_ON) U.dirty = true;
     // Save the band picked with the arrows once it has stayed for 5 s, so
     // stepping through several bands is one flash write, not one per press
     if (U.band_save && dt_band >= 0 && chVTGetSystemTimeX() - U.band_time >= MS2ST(5000)) {
@@ -3046,6 +3077,9 @@ static void dt_touch_calibrate(void) {
 }
 
 static void dt_select(void) {
+#if defined(DT_LITEVNA) && defined(DT_S21)
+  if (U.conn) { U.conn = 0; U.dirty = true; return; }   // START
+#endif
   switch (U.view) {
   case V_HELP: dt_back(); break;
   case V_CABLE_TBL: dt_back(); break;
@@ -3066,9 +3100,9 @@ static void dt_select(void) {
     if (U.sel == A_COAXT) { U.cx_step = 0; U.cx_err = 0; if (!U.cx_lstep) U.cx_lstep = 1; dt_go(V_COAXT, 0); }
     else if (U.sel < A_COAXT) { U.chart_adv = 1; dt_chart_open(DT_CHART_SMITH + U.sel - A_SMITH); }
 #ifdef DT_S21
-    else if (U.sel == A_LOSS)   dt_s21_open(V_CHART);
+    else if (U.sel == A_LOSS)   { dt_s21_open(V_CHART); DT_CONN_SET(1); }
     else if (U.sel == A_FILTER) dt_s21_open(V_FILTER);
-    else if (U.sel == A_CHOKE)  dt_s21_open(V_CHOKE);
+    else if (U.sel == A_CHOKE)  { dt_s21_open(V_CHOKE); DT_CONN_SET(2); }
 #endif
     break;
 #ifdef DT_S21
@@ -3192,6 +3226,9 @@ static bool dt_jog_sets_value(void) {
 }
 
 static void dt_move(int dir) {
+#if defined(DT_LITEVNA) && defined(DT_S21)
+  if (U.conn) return;
+#endif
   if (U.view == V_TUNE) { dt_tune_move(dir); return; }
   if (U.view == V_COAXT) {                         // jog sets the real length
     if (U.cx_step != 0) return;
@@ -3253,6 +3290,9 @@ static void dt_move(int dir) {
 
 // Soft key k pressed on the current view
 static void dt_key(int k) {
+#if defined(DT_LITEVNA) && defined(DT_S21)
+  if (U.conn) { if (k == 0) dt_back(); else { U.conn = 0; U.dirty = true; } return; }   // BACK, START
+#endif
   switch (U.view) {
   case V_CHECK:                                    // MENU, down, BAND or CLEAR, up, SAVE or CAL
     if (k == 0) dt_go(V_MENU, M_CHECK);
@@ -3491,6 +3531,7 @@ static void dt_touch(int lx, int ly) {
     if (k >= 0) dt_key(k);
     return;
   }
+  if (DT_CONN_ON) return;                          // the connect page has only its two keys
 #ifndef DT_V2
   // Calibration steps: a tap on the highlighted step measures, as MEASURE and the jog push do.
   // The row carries a "now" arrow and looks like a button; a tap on it used to do nothing, and
