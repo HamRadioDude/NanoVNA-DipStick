@@ -434,6 +434,9 @@ static void dt_go(uint8_t view, uint8_t sel) {
 #ifdef DT_BAND_PICK
   if (view != V_GROUPS && view != V_BANDS) U.band_pick = 0;
 #endif
+#ifdef DT_LITEVNA
+  dt_hold = 0;                                     // HOLD ends with the screen
+#endif
   U.vf_edit = 0;
   U.about_taps = 0;
   U.cal_armed = 0;
@@ -694,7 +697,7 @@ static const char *dt_help_text(uint8_t view) {
 #endif
                           "#TRIMMING\nSHORTEN: the dip is below your target, so the antenna is too long. LENGTHEN: it is too short.\n"
 #ifdef DT_LITEVNA
-                          "#KEYS\nBAND opens the list of bands, SAVE keeps the result to compare later.";
+                          "#KEYS\nBAND opens the list of bands, SAVE keeps the result to compare later. HOLD freezes the reading, RESUME goes on.";
 #else
                           "#KEYS\nThe arrows step bands, BAND opens the list, SAVE keeps the result to compare later.";
 #endif
@@ -726,7 +729,7 @@ static const char *dt_help_text(uint8_t view) {
     if (U.chart == DT_CHART_LOSS)
                    return "#LOSS / GAIN\nWhat gets from PORT 1 to PORT 2, in dB: 0 is everything, " MINUS "20 is a hundredth of the power. Above 0 is gain. For filters, attenuators, cable loss and chokes.\n"
 #ifdef DT_BAND_PICK
-                          "Roll the jog to move the marker or tap the chart. WIDE shows from a third to three times the band's frequency, NARROW goes back to the band itself. BAND opens the list of bands, as the jog push does. FILTER reads the curve for you.\n"
+                          "Roll the jog to move the marker or tap the chart. WIDE shows from a third to three times the band's frequency, NARROW goes back to the band itself. BAND opens the list of bands, as the jog push does. HOLD freezes the sweep. FILTER reads the curve for you.\n"
 #else
                           "Roll the jog to move the marker or tap the chart. WIDE shows from a third to three times the band's frequency, BAND the band itself. FILTER reads the curve for you.\n"
 #endif
@@ -735,7 +738,7 @@ static const char *dt_help_text(uint8_t view) {
 #endif
                    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. "
 #ifdef DT_LITEVNA
-                          "BAND opens the list of bands.\n"
+                          "BAND opens the list of bands. HOLD freezes the sweep, RESUME runs it again.\n"
 #else
                           "The arrows step bands.\n"
 #endif
@@ -799,6 +802,7 @@ static void __attribute__((noinline)) dt_res_find(int k) {
 // that is drawn into the one it had before. Choke Check keeps the arrows: a tap on a row opens
 // Loss / Gain instead of picking it for MEASURE.
 static uint8_t dt_kmap[5], dt_kmap_on;
+static void dt_hold_toggle(void);
 static bool dt_nav_key(const char *s) {
   return s && (s[0] == DT_KEY_UP[0] || s[0] == DT_KEY_DOWN[0] || !strcmp(s, "UP") || !strcmp(s, "DOWN"));
 }
@@ -916,7 +920,11 @@ static void dt_build_model(void) {
     // A result saved on the custom range belongs to the range it was swept on, not to whatever is typed now
     if (ref && dt_band == DT_BAND_CUSTOM && (ref->f0 != frequency0 || ref->f1 != frequency1)) { ref = NULL; U.cmp_seq = 0; }
 #endif
+#ifdef DT_LITEVNA
+    dt_set_keys("MENU", dt_hold ? "RESUME" : "HOLD", ref ? "CLEAR" : "BAND", DT_KEY_UP);   // HOLD sits second on every screen that sweeps
+#else
     dt_set_keys("MENU", DT_KEY_DOWN, ref ? "CLEAR" : "BAND", DT_KEY_UP);
+#endif
     M.keys[4] = M.uncal ? "CAL" : "SAVE";
     if (ref) {
       static char title[16], lbl[24];          // "COMPARE #65535"
@@ -1260,7 +1268,7 @@ static void dt_build_model(void) {
       }
       M.note = "Jog moves the marker. Push: pick a band";
 #ifdef DT_BAND_PICK
-      dt_set_keys("BACK", DT_KEY_DOWN, "BAND", "FILTER");   // BAND = the list of bands, as everywhere; the arrows are not drawn
+      dt_set_keys("BACK", dt_hold ? "RESUME" : "HOLD", "BAND", "FILTER");   // BAND = the list of bands, as everywhere; no arrows
 #else
       dt_set_keys("BACK", DT_KEY_DOWN, DT_KEY_UP, "FILTER");
 #endif
@@ -1305,6 +1313,7 @@ static void dt_build_model(void) {
     dt_set_keys(U.chart_adv ? "BACK" : "MENU", DT_KEY_DOWN, DT_KEY_UP, "CHART");
 #ifdef DT_BAND_PICK
     M.keys[4] = "BAND";
+    M.keys[2] = dt_hold ? "RESUME" : "HOLD";         // the charts' third key (the arrows are not drawn)
 #endif
     break;
   }
@@ -3391,7 +3400,11 @@ static void dt_key(int k) {
   switch (U.view) {
   case V_CHECK:                                    // MENU, down, BAND or CLEAR, up, SAVE or CAL
     if (k == 0) dt_go(V_MENU, M_CHECK);
+#ifdef DT_LITEVNA
+    if (k == 1) dt_hold_toggle();
+#else
     if (k == 1) dt_band_step(-1);
+#endif
     if (k == 2) {
       if (U.cmp_seq) { U.cmp_seq = 0; U.dirty = true; }   // CLEAR the saved curve
       else dt_go(V_GROUPS, 0);
@@ -3506,7 +3519,7 @@ static void dt_key(int k) {
       else if (U.s21_need) dt_s21_fix(V_CHART);
 #ifdef DT_BAND_PICK
       else if (k == 2) dt_pick_start();
-      else if (k == 1) { dt_band_step(-1); U.mk_set = 0; dt_s21_setup(); }
+      else if (k == 1) dt_hold_toggle();
 #else
       else if (k == 1 || k == 2) { dt_band_step(k == 1 ? -1 : 1); U.mk_set = 0; dt_s21_setup(); }
 #endif
@@ -3517,7 +3530,11 @@ static void dt_key(int k) {
 #endif
     if (k == 0) dt_back();
     if (k == 1) { dt_band_step(-1); U.mk_set = 0; }
+#ifdef DT_BAND_PICK
+    if (k == 2) dt_hold_toggle();
+#else
     if (k == 2) { dt_band_step(1); U.mk_set = 0; }
+#endif
     if (k == 3) { U.chart = (U.chart + 1) % DT_CHART_COUNT; U.dirty = true; }
 #ifdef DT_BAND_PICK
     if (k == 4) dt_pick_start();
@@ -3627,6 +3644,15 @@ static void dt_help_open(void) {
   dt_go(V_HELP, 0);
 }
 
+#ifdef DT_LITEVNA
+// HOLD: stop sweeping and keep the last sweep on the screen, so a reading can be read in peace (or a photo taken).
+// Only with a sweep on the screen; whatever changes what is swept, or leaving the screen, ends it.
+static void dt_hold_toggle(void) {
+  if (!dt_hold && !U.have) return;
+  dt_hold ^= 1;
+  U.dirty = true;
+}
+#endif
 static void dt_touch(int lx, int ly) {
   int x, y;
   dt_touch_to_portrait(lx, ly, &x, &y);
@@ -3683,6 +3709,9 @@ static void dt_touch(int lx, int ly) {
     dt_mode_cycle(1);
     U.dirty = true;
   }
+#ifdef DT_LITEVNA
+  if (U.view == V_CHART && y >= DT_STATUS_H && y < DT_CHART_Y) { dt_hold_toggle(); return; }   // tap the marker card: the same as the HOLD key
+#endif
   if (U.view == V_TUNE && y < DT_STATUS_H + 100) dt_go(V_MENU, M_TUNE);
   if (U.view == V_TUNE && y >= DT_STATUS_H + 100 && y < DT_STATUS_H + 100 + DT_CHECK_ROW_H) {   // tap FREQUENCY: type it
     dt_kp_open();
