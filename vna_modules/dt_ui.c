@@ -958,7 +958,11 @@ static void dt_build_model(void) {
 #endif
     M.n_items = DT_CAL_PRESETS;
     if (dt_band >= 0) { M.items[DT_CAL_PRESETS].label = "This band only"; M.items[DT_CAL_PRESETS].value = dt_bands[dt_band].name; M.n_items = DT_CAL_PRESETS + 1; }
+#ifdef DT_LITEVNA
+    M.note = "Pick a range, then press START. You need the OPEN, SHORT and LOAD from the kit. About a minute.";
+#else
     M.note = "You need the OPEN, SHORT and LOAD from the kit. Takes about a minute, and every band in the range is then ready to measure.";
+#endif
 #ifdef DT_CAL_EVERYTHING
     M.items[DT_CAL_WIDE].label = "Everything";
     if (U.sel == DT_CAL_WIDE)
@@ -972,6 +976,25 @@ static void dt_build_model(void) {
       if (U.sel == i)
         M.note = i == DT_CAL_WIDE ? "Calibrated on this unit. DipStick uses it only where none of the others reaches."
                                   : "Calibrated on this unit. Do it again after you change cables or adapters.";
+    }
+#endif
+#ifdef DT_LITEVNA
+    if (U.sel < DT_CAL_WIDE) {                     // the way to pick, and which bands the marked range holds (from the band table)
+      static char cn[200];
+      char *p = dt_cat(cn, "Pick a range, then press START. It covers: ");
+      int first = 1, more = 0;
+      for (int b = 0; b < DT_BAND_COUNT; b++) {
+        if (dt_band_lo(b) < dt_cal_ranges[U.sel].lo || dt_band_hi(b) > dt_cal_ranges[U.sel].hi) continue;
+        if ((size_t)(p - cn) + strlen(dt_bands[b].name) + 34 > sizeof cn) { more = 1; break; }
+        if (!first) p = dt_cat(p, ", ");
+        p = dt_cat(p, dt_bands[b].name); first = 0;
+      }
+      if (more) p = dt_cat(p, ", ...");
+      p = dt_cat(p, ".");
+#ifdef DT_CAL_EVERYTHING
+      if (dt_cal_row_slot(U.sel) >= 0) dt_cat(p, " Calibrated on this unit.");
+#endif
+      M.note = cn;
     }
 #endif
     if (U.cal_armed) {                             // dt_cal_start(): another band uses the calibration it would replace
@@ -2348,6 +2371,17 @@ static void dt_thru_measure(void) {
   dt_thru_leave();
 }
 
+#ifdef DT_LITEVNA
+// The row of Calibrate that holds the band in use: the range that reaches it, else This band only
+// (first row with no band yet)
+static int dt_cal_sel_for_band(void) {
+  if (dt_band < 0) return 0;
+  for (int i = 0; i < DT_CAL_WIDE; i++)
+    if (dt_band_lo(dt_band) >= dt_cal_ranges[i].lo && dt_band_hi(dt_band) <= dt_cal_ranges[i].hi) return i;
+  return DT_CAL_SEL_BAND;
+}
+#endif
+
 // What a PORT 2 screen cannot work without: the THRU step, or first a calibration for the band
 static void dt_s21_fix(uint8_t view) {
   if (U.s21_need == 1) { dt_thru_open(view); return; }
@@ -3056,7 +3090,11 @@ static void dt_select(void) {
       case M_TUNE:     dt_tune_open(); break;
       case M_CABLE:    dt_go(V_CABLE, 0); break;
       case M_SAVED:    U.del_armed = 0; { int n = dt_saved_count(); dt_go(V_SAVED, n ? n - 1 : 0); } break;
+#ifdef DT_LITEVNA
+      case M_CAL:      dt_go(V_CAL_SETUP, dt_cal_sel_for_band()); break;   // the range of the band in use is marked, as CAL on Antenna Check does
+#else
       case M_CAL:      dt_go(V_CAL_SETUP, 0); break;
+#endif
       case M_SETTINGS: dt_go(V_SETTINGS, 0); break;
       case M_SWR:      U.chart_adv = 0; dt_chart_open(DT_CHART_SWR); break;
       case M_ADV:      dt_go(V_ADV, 0); break;
