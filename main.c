@@ -139,7 +139,7 @@ const char *info_about[]={
   "Licensed under GPL.",
   "  https://github.com/DiSlord/NanoVNA-D",
 #ifdef __DT_LITE__
-  "Dude Tested edition: DipStick " DT_LITE_VERSION VNA_SHELL_NEWLINE_STR
+  "Dude Tested edition: DipStick " DT_LITE_VERSION DT_LITE_OPTION VNA_SHELL_NEWLINE_STR
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #elif defined(__DT_ANALYZER__)
   // one entry, two lines: every entry of this table costs fixed RAM, and the H4 has none to spare
@@ -3652,8 +3652,8 @@ int main(void)
  */
 #ifdef __USE_SD_CARD__
   disk_initialize(0);
-#elif defined(DT_LITE_SMITH)
-  sd_card_to_spi_mode();       // the same switch, in the build with no SD card support (issue #180)
+#elif defined(DT_LITE_SMITH) || defined(DT_LITE_CHOKE)
+  sd_card_to_spi_mode();       // the same switch, in builds with no SD card support (issue #180)
 #endif
 
 /*

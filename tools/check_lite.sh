@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # DipStick Lite build check: size report, free flash and RAM, and the symbol
 # contract in tools/lite_symbols.txt. Run after `make TARGET=F072`.
-#   tools/check_lite.sh [build/H.elf]
+#   tools/check_lite.sh [build/H.elf [more symbol rules]]
 # Exits non-zero if a symbol rule is broken. Writes a Markdown summary to
 # $GITHUB_STEP_SUMMARY when that is set (GitHub Actions).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ELF=${1:-build/H.elf}
+RULES=(tools/lite_symbols.txt ${2:+"$2"})
 MAP=${ELF%.elf}.map
 NM=arm-none-eabi-nm
 [ -f "$ELF" ] && [ -f "$MAP" ] || { echo "no $ELF / $MAP: build with make TARGET=F072 first"; exit 2; }
@@ -55,7 +56,7 @@ while read -r line; do
   if grep -qx -- "$name" <<<"$syms"; then have=1; else have=0; fi
   if [ "$want" = "+" ] && [ $have = 0 ]; then echo "FAIL missing: $name"; fails=$((fails + 1)); fi
   if [ "$want" = "-" ] && [ $have = 1 ]; then echo "FAIL should be gone: $name"; fails=$((fails + 1)); fi
-done < tools/lite_symbols.txt
+done < <(cat "${RULES[@]}")
 # spi_buffer is also used as float[] (time domain FFT) and holds FatFs's work area: on the
 # Cortex-M0 a word store to it faults unless it is word aligned (#218)
 spi=$($NM "$ELF" | awk '$3 == "spi_buffer" {print $1}')

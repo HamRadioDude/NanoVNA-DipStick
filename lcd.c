@@ -1696,9 +1696,9 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
 #endif
   return res;
 }
-#elif defined(DT_LITE_SMITH)
+#elif defined(DT_LITE_SMITH) || defined(DT_LITE_CHOKE)
 //*****************************************************
-//* DipStick Lite Smith build: no SD card support
+//* DipStick Lite optional builds (SMITH=1 / CHOKE=1): no SD card support
 //*****************************************************
 // A card in the slot starts up in SD mode, where it can answer on the lines it
 // shares with the screen and corrupt what the screen is sent (issue #180: the

@@ -268,6 +268,11 @@ endif
 ifeq ($(SMITH),1)
  UDEFS+= -DDT_LITE_SMITH
 endif
+# DipStick Lite with Choke Check (PORT 2) and no SD card support: make TARGET=F072 CHOKE=1
+# Off by default; the project does not build, release or support this option (see CONTRIBUTING.md).
+ifeq ($(CHOKE),1)
+ UDEFS+= -DDT_LITE_CHOKE
+endif
 #Enable if use RTC and need auto select source LSE or LSI
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 # DipStick debug build (crash screen + dtlog): make TARGET=F303 DT_DEBUG=1

@@ -110,7 +110,9 @@ jobs:
               -o import_test import_test.c -lm
           ./import_test
 
+      # Also runs the CHOKE=1 simulator. !cancelled(): a step before it that fails does not hide the result
       - name: Host unit tests (DSP, printf, analyzer) and ARG_F check
+        if: ${{ !cancelled() }}
         run: tools/host_tests.sh
 
       - name: Build NanoVNA-F V3 host tuning check (v3check)
@@ -132,6 +134,29 @@ jobs:
 
       - name: Build DipStick Lite debug image (dtlog, dtstack)
         run: make -j"$(nproc)" TARGET=F072 DT_DEBUG=1 BUILDDIR=build_dbg
+
+      - name: Build DipStick Lite with Choke Check (CHOKE=1)
+        if: ${{ !cancelled() }}
+        run: |
+          # Optional build (off by default, drops SD card support like SMITH=1).
+          # Built here so the option cannot rot untested; not released by the project.
+          make -j"$(nproc)" TARGET=F072 CHOKE=1 BUILDDIR=build_choke
+          tools/check_lite.sh build_choke/H.elf tools/lite_symbols_nosd.txt
+          make -j"$(nproc)" TARGET=F072 SMITH=1 CHOKE=1 BUILDDIR=build_smith_choke
+          tools/check_lite.sh build_smith_choke/H.elf tools/lite_symbols_nosd.txt
+
+      - name: With the options off, the released files are byte for byte the same (SHA-256)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          # For a pull request that changes Choke Check's code: HEAD is its merge into the base, HEAD^1.
+          # One that also changes the released firmware fails here: make that a pull request of its own.
+          set -o pipefail
+          git fetch -q --no-tags --depth=2 origin "$GITHUB_SHA"
+          if git diff --quiet -G'CHOKE|l_ck_|L_CK_' HEAD^1 HEAD -- Makefile '*.c' '*.h' ':!tools'; then
+            echo "Choke Check's code is not changed here: nothing to compare"
+          else
+            tools/check_option_off.sh HEAD^1 HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Build NanoVNA-F V2 (Rev.D, Rev.C), F V3, and NanoVNA-F firmware
         run: |

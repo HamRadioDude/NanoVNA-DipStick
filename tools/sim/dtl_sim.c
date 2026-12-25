@@ -49,6 +49,9 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define CALSTAT_ED 0x01
 #define CALSTAT_ES 0x20
 #define CALSTAT_ER 0x40
+#define CALSTAT_THRU  0x08
+#define CALSTAT_ISOLN 0x10
+#define CALSTAT_ET    0x80
 #define REDRAW_PLOT 0x01
 #define REDRAW_ALL  0x02
 #define UI_NORMAL 0
@@ -296,26 +299,65 @@ static double complex raw_reading(int part, double f) {
   return raw_scale * (gain * part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9) + 0.02);
 }
 
+// PORT 2 (Choke Check): what joins it to PORT 1 through two test leads (p2_lead of delay of
+// their own). Nothing (leads apart), the leads joined, a ferrite choke (L, C and R in parallel:
+// about 4.5 k ohm at 10.3 MHz) or a plain resistor. Raw S21: 0.9 gain, the internal path delay,
+// and leakage from PORT 1 that rises with frequency (p2_leak at low frequency). raw_scale (a weak
+// unit, issue #45) is taken to shrink PORT 2's reading as much as PORT 1's.
+enum { P2_APART, P2_JOINED, P2_CHOKE, P2_RES };
+static int p2 = P2_APART;
+static double ck_l = 60e-6, ck_c = 4e-12, ck_rp = 4500, ck_r = 1000, p2_lead = 0.8e-9, p2_leak = 3e-4;
+static double complex p2_z(double f) {               // the part's impedance
+  if (p2 == P2_RES) return ck_r;
+  double w = 2 * M_PI * f;
+  return 1.0 / (1.0 / (I * w * ck_l) + I * w * ck_c + 1.0 / ck_rp);
+}
+static double complex p2_s21(double f) {             // true S21 between the clip ends
+  return p2 == P2_APART ? 0 : p2 == P2_JOINED ? 1 : 100.0 / (100.0 + p2_z(f));
+}
+static double complex p2_raw(double f) {
+  double complex leak = p2_leak * (1 + f / 1e8) * cexp(I * 0.7);
+  return raw_scale * (0.9 * p2_s21(f) * cexp(-I * 2 * M_PI * f * (1.5e-9 + p2_lead)) + leak);
+}
 static int glitch;
 static void sim_sweep(void) {
+  bool s21cal = (cal_status & CALSTAT_APPLY) && (cal_status & CALSTAT_ET) &&
+                cal_frequency0 == frequency0 && cal_frequency1 == frequency1 && cal_sweep_points == sweep_points;
   for (int i = 0; i < sweep_points; i++) {
     double f = getFrequency(i);
     double complex g = (cal_status & CALSTAT_APPLY) ? part_gamma(attached, f) : raw_reading(attached, f);
     if (glitch && sweep_points > 50 && (i == 23 || i == 117)) g = -g;   // one-point spikes, as at a generator mode change
     measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
+    // PORT 2 as main.c's apply_CH1_error_term: (S21 - EX) * ET, ET kept inverted
+    double complex t = p2_raw(f);
+    if (s21cal) t = (t - (cal_data[CAL_ISOLN][i][0] + I * cal_data[CAL_ISOLN][i][1])) * (cal_data[CAL_THRU][i][0] + I * cal_data[CAL_THRU][i][1]);
+    measured[1][i][0] = creal(t); measured[1][i][1] = cimag(t);
   }
 }
 static void cal_collect(int type) {
   if (cal_frequency0 != frequency0 || cal_frequency1 != frequency1 || cal_sweep_points != sweep_points) {
     cal_status = 0; cal_frequency0 = frequency0; cal_frequency1 = frequency1; cal_sweep_points = sweep_points;
   }
+  // PORT 2's two (main.c: THRU clears ET, both clear APPLY and set their own flag)
+  if (type == CAL_THRU) cal_status = (cal_status & ~(CALSTAT_ET | CALSTAT_APPLY)) | CALSTAT_THRU;
+  if (type == CAL_ISOLN) cal_status = (cal_status & ~CALSTAT_APPLY) | CALSTAT_ISOLN;
   for (int i = 0; i < sweep_points; i++) {
-    double complex g = raw_reading(attached, getFrequency(i));
+    double complex g = type >= CAL_THRU ? p2_raw(getFrequency(i)) : raw_reading(attached, getFrequency(i));
     cal_data[type][i][0] = creal(g); cal_data[type][i][1] = cimag(g);
   }
   sim_now += 800;
 }
-static void cal_done(void) { cal_status |= CALSTAT_APPLY; }
+static void cal_done(void) {
+  if (cal_status & CALSTAT_THRU) {                   // main.c: EX 0 without ISOLN; ET = 1 / (THRU - EX), in THRU's place
+    for (int i = 0; i < cal_sweep_points; i++) {
+      if (!(cal_status & CALSTAT_ISOLN)) cal_data[CAL_ISOLN][i][0] = cal_data[CAL_ISOLN][i][1] = 0;
+      double complex et = 1.0 / ((cal_data[CAL_THRU][i][0] - cal_data[CAL_ISOLN][i][0]) + I * (cal_data[CAL_THRU][i][1] - cal_data[CAL_ISOLN][i][1]));
+      cal_data[CAL_THRU][i][0] = creal(et); cal_data[CAL_THRU][i][1] = cimag(et);
+    }
+    cal_status = (cal_status & ~CALSTAT_THRU) | CALSTAT_ET;
+  }
+  cal_status |= CALSTAT_APPLY;
+}
 static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
   set_sweep_points(points); set_sweep_frequency(ST_START, lo); set_sweep_frequency(ST_STOP, hi); sim_sweep();
 }
@@ -381,6 +423,11 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
 }
 #define plot_printf snprintf
 #define DT_LITE_VERSION "Lite 0.9"
+#ifdef DT_LITE_CHOKE
+#define DT_LITE_OPTION "-choke"
+#else
+#define DT_LITE_OPTION ""
+#endif
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
 #define main dt_unused_main
@@ -843,7 +890,7 @@ int main(int argc, char **argv) {
   }
   // issue #97: the settings live under Settings, as on the H4
   for (int g = 0; g < 4 && L.view != LV_MENU; g++) long_push();
-  expect("main menu: the screens, Calibrate, then Settings", l_list_len() == LM_MAIN_N && !strcmp(l_menu_label(LM_MAIN_N - 1), "Settings") && LM_MAIN_N <= L_ROWS + 1);
+  expect("main menu: the screens, Calibrate, then Settings", l_list_len() == LM_MAIN_N && !strcmp(l_menu_label(LM_MAIN_N - 1), "Settings") && LM_MAIN_N <= 2 * L_ROWS);
   L.sel = LM_SET; push(); expect("Settings opens its own list", L.view == LV_SETTINGS && L.sel == 0 && l_list_len() == LM_SET_N);
   expect("Settings lists Generator to About", !strcmp(l_set_label(0), "Generator") && !strcmp(l_set_label(LM_SET_N - 1), "About"));
   long_push(); expect("long push in Settings: the main menu, on Settings", L.view == LV_MENU && L.sel == LM_SET);
@@ -945,8 +992,8 @@ int main(int argc, char **argv) {
     l_open_band(5); l_go(LV_CHECK, 0); loop_once(); loop_once();   // its SWR graph reaches into that strip
     long_push(); expect("back on the menu", L.view == LV_MENU);
     int ink = 0; for (int y = y0; y < L_KEYS_Y; y++) for (int x = 0; x < L_W; x++) if (fb[y][x][0] | fb[y][x][1] | fb[y][x][2]) ink++;
-#ifdef DT_LITE_SMITH
-    expect("under the list: only MORE BELOW (Settings is the ninth row on the Smith build, issue #118)", ink > 0 && LM_MAIN_N > L_ROWS);
+#if defined(DT_LITE_SMITH) || defined(DT_LITE_CHOKE)
+    expect("under the list: only MORE BELOW (Settings is below the first page, issue #118)", ink > 0 && LM_MAIN_N > L_ROWS);
     { L.sel = LM_MAIN_N - 1; L.dirty = true; l_render();
       expect("at the last row the list has scrolled and Settings is on screen", L.top == LM_MAIN_N - L_ROWS && L.sel == LM_SET);
       screen("menu_more_above"); L.sel = 0; L.top = 0; L.dirty = true; l_render(); }
@@ -1063,6 +1110,9 @@ int main(int argc, char **argv) {
 #ifdef DT_LITE_SMITH
     WAYOUT("Smith Chart",            l_go(LV_SMITH, 0),                                    "MENU", L.view == LV_MENU && L.sel == LM_SMITH);
 #endif
+#ifdef DT_LITE_CHOKE
+    WAYOUT("Choke Check",            l_ck_open(),                                          "MENU", L.view == LV_MENU && L.sel == LM_CHOKE);
+#endif
 #undef WAYOUT
     L.cx_step = 0; l_go(LV_MENU, 0);
   }
@@ -1161,6 +1211,16 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 3; i++) loop_once();
     jog(1); for (int i = 0; i < 3; i++) loop_once();
     expect("Smith chart: the jog starts sweeping again on its band", (sweep_mode & SWEEP_ENABLE) && sweep_points == pts && L.have);
+#endif
+#ifdef DT_LITE_CHOKE
+    long_push(); L.sel = LM_CHOKE; push(); loop_once();
+    p2 = P2_JOINED; keyl("ZERO"); loop_once();
+    sim_cmd_scan(143100000, 143100000, 21);
+    for (int i = 0; i < 3; i++) loop_once();
+    jog(1); for (int i = 0; i < 3; i++) loop_once();
+    expect("Choke Check: resuming after PC scan resets span and asks for a fresh ZERO",
+           (sweep_mode & SWEEP_ENABLE) && L.view == LV_CHOKE && !(l_ck_st & L_CK_ZERO) && frequency0 == l_ck_spans[l_ck_sp].lo && frequency1 == l_ck_spans[l_ck_sp].hi);
+    p2 = P2_APART;
 #endif
     attached = PART_ANTENNA; l_go(LV_MENU, 0);
   }
@@ -1307,6 +1367,150 @@ int main(int argc, char **argv) {
     keyl("MHz"); expect("second press: replaced", L.view == LV_CHECK && slots[L_CUSTOM_SLOT]._reserved == DT_CAL_CUSTOM && dt_custom_lo == 50000000U);
     l_go(LV_MENU, 0);
   }
+#ifdef DT_LITE_CHOKE
+  printf("19. Choke Check (CHOKE=1): fixture ZERO in RAM, |Z|, R + jX, ISOLN, lead checks, stars\n");
+  {
+    properties_t keep_slots[SAVEAREA_MAX]; bool keep_used[SAVEAREA_MAX];
+    memcpy(keep_slots, slots, sizeof slots); memcpy(keep_used, slot_used, sizeof slot_used);
+    int saves = config_saves, band = dt_band;
+    uint16_t st0 = cal_status;
+    char t[140];
+#define CK_ERR(i) ({ float r_, x_; l_ck_zi((i), &r_, &x_); cabs((r_ + I * x_) - p2_z(getFrequency(i))) / cabs(p2_z(getFrequency(i))); })
+    l_go(LV_MENU, 0); L.sel = LM_CHOKE; l_render(); screen("menu_choke");
+    expect("the menu lists Choke Check, on PORT 2", !strcmp(l_menu_label(LM_CHOKE), "Choke Check") && !strcmp(l_menu_value(LM_CHOKE), "PORT 2"));
+    push(); loop_once();
+    expect("Choke Check opens on the ZERO step, raw (no calibration in use)", L.view == LV_CHOKE && !(l_ck_st & L_CK_ZERO) && !(cal_status & CALSTAT_APPLY));
+    screen("choke_zero");
+    p2 = P2_APART; keyl("ZERO");
+    expect("ZERO with the leads apart: nothing gets through, not zeroed", l_ck_warn == L_CK_W_NOSIG && !(l_ck_st & L_CK_ZERO));
+    screen("choke_zero_no_signal");
+    // ISOLN with leads still joined is refused
+    p2 = P2_JOINED; keyl("ISOLN");
+    expect("ISOLN with leads still joined is refused", l_ck_warn == L_CK_W_JOIN && !(l_ck_st & L_CK_ISOLN));
+    screen("choke_isoln_joined");
+    // Weak unit (issue #45): raw signal is ~0.085 (< 0.25)
+    raw_scale = 0.094; p2 = P2_JOINED;
+    snprintf(t, sizeof t, "a weak unit's joined leads read %.3f raw: 0.25 would refuse them", cabs(p2_raw(14e6)));
+    expect(t, cabs(p2_raw(14e6)) < 0.25);
+    // Weak unit: if ISOLN is accidentally taken with joined leads, ZERO catches THRU == ISOLN
+    keyl("ISOLN"); expect("weak unit joined ISOLN under -20 dB raw passes step 1", (l_ck_st & L_CK_ISOLN) != 0);
+    keyl("ZERO"); expect("ZERO catches THRU matching ISOLN and clears bad ISOLN", l_ck_warn == L_CK_W_SAME && !(l_ck_st & (L_CK_ZERO | L_CK_ISOLN)));
+    screen("choke_zero_matched_isoln");
+    // The other way round, ISOLN joined and then ZERO apart: the difference is large, but nothing gets through
+    keyl("ISOLN"); p2 = P2_APART; keyl("ZERO");
+    expect("weak unit, ISOLN joined then ZERO apart: refused, not zeroed", l_ck_warn == L_CK_W_NOSIG && !(l_ck_st & L_CK_ZERO));
+    p2 = P2_JOINED; keyl("ZERO");
+    expect("...and joining the leads then finds the bad ISOLN", l_ck_warn == L_CK_W_SAME && !(l_ck_st & (L_CK_ZERO | L_CK_ISOLN)));
+    keyl("ZERO"); expect("the weak unit's joined leads zero cleanly", !l_ck_warn && (l_ck_st & L_CK_ZERO));
+    l_ck_span(); p2 = P2_APART; keyl("ZERO"); expect("the weak unit with the leads apart is still refused", l_ck_warn == L_CK_W_NOSIG && !(l_ck_st & L_CK_ZERO));
+    raw_scale = 1.0;
+    p2 = P2_JOINED; keyl("ZERO");
+    expect("ZERO with the leads joined: zeroed in RAM (THRU as ET, calibration applied)",
+           !l_ck_warn && (l_ck_st & L_CK_ZERO) && (cal_status & (CALSTAT_APPLY | CALSTAT_ET)) == (CALSTAT_APPLY | CALSTAT_ET));
+    expect("nothing saved by the ZERO", !memcmp(keep_slots, slots, sizeof slots) && config_saves == saves);
+    // A raw sweep that completed just before the ZERO key: its redraw must not show the raw THRU as a reading
+    l_ck_span(); dt_sweep_fresh = true; l_ck_zero(); dt_ui_draw(REDRAW_PLOT);
+    expect("no reading until a zeroed sweep has completed", (l_ck_st & L_CK_ZERO) && !L.have && L.mode == 1);
+    loop_once();
+    expect("the leads still joined: asks for the choke", L.mode == 4);
+    screen("choke_put_choke");
+    // Ferrite choke: 60 uH, 4 pF, 4.5 k ohm (peak ~4.5 k ohm at 10.27 MHz)
+    p2 = P2_CHOKE;
+    loop_once();
+    expect("live choke readings shown", L.mode == 3 && L.have);
+    screen("choke_reading");
+    live_check("Choke Check");
+    { int n = sweep_points, ip = 0; float zp = 0, worst = 0;
+      for (int i = 0; i < n; i++) { float z = l_ck_zabs(i); if (z > zp) { zp = z; ip = i; } float e = CK_ERR(i); if (e > worst) worst = e; }
+      double f0 = 1 / (2 * M_PI * sqrt(ck_l * ck_c));
+      snprintf(t, sizeof t, "peak %.0f ohm at %.2f MHz (part: %.0f at %.2f), worst point %.1f%% off", zp, getFrequency(ip) / 1e6, ck_rp, f0 / 1e6, worst * 100);
+      expect(t, fabs(zp - ck_rp) < 0.03 * ck_rp && fabs(getFrequency(ip) - f0) < 0.03 * f0 && worst < 0.05);
+      float r, x; l_ck_zi(l_ck_index(3000000), &r, &x);
+      float r2, x2; l_ck_zi(l_ck_index(25000000), &r2, &x2);
+      float r3, x3; l_ck_zi(ip, &r3, &x3);
+      snprintf(t, sizeof t, "X sign: %+.0f at 3 MHz (inductive), %+.0f at 25 MHz (capacitive); R %.0f, X %+.0f at peak", x, x2, r3, x3);
+      expect(t, x > 0 && x2 < 0 && r3 >= fabsf(x3));
+      // Unzeroed lead delay rotates R into X and triggers negative-R lead check at high phase rotation
+      float re = measured[1][ip][0], im = measured[1][ip][1];
+      double complex raw = p2_raw(getFrequency(ip));
+      measured[1][ip][0] = creal(raw) / 0.9; measured[1][ip][1] = cimag(raw) / 0.9;
+      float rr, xr; l_ck_zi(ip, &rr, &xr);
+      measured[1][ip][0] = re; measured[1][ip][1] = im;
+      snprintf(t, sizeof t, "unzeroed, peak reads %.0f %+.0fj (zeroed %.0f %+.0fj): lead delay turns R into X", rr, xr, r3, x3);
+      expect(t, fabsf(xr - x3) > 0.1f * zp);
+      // Synthetic negative-R reading (over-long / unzeroed leads) flags LEADS?
+      expect("negative R above noise floor flags leads?", l_ck_leads_bad(-400.0f, 300.0f, -20.0f));
+      expect("passive resistive choke does not flag leads?", !l_ck_leads_bad(r3, x3, l_ck_db(ip)));
+      expect("noise floor below -40 dB does not false-flag leads?", !l_ck_leads_bad(-400.0f, 300.0f, -55.0f));
+    }
+    // Jog moves marker, tap on graph moves marker
+    { int m0 = L.marker; jog(1); expect("the jog moves the marker", L.marker == m0 + 2);
+      tap(L_CHART_X + 10, L_CK_GY + 40); expect("a tap on the graph puts the marker there", L.marker < 10); }
+    keyl("TABLE"); expect("TABLE: one row per band", L.mode == 2); screen("choke_table");
+    live_check("Choke Check table");
+    keyl("GRAPH"); expect("GRAPH: back to the readings", L.mode == 3);
+    // ISOLN: a 10 k ohm part with 10x leakage reads wrong without it, accurate with it
+    { double lk = p2_leak; p2_leak = 3e-3; p2 = P2_RES; ck_r = 10000;
+      keyl("ZERO"); expect("ZERO again: back to the first step", !(l_ck_st & L_CK_ZERO));
+      p2 = P2_JOINED; keyl("ZERO"); p2 = P2_RES; loop_once();
+      float worst = 0; for (int i = 0; i < sweep_points; i++) { float e = CK_ERR(i); if (e > worst) worst = e; }
+      keyl("ZERO"); p2 = P2_APART; keyl("ISOLN");
+      expect("ISOLN taken, leads apart", (l_ck_st & L_CK_ISOLN) && !(l_ck_st & L_CK_ZERO)); screen("choke_isoln_taken");
+      p2 = P2_JOINED; keyl("ZERO"); p2 = P2_RES; loop_once();
+      float worst2 = 0; for (int i = 0; i < sweep_points; i++) { float e = CK_ERR(i); if (e > worst2) worst2 = e; }
+      snprintf(t, sizeof t, "10 k ohm with strong leakage: %.0f%% off without ISOLN, %.1f%% with it", worst * 100, worst2 * 100);
+      expect(t, worst > 0.10f && worst2 < 0.02f);
+      p2_leak = lk; ck_r = 1000; }
+    // Spans: HF+6m, VHF/UHF, and back to HF
+    keyl("SPAN"); expect("SPAN: HF+6m, a new ZERO needed", l_ck_sp == 1 && !(l_ck_st & L_CK_ZERO) && frequency1 == 54000000);
+    p2 = P2_JOINED; keyl("ZERO"); p2 = P2_CHOKE; loop_once(); keyl("TABLE"); screen("choke_hf6m_table"); keyl("GRAPH");
+    keyl("SPAN"); expect("SPAN: VHF/UHF", l_ck_sp == 2 && frequency0 == 50000000 && frequency1 == 450000000);
+    p2 = P2_JOINED; keyl("ZERO"); p2 = P2_RES; ck_r = 200; loop_once();
+    { float worst = 0; for (int i = 0; i < sweep_points; i++) { float e = CK_ERR(i); if (e > worst) worst = e; }
+      snprintf(t, sizeof t, "VHF/UHF: 200 ohm reads within %.1f%%", worst * 100); expect(t, worst < 0.03f); }
+    screen("choke_vhf");
+    keyl("TABLE"); screen("choke_vhf_table"); keyl("GRAPH");
+    keyl("SPAN"); expect("SPAN: round to HF", l_ck_sp == 0 && frequency1 == 30000000);
+    ck_r = 1000;
+    // Rating: DT-2.0 dB scale judged by rounded whole dB, ohm & dB formatting caps
+    { static const float db[] = {-34.0f, -33.0f, -32.6f, -31.0f, -30.0f, -29.8f, -29.4f, -25.0f, -20.0f, -10.0f, -5.0f};
+      static const int want[] = {5, 5, 5, 4, 4, 4, 3, 3, 2, 1, 0};
+      int ok = 1; for (unsigned i = 0; i < sizeof db / sizeof *db; i++) ok &= l_ck_stars(db[i]) == want[i];
+      expect("stars: DT-2.0 scale (33/30/25/20/10 dB down, rounded whole dB)", ok);
+      char b[16]; l_fmt_ohm(b, sizeof b, 3062); int a = !strcmp(b, "3.1k");
+      l_fmt_ohm(b, sizeof b, 640); a &= !strcmp(b, "640"); l_fmt_ohm(b, sizeof b, 199.7f); a &= !strcmp(b, "200");
+      l_fmt_ohm(b, sizeof b, 999.8f); a &= !strcmp(b, "1.0k"); l_fmt_ohm(b, sizeof b, 12000); a &= !strcmp(b, ">10k");
+      expect("ohms shown as 200, 640, 1.0k, 3.1k, >10k", a);
+      l_ck_fmt_db(b, sizeof b, -29.8f); a = !strcmp(b, "-30 dB");
+      l_ck_fmt_db(b, sizeof b, -65.0f); a &= !strcmp(b, "<-60 dB");
+      expect("dB shown rounded and capped at <-60 dB (as DT-2.0)", a); }
+    // 3 k ohm resistor: -29.8 dB rounds to -30 dB -> 4 stars (matches DT-2.0 "30 dB is about 3 k ohm")
+    p2 = P2_JOINED; if (l_ck_st & L_CK_ZERO) keyl("ZERO");
+    keyl("ZERO"); p2 = P2_RES; ck_r = 3000;
+    loop_once();
+    { float d = l_ck_db(L.marker), z = l_ck_zabs(L.marker);
+      snprintf(t, sizeof t, "a 3 k ohm resistor: %.0f ohm, %.1f dB (%d dB), %d stars", z, d, l_ck_dbr(d), l_ck_stars(d));
+      expect(t, fabsf(z - 3000) < 60 && l_ck_dbr(d) == -30 && l_ck_stars(d) == 4); }
+    screen("choke_3k");
+    ck_r = 1000;
+    // Leaving: saved calibration restored, nothing written to flash
+    keyl("MENU");
+    expect("MENU: back to the menu on Choke Check", L.view == LV_MENU && L.sel == LM_CHOKE);
+    expect("the band's calibration is back (no THRU, not the zero)", dt_band == band && cal_status == st0 && !(cal_status & CALSTAT_ET));
+    expect("no calibration slot or setting was written", !memcmp(keep_slots, slots, sizeof slots) && !memcmp(keep_used, slot_used, sizeof slot_used) && config_saves == saves);
+    // With no saved calibration at all, the zero does not stay behind as one
+    { int8_t b = dt_band; bool u[SAVEAREA_MAX]; memcpy(u, slot_used, sizeof u);
+      for (int i = 0; i < SAVEAREA_MAX; i++) { slot_used[i] = false; slots[i]._cal_status = 0; }
+      dt_band = -1; cal_status = 0;
+      L.sel = LM_CHOKE; push(); p2 = P2_JOINED; keyl("ZERO");
+      expect("zeroed with nothing calibrated", (l_ck_st & L_CK_ZERO) && (cal_status & CALSTAT_APPLY));
+      long_push(); expect("leaving: nothing calibrated in RAM either", L.view == LV_MENU && cal_status == 0);
+      memcpy(slots, keep_slots, sizeof slots); memcpy(slot_used, u, sizeof slot_used); dt_band = b;
+      if (dt_band >= 0) dt_select_band(dt_band); }
+    p2 = P2_APART;
+#undef CK_ERR
+  }
+#endif
   { char m[128]; snprintf(m, sizeof m, "every character drawn is in its font (missing: \"%s\")", l_missing_ch);
     expect(m, l_missing == 0); }
   fails += golden_finish(argc, argv);

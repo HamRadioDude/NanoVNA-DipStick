@@ -46,7 +46,11 @@ void lcd_set_rotation(uint8_t r);
 #define C_BAD    RGB565(255, 60, 60)
 #define C_KEY    RGB565(40, 40, 40)
 
+#ifdef DT_LITE_CHOKE
+enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH, LV_KEYPAD, LV_SETTINGS, LV_CHOKE };
+#else
 enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL_SETUP, LV_CAL_STEP, LV_CAL_DONE, LV_ABOUT, LV_HF, LV_SMITH, LV_KEYPAD, LV_SETTINGS };
+#endif
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
 // that had it on SERIAL before DipStick went in answers nothing over USB, and
 // the stock menu that changes it is gone (issue #20), so the menu lists it.
@@ -58,13 +62,21 @@ enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL
 #define LM_SMITH_E
 #define LM_SMITH_S
 #endif
+#ifdef DT_LITE_CHOKE   // optional (make TARGET=F072 CHOKE=1): Choke Check on PORT 2, in the flash freed by leaving SD card support out
+#define LM_CHOKE_E LM_CHOKE,
+#define LM_CHOKE_S "Choke Check",
+#else
+#define LM_CHOKE (-1)
+#define LM_CHOKE_E
+#define LM_CHOKE_S
+#endif
 // One table for both lists: the main menu is the entries up to Settings, and
 // the Settings list is the ones after it (LM_GEN on), as on the H4 (issue #97)
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CAL, LM_SET, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH_E LM_HF, LM_CABLE, LM_COAX, LM_CHOKE_E LM_CAL, LM_SET, LM_GEN, LM_ROT, LM_JOG, LM_PWR, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 #define LM_MAIN_N  LM_GEN                  // entries on the main menu
 #define LM_SET_N   (LM_COUNT - LM_GEN)     // entries under Settings
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", "Calibrate", "Settings", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", LM_SMITH_S "HF Overview", "Cable Check", "Coax Test", LM_CHOKE_S "Calibrate", "Settings", "Generator", "Screen", "Jog", "Power on", "ITU region", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -783,6 +795,9 @@ static const char *l_menu_value(int i) {
   static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
   if (i == LM_CHECK && dt_band >= 0) return dt_bands[dt_band].name;
   if (i == LM_CABLE) return l_coax[L_CFG_COAX % L_COAX_COUNT].name;
+#ifdef DT_LITE_CHOKE
+  if (i == LM_CHOKE) return "PORT 2";
+#endif
   if (i == LM_GEN) return gen[config._band_mode % 3];
   if (i == LM_ROT) return (L_CFG_FLAGS & L_FLAG_ROT_ALT) ? "turned" : "ports up";
   if (i == LM_JOG) return (L_CFG_FLAGS & L_FLAG_JOG_REV) ? "reversed" : "normal";
@@ -824,7 +839,14 @@ static void l_row(int y, const char *label, const char *value, pixel_t vc) {
 // vertical spans. Each point's strip is cleared and its grid lines and marker
 // redrawn just before its span goes in, so a new sweep replaces the old curve
 // strip by strip instead of the whole graph blinking
+#ifdef DT_LITE_CHOKE
+#define l_curve(gx, gy, gw, gh, top, grid, gcol, ng, mark) l_curve_f(gx, gy, gw, gh, top, grid, gcol, ng, mark, dt_swr_point)
+#define L_CURVE_V(i) val(i)
+static void l_curve_f(int gx, int gy, int gw, int gh, float top, const int16_t *grid, const pixel_t *gcol, int ng, int mark, float (*val)(int)) {
+#else
+#define L_CURVE_V(i) dt_swr_point(i)
 static void l_curve(int gx, int gy, int gw, int gh, float top, const int16_t *grid, const pixel_t *gcol, int ng, int mark) {
+#endif
   int n = sweep_points, py = -1;
   if (n < 2) return;
   // Point i's column is gx + i * (gw - 2) / (n - 1), stepped with a remainder
@@ -837,7 +859,7 @@ static void l_curve(int gx, int gy, int gw, int gh, float top, const int16_t *gr
     l_fill(x, gy, xe - x, gh, C_BG);
     for (int k = 0; k < ng; k++) l_fill(x, grid[k], xe - x, 1, gcol[k]);
     if (mark >= x && mark < xe) l_fill(mark, gy, 1, gh, C_TEXT);
-    float v = dt_swr_point(i);
+    float v = L_CURVE_V(i);
     if (!(v < top)) v = top;
     int y = gy + gh - 2 - (int)((v - 1.0f) / (top - 1.0f) * (gh - 3));
     int y0 = py < 0 ? y : (py < y ? py : y), y1 = py < 0 ? y : (py > y ? py : y);
@@ -1317,7 +1339,7 @@ static void l_about_screen(void) {
   l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   l_text(8, 28, 0, 3, C_ACCENT, C_BG, "DipStick");
   l_text(8, 62, 0, 2, C_ACCENT, C_BG, "Lite");
-  l_text(L_W - 8, 68, 2, 1, C_TEXT, C_BG, DT_LITE_VERSION);
+  l_text(L_W - 8, 68, 2, 1, C_TEXT, C_BG, DT_LITE_VERSION DT_LITE_OPTION);
   l_text(8, 86, 0, 1, C_ACCENT, C_BG, "Community built");     // for everyone who tests, reports and sends code
   l_text(8, 99, 0, 1, C_TEXT, C_BG, "by Dude Tested and Friends");
   l_lines(8, 118, 1, C_MUTED, 12, "Free and open source (GPL).\nBuilt on NanoVNA-D by DiSlord,\nfrom the original NanoVNA by edy555.");
@@ -1348,6 +1370,227 @@ static void l_keypad_screen(void) {
   l_keys("BACK", L.kp_target == 1 ? "RESET" : NULL, "kHz", "MHz");    // RESET: the target back to the MODE's frequency
 }
 
+#ifdef DT_LITE_CHOKE
+//------------------------------------------------------------------------------
+// Choke Check (make TARGET=F072 CHOKE=1, off by default): a common-mode choke
+// in series between the center pins of PORT 1 and PORT 2. In that 100 ohm loop
+// S21 = 100 / (100 + Z), so Z = 100 (1 / S21 - 1): 30 dB down is about 3 k ohm.
+// Rated on DipStick 2.0's dB scale (33/30/25/20/10 dB down, rounded whole dB).
+// Builds on @ByteViper's Lite PORT 2 series-through choke test (#284), keeping
+// the fixture ZERO (cal_data[CAL_THRU], optional ISOLN in cal_data[CAL_ISOLN])
+// in RAM only: no caldata_save, no flash format change, and leaving reloads the
+// saved calibration.
+//------------------------------------------------------------------------------
+#include "dtl_choke.h"
+static void l_back(void);
+#define L_CK_ISOLN 0x01                            // l_ck_st: the leads-apart sweep is taken
+#define L_CK_ZERO  0x02                            //          the leads-joined one: zeroed
+#define L_CK_W_NOSIG 1                             // l_ck_warn: nothing got through on ZERO
+#define L_CK_W_JOIN  2                             //            leads still joined on ISOLN
+#define L_CK_W_SAME  3                             //            ZERO matched ISOLN (leads not parted)
+static const struct { freq_t lo, hi; const char *name; uint8_t b0, b1; } l_ck_spans[3] = {
+  {1800000, 30000000, "HF", 0, 10}, {1800000, 54000000, "HF+6m", 0, 11}, {50000000, 450000000, "VHF/UHF", 10, 14}};
+static uint8_t l_ck_st, l_ck_warn, l_ck_sp, l_ck_tbl;
+static void l_ck_restore(void) {
+  l_cx_restore();
+  if (dt_band < 0 && dt_any_cal_slot() < 0) cal_status = 0;   // no saved calibration: none in RAM either
+}
+static void l_ck_span(void) {
+  set_sweep_points(SWEEP_POINTS_MAX);
+  set_sweep_frequency(ST_START, l_ck_spans[l_ck_sp].lo);
+  set_sweep_frequency(ST_STOP, l_ck_spans[l_ck_sp].hi);
+  cal_status = 0;                                  // raw until zeroed (and no zero from before)
+  l_ck_st = 0; l_ck_warn = 0;
+  L.have = false; L.marker = SWEEP_POINTS_MAX / 2; L.dirty = true;
+}
+static void l_ck_isoln(void) {
+  l_busy();
+  cal_collect(CAL_ISOLN);
+  // Leads apart read near the noise floor. Strong on most points: they are still joined
+  int n = sweep_points, strong = 0;
+  for (int i = 0; i < n; i++) if (l_ck_joined(cal_data[CAL_ISOLN][i][0], cal_data[CAL_ISOLN][i][1])) strong++;
+  if (strong > n / 2) {
+    cal_status &= (uint16_t)~CALSTAT_ISOLN;
+    l_ck_st &= (uint8_t)~L_CK_ISOLN;
+    l_ck_warn = L_CK_W_JOIN;
+  } else {
+    l_ck_st |= L_CK_ISOLN;
+    l_ck_warn = 0;
+  }
+  L.dirty = true;
+}
+// The THRU sweep itself has to get through, whatever ISOLN holds: a weak unit's ISOLN taken with the
+// leads joined is under l_ck_joined()'s limit, and the difference alone would let a ZERO with the
+// leads apart pass.
+static void l_ck_zero(void) {
+  l_busy();
+  cal_collect(CAL_THRU);                           // (cal_done() below turns it into ET, in its place)
+  int n = sweep_points, through = 0, differ = 0;
+  for (int i = 0; i < n; i++) {
+    float re = cal_data[CAL_THRU][i][0], im = cal_data[CAL_THRU][i][1];
+    if (l_ck_through(re, im)) through++;
+    if (l_ck_st & L_CK_ISOLN) { re -= cal_data[CAL_ISOLN][i][0]; im -= cal_data[CAL_ISOLN][i][1]; }
+    if (l_ck_through(re, im)) differ++;
+  }
+  if (through <= n / 2) l_ck_warn = L_CK_W_NOSIG;
+  else if (differ <= n / 2) {                      // ISOLN was taken with the leads joined
+    cal_status &= (uint16_t)~CALSTAT_ISOLN;
+    l_ck_st &= (uint8_t)~L_CK_ISOLN;
+    l_ck_warn = L_CK_W_SAME;
+  } else {
+    l_ck_warn = 0;
+    cal_done();
+    l_ck_st |= L_CK_ZERO;
+  }
+  // measured[] now holds the raw THRU sweep: a sweep that completed just before the key must not
+  // have it shown as a zeroed reading
+  dt_sweep_fresh = false;
+  L.have = false; L.dirty = true;
+}
+static void l_ck_zi(int i, float *r, float *x) { l_ck_z(measured[1][i][0], measured[1][i][1], r, x); }   // R + jX at point i
+static float l_ck_zabs(int i) { float r, x; l_ck_zi(i, &r, &x); return vna_sqrtf(r * r + x * x); }
+static float l_ck_db(int i) {
+  float re = measured[1][i][0], im = measured[1][i][1], p = re * re + im * im;
+  return p < 1e-12f ? -120.0f : vna_log10f_x_10(p);
+}
+static pixel_t l_ck_dbcol(float db) { int d = l_ck_dbr(db); return d <= -30 ? C_GOOD : d > -20 ? C_WARN : C_TEXT; }
+static void l_fmt_ohm(char *b, int n, float z) {
+  if (z >= 10000) strcpy(b, ">10k");               // past what S21 can tell apart (#284)
+  else if (z >= 999.5f) plot_printf(b, n, "%.1fk", ARG_F(z / 1000.0f));
+  else plot_printf(b, n, "%d", (int)(z + 0.5f));
+}
+static void l_ck_fmt_db(char *b, int n, float db) {
+  int d = l_ck_dbr(db);
+  if (d < -60) strcpy(b, "<-60 dB");               // under what the H can tell from noise (as DT-2.0)
+  else plot_printf(b, n, "%d dB", d);
+}
+// The sweep point nearest f
+static int l_ck_index(freq_t f) {
+  int n = sweep_points;
+  if (f <= frequency0 || n < 2) return 0;
+  if (f >= frequency1) return n - 1;
+  return (int)((float)(f - frequency0) * (n - 1) / (float)(frequency1 - frequency0) + 0.5f);
+}
+static float l_ck_curve_v(int i) { return 1.0f + l_ck_zabs(i) / 1000.0f; }   // 0 to 5 k ohm on l_curve's 1 to 6
+#define L_CK_GY 136                                // the graph's top
+static void l_ck_screen(void) {
+  static const char *const verdict[6] = {"WEAK", "WEAK", "OK", "GOOD", "STRONG", "EXCELLENT"};
+  char b[36], rb[10], xb[10];
+  int n = sweep_points, ip = 0;
+  float zp = 0;
+  // What is shown: 0 the ZERO step, 1 waiting for a sweep, 2 the table, 3 the readings, 4 nothing blocks
+  uint8_t mode = !(l_ck_st & L_CK_ZERO) ? 0 : !L.have || n < 2 ? 1 : l_ck_tbl ? 2 : 3;
+  if (mode >= 2) {
+    if (L.marker < 0) L.marker = 0;
+    if (L.marker >= n) L.marker = n - 1;
+    bool thru = true;
+    for (int i = 0; i < n; i++) {
+      float zi = l_ck_zabs(i);
+      if (l_ck_db(i) <= -1.0f) thru = false;
+      if (zi > zp) { zp = zi; ip = i; }
+    }
+    if (thru) mode = 4;
+  }
+  if (mode != L.mode) l_live = false;              // another layout: draw it all
+  L.mode = mode;
+  l_title("CHOKE CHECK", l_ck_spans[l_ck_sp].name);
+  if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  if (mode == 0) {
+    l_lines(8, 30, 2, C_TEXT, 26, "Join the PORT 1\nand PORT 2 leads,\nthen ZERO");
+    if (l_ck_warn) l_lines(8, 110, 1, C_WARN, 12,
+                           l_ck_warn == L_CK_W_JOIN ? "Leads still joined?\nPart them, then press ISOLN."
+                         : l_ck_warn == L_CK_W_SAME ? "ZERO matched ISOLN: part leads\nfor ISOLN, join them for ZERO."
+                                                    : "Nothing gets through:\ncheck the leads.");
+    l_lines(8, 146, 1, C_MUTED, 12, "Then put the choke between them.\nThe signal must go through the\nSHIELD: the shield at one end to\nPORT 1's center pin, at the other\nend to PORT 2's. For two wires,\njoin both wires at each end.");
+    l_lines(8, 228, 1, (l_ck_st & L_CK_ISOLN) ? C_GOOD : C_MUTED, 12,
+            (l_ck_st & L_CK_ISOLN) ? "ISOLN taken. Now join the leads\nand press ZERO." : "For chokes over 3 k ohm: ISOLN\nfirst, with the leads apart.");
+    l_keys("MENU", "SPAN", "ISOLN", "ZERO");
+    return;
+  }
+  l_keys("MENU", "SPAN", "ZERO", mode == 2 ? "GRAPH" : "TABLE");
+  if (mode == 1) { l_text(8, 34, 0, 2, C_MUTED, C_BG, "Measuring..."); return; }
+  if (mode == 4) {
+    l_lines(8, 30, 2, C_TEXT, 26, "Now put the choke\nbetween the leads");   // what a good ZERO leaves: the leads still joined
+    l_lines(8, 92, 1, C_MUTED, 12, "The signal goes straight through\nnow. If the choke is in already,\nit blocks nothing, or it was in\nduring ZERO: ZERO again without it.");
+    return;
+  }
+  if (mode == 2) {                                 // one row per band in the span, at its middle
+    int r = 0;
+    for (int k = l_ck_spans[l_ck_sp].b0; k < l_ck_spans[l_ck_sp].b1; k++, r++) {
+      int y = 24 + r * 21, i = l_ck_index(dt_band_center(k));
+      float d = l_ck_db(i), ri, xi;
+      l_ck_zi(i, &ri, &xi);
+      bool bad = l_ck_leads_bad(ri, xi, d);
+      l_text(8, y, 0, 1, C_MUTED, C_BG, dt_bands[k].name);
+      if (bad) {
+        l_textf(104, y, 2, 1, C_WARN, C_BG, 56, "leads?");
+        l_textf(160, y, 2, 1, C_MUTED, C_BG, 52, "-");
+        l_draw_stars(166, y + 1, 0);
+      } else {
+        l_fmt_ohm(b, sizeof b, vna_sqrtf(ri * ri + xi * xi)); l_textf(104, y, 2, 1, C_TEXT, C_BG, 56, b);
+        l_ck_fmt_db(b, sizeof b, d); l_textf(160, y, 2, 1, l_ck_dbcol(d), C_BG, 52, b);
+        l_draw_stars(166, y + 1, l_ck_stars(d));
+      }
+    }
+    l_text(8, 28 + r * 21, 0, 1, C_MUTED, C_BG, "30 dB or more (about 3 k ohm) is good.");
+    return;
+  }
+  int m = L.marker;
+  float r, x, d = l_ck_db(m);
+  l_ck_zi(m, &r, &x);
+  float ax = x < 0 ? -x : x;
+  bool bad = l_ck_leads_bad(r, x, d);
+  bool res = r >= ax;                              // mostly resistive: what a choke should be
+  l_fmt_ohm(rb, sizeof rb, vna_sqrtf(r * r + x * x));
+  plot_printf(b, sizeof b, "%s ohm", rb);
+  l_textf(8, 26, 0, 4, C_TEXT, C_BG, 136, b);
+  int st = bad ? 0 : l_ck_stars(d);
+  l_textf(L_W - 8, 28, 2, 1, bad ? C_WARN : st >= 4 ? C_GOOD : st >= 2 ? C_ACCENT : C_BAD, C_BG, 84, bad ? "LEADS?" : verdict[st]);
+  l_draw_stars(L_W - 74, 46, st);
+  int y = 70;
+  l_ck_fmt_db(rb, sizeof rb, d);
+  plot_printf(b, sizeof b, "%.3f MHz  %s", ARG_F((float)getFrequency(m) / 1e6f), rb);
+  l_row(y, "AT (jog)", b, C_ACCENT); y += 14;
+  if (bad) {
+    l_row(y, "R + jX", "leads? shorten or re-ZERO", C_WARN);
+  } else {
+    l_fmt_ohm(rb, sizeof rb, r < 0 ? 0 : r); l_fmt_ohm(xb, sizeof xb, ax);
+    plot_printf(b, sizeof b, "%s %c j%s %s", rb, x < 0 ? '-' : '+', xb, res ? "RESISTIVE" : "REACTIVE");
+    l_row(y, "R + jX", b, res ? C_GOOD : C_WARN);
+  }
+  y += 14;
+  l_fmt_ohm(rb, sizeof rb, zp);
+  plot_printf(b, sizeof b, "%s at %.2f MHz", rb, ARG_F((float)getFrequency(ip) / 1e6f));
+  l_row(y, "PEAK", b, C_TEXT); y += 14;
+  strcpy(b, "none");
+  if (zp >= 1000) {                                // the stretch round the peak that stays over 1 k
+    int a = ip, e = ip;
+    while (a > 0 && l_ck_zabs(a - 1) >= 1000) a--;
+    while (e < n - 1 && l_ck_zabs(e + 1) >= 1000) e++;
+    plot_printf(b, sizeof b, "%s%.1f-%.1f%s MHz", a == 0 ? "<" : "", ARG_F((float)getFrequency(a) / 1e6f),
+                ARG_F((float)getFrequency(e) / 1e6f), e == n - 1 ? "+" : "");
+  }
+  l_row(y, "OVER 1 k", b, C_TEXT);
+  int gx = L_CHART_X, gw = L_CHART_W, gh = L_KEYS_Y - 8 - L_CK_GY;   // |Z| 0 to 5 k ohm, 1 k marked
+  int16_t grid[2] = {(int16_t)(L_CK_GY + gh - 1), (int16_t)(L_CK_GY + gh - 2 - (gh - 3) / 5)};
+  const pixel_t gcol[2] = {C_LINE, C_MUTED};
+  if (!l_live) { l_text(gx - 4, L_CK_GY, 2, 1, C_MUTED, C_BG, "5k"); l_text(gx - 4, grid[1] - 5, 2, 1, C_MUTED, C_BG, "1k"); }
+  l_curve_f(gx, L_CK_GY, gw, gh, 6.0f, grid, gcol, 2, gx + m * (gw - 2) / (n - 1), l_ck_curve_v);
+}
+static void l_ck_key(int k) {
+  if (k == 0) { l_back(); return; }
+  if (k == 1) { l_ck_sp = (l_ck_sp + 1) % 3; l_ck_span(); return; }
+  if (!(l_ck_st & L_CK_ZERO)) {
+    if (k == 2) l_ck_isoln();
+    if (k == 3) l_ck_zero();
+  } else {
+    if (k == 2) l_ck_span();                       // ZERO again: back to the first step
+    if (k == 3) { l_ck_tbl ^= 1; L.dirty = true; }
+  }
+}
+static void l_ck_open(void) { l_ck_span(); l_go(LV_CHOKE, 0); }
+#endif
+
 static void l_render(void) {
   l_live = !L.dirty;                     // only a sweep or a value change: no clear, no flash
   L.dirty = L.live = false;
@@ -1370,6 +1613,9 @@ static void l_render(void) {
 #endif
     case LV_CABLE:     l_cable_screen(); break;
     case LV_COAX:      l_coax_screen(); break;
+#ifdef DT_LITE_CHOKE
+    case LV_CHOKE:     l_ck_screen(); break;
+#endif
     case LV_CAL_STEP:  l_cal_step_screen(); break;
     case LV_CAL_DONE:  l_cal_done_screen(); break;
     case LV_ABOUT:     l_about_screen(); break;
@@ -1400,6 +1646,9 @@ static void l_back(void) {
     case LV_COAX:
       if (L.cx_step == 1 || L.cx_step == 2) { L.cx_step--; L.cx_err = 0; L.dirty = true; break; }
       l_go(LV_MENU, LM_COAX); break;
+#ifdef DT_LITE_CHOKE
+    case LV_CHOKE: l_ck_restore(); l_go(LV_MENU, LM_CHOKE); break;
+#endif
     case LV_SETTINGS: l_go(LV_MENU, LM_SET); break;
     case LV_ABOUT: l_go(LV_SETTINGS, LM_ABOUT - LM_GEN); break;
     case LV_CABLE: l_save_coax(); l_go(LV_MENU, LM_CABLE); break;
@@ -1433,6 +1682,9 @@ static void l_select(void) {
         case LM_HF:    l_hf_open(); break;
         case LM_CABLE: L.saved_coax = L_CFG_COAX; L.cab_done = 0; l_go(LV_CABLE, 0); break;
         case LM_COAX:  L.cx_step = 0; L.cx_err = 0; if (!L.cx_lstep) L.cx_lstep = 1; l_go(LV_COAX, 0); break;
+#ifdef DT_LITE_CHOKE
+        case LM_CHOKE: l_ck_open(); break;
+#endif
         case LM_CAL:   l_go(LV_CAL_SETUP, 0); break;
         case LM_SET:   l_go(LV_SETTINGS, 0); break;
         case LM_GEN:   config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); config_save(); L.dirty = true; break;
@@ -1483,6 +1735,9 @@ static void l_select(void) {
     case LV_KEYPAD: l_kp_enter(1000000); break;  // jog push: MHz
     case LV_TUNE: L.tune_step = (L.tune_step + 1) % L_TUNE_STEPS; L.live = true; break;
     case LV_CABLE: l_cable_measure(); break;
+#ifdef DT_LITE_CHOKE
+    case LV_CHOKE: l_ck_key(3); break;           // jog push: the main key
+#endif
     case LV_COAX:                                // jog push: the main key
       if (L.cx_step == 0) { L.cx_step = 1; L.dirty = true; }
       else if (L.cx_step == 1) l_cx_open();
@@ -1507,6 +1762,9 @@ static void l_move(int dir) {
       if (dt_target_freq != t) { dt_target_freq = t; L.live = true; }
       break;
     }
+#ifdef DT_LITE_CHOKE
+    case LV_CHOKE:
+#endif
     case LV_CHART: case LV_SMITH: case LV_HF: L.marker += dir * (sweep_points > 60 ? 2 : 1); L.live = true; break;
     case LV_TUNE: {
       freq_t st = l_tune_steps[L.tune_step], f = L.tune_f;
@@ -1600,6 +1858,9 @@ static void l_key(int k) {
       if (k == 1) l_cal_begin(L.cal_range);
       if (k == 3) l_open_check();
       break;
+#ifdef DT_LITE_CHOKE
+    case LV_CHOKE: l_ck_key(k); break;
+#endif
     case LV_ABOUT: if (k == 0) l_back(); break;
     case LV_KEYPAD:                                 // BACK, RESET (the target only), kHz, MHz
       if (k == 0) l_back();
@@ -1640,6 +1901,11 @@ static void l_touch(int x, int y) {
   if ((L.view == LV_CHART || (L.view == LV_HF && L.hf_ok && y < 180)) && y > L_BAR_H) {   // HF: the chart, not the band table          // tap the chart: move the marker there
     if (x >= L_CHART_X && x < L_CHART_X + L_CHART_W) { L.marker = (x - L_CHART_X) * (sweep_points - 1) / (L_CHART_W - 1); L.live = true; }
   }
+#ifdef DT_LITE_CHOKE
+  if (L.view == LV_CHOKE && L.mode == 3 && y >= L_CK_GY && x >= L_CHART_X && x < L_CHART_X + L_CHART_W) {   // tap the graph: the marker
+    L.marker = (x - L_CHART_X) * (sweep_points - 1) / (L_CHART_W - 1); L.live = true;
+  }
+#endif
 }
 
 // Jog held left or right: keep moving until it is let go, as on the H4 (dt_jog_hold).
@@ -1679,6 +1945,9 @@ void dtl_resume_sweep(void);                        // main.c
 static void l_resume(void) {
   dtl_resume_sweep();
   if (L.view == LV_TUNE || (L.view == LV_KEYPAD && !L.kp_target)) { dt_tune_reset(); l_tune_apply(); }
+#ifdef DT_LITE_CHOKE
+  else if (L.view == LV_CHOKE) l_ck_span();
+#endif
   else if (dt_band >= 0 && (L.view == LV_CHECK || L.view == LV_CHART || L.view == LV_SMITH || L.view == LV_KEYPAD))
     dt_select_band(dt_band);
   L.have = false;
@@ -1734,6 +2003,9 @@ bool dt_ui_draw(uint16_t redraw) {
       L.have = true;
       L.live = true;
     }
+#ifdef DT_LITE_CHOKE
+    else if (L.view == LV_CHOKE) { L.have = true; if (l_ck_st & L_CK_ZERO) L.live = true; }   // the readings follow each sweep
+#endif
   }
   if (L.dirty || L.live) l_render();
   return true;
