@@ -197,6 +197,7 @@ static float measured[2][SWEEP_POINTS_MAX][2];
 // (dt_ui_draw) never analyse the previous range's data as the new one's.
 // set_sweep_frequency() and load_properties() always clear it, set_sweep_points() when the count changes.
 static bool dt_sweep_fresh;
+static uint8_t dt_hold;     // HOLD (dt_ui.c): no new sweeps, the screen keeps the last; anything that changes what is swept ends it
 static struct { bool enabled; int type; } trace[TRACES_MAX];
 static int ui_mode = UI_NORMAL;
 static uint16_t operation_requested, redraw_request, last_button;
@@ -238,6 +239,7 @@ static int load_properties(int id) {
   if (!p) return -1;
   current_props = *p;
   dt_sweep_fresh = false;
+  dt_hold = 0;
   return 0;
 }
 static int dt_import_old_cal(void) { return 0; }    // nothing from another firmware to bring in
@@ -270,13 +272,14 @@ static freq_t get_sweep_frequency(int t) {
 static void set_sweep_points(int n) {
   if (n < SWEEP_POINTS_MIN) n = SWEEP_POINTS_MIN;
   if (n > SWEEP_POINTS_MAX) n = SWEEP_POINTS_MAX;
-  if (n != sweep_points) dt_sweep_fresh = false;
+  if (n != sweep_points) { dt_sweep_fresh = false; dt_hold = 0; }
   sweep_points = (uint16_t)n;
 }
 static void set_sweep_frequency(int t, freq_t f) {
   if (f < FREQUENCY_MIN) f = FREQUENCY_MIN;
   if (f > FREQUENCY_MAX) f = FREQUENCY_MAX;
   dt_sweep_fresh = false;
+  dt_hold = 0;
   if (t == ST_CW) { frequency0 = frequency1 = f; return; }
   if (t == ST_START) { frequency0 = f; if (frequency1 < f) frequency1 = f; }
   else { frequency1 = f; if (frequency0 > f) frequency0 = f; }
@@ -841,7 +844,9 @@ void dipstick_poll(void) {
     return;
   }
   if (lv_usb_busy()) return;
-  bool completed = sweep(true);
+  bool completed = false;
+  if (dt_hold) { lv_sleep_ms(15); input_poll(); }   // held: the last sweep stays on the screen, touch and jog still work
+  else completed = sweep(true);
   if (completed) dt_sweep_fresh = true;  // before dt_ui_input(), which may change what is swept
   input_poll();
   dt_ui_input();
