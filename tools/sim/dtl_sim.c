@@ -1307,6 +1307,40 @@ int main(int argc, char **argv) {
     keyl("MHz"); expect("second press: replaced", L.view == LV_CHECK && slots[L_CUSTOM_SLOT]._reserved == DT_CAL_CUSTOM && dt_custom_lo == 50000000U);
     l_go(LV_MENU, 0);
   }
+  printf("19. Coax Test first screen units toggle (issue #215)\n");
+  {
+    L_CFG_FLAGS &= (uint8_t)~L_FLAG_METRES;
+    L.cx_len10 = 0; L.cx_lstep = 1;
+    l_go(LV_MENU, LM_COAX); push();
+    expect("Coax Test opens in feet with no length", L.view == LV_COAX && L.cx_step == 0 && !(L_CFG_FLAGS & L_FLAG_METRES) && L.cx_len10 == 0);
+    int sv = config_saves, st = L.cx_lstep;
+    tap(120, 146);
+    expect("tapping UNITS switches to metres and saves once", (L_CFG_FLAGS & L_FLAG_METRES) && config_saves == sv + 1 && L.cx_len10 == 0 && L.cx_lstep == st);
+    L.cx_lstep = 2; jog(1); L.cx_lstep = 1; for (int i = 0; i < 5; i++) jog(1);
+    expect("metric length entered: 15.0 m", L.cx_len10 == 150);
+    live_check("coax length metres");
+    screen("coax_length_metres");
+    // Shared setting: Cable Check sees metres too (key says FT)
+    keyl("MENU"); L.sel = LM_CABLE; push();
+    expect("Cable Check shares metric setting (key says FT)", L.view == LV_CABLE && !strcmp(sim_keys[2], "FT"));
+    keyl("MENU"); L.sel = LM_COAX; push();
+    expect("back in Coax Test: still metres and 15.0 m kept", L.view == LV_COAX && (L_CFG_FLAGS & L_FLAG_METRES) && L.cx_len10 == 150);
+    // Tapping UNITS converts entered length cleanly to feet and back
+    sv = config_saves;
+    tap(120, 146);
+    expect("15.0 m converts to 49.2 ft", !(L_CFG_FLAGS & L_FLAG_METRES) && config_saves == sv + 1 && L.cx_len10 == 492);
+    tap(120, 146);
+    expect("49.2 ft converts back to 15.0 m", (L_CFG_FLAGS & L_FLAG_METRES) && L.cx_len10 == 150);
+    // STEP tap still changes step without toggling units
+    st = L.cx_lstep;
+    tap(120, 120);
+    expect("tapping STEP does not toggle units", L.cx_lstep == (st + 1) % 3 && (L_CFG_FLAGS & L_FLAG_METRES));
+    // Large metric length clamps cleanly to 999.9 ft instead of overflowing int16_t
+    L.cx_len10 = 9999;
+    tap(120, 146);
+    expect("999.9 m clamps to 999.9 ft without overflow", !(L_CFG_FLAGS & L_FLAG_METRES) && L.cx_len10 == 9999);
+    L.cx_len10 = 0; l_go(LV_MENU, 0);
+  }
   { char m[128]; snprintf(m, sizeof m, "every character drawn is in its font (missing: \"%s\")", l_missing_ch);
     expect(m, l_missing == 0); }
   fails += golden_finish(argc, argv);

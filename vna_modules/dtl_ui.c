@@ -751,6 +751,17 @@ static float l_cx_len_m(void) {
   float v = L.cx_len10 / 10.0f;
   return (L_CFG_FLAGS & L_FLAG_METRES) ? v : v / 3.28084f;
 }
+// Toggle ft / m (shared with Cable Check), keeping any entered length the same (#215)
+static void l_cx_toggle_units(void) {
+  float m = l_cx_len_m();
+  L_CFG_FLAGS ^= L_FLAG_METRES;
+  config_save();
+  float v = (L_CFG_FLAGS & L_FLAG_METRES) ? m : m * 3.28084f;
+  int len10 = (int)(v * 10.0f + 0.5f);
+  if (len10 > 9999) len10 = 9999;
+  L.cx_len10 = (int16_t)len10;
+  L.dirty = true;
+}
 
 //------------------------------------------------------------------------------
 // Screens
@@ -1218,7 +1229,8 @@ static void l_coax_screen(void) {
     if (st < 10) plot_printf(b, sizeof b, "0.1 %s", u);
     else plot_printf(b, sizeof b, "%d %s", st / 10, u);
     l_row(116, "STEP (TAP TO CHANGE)", b, C_ACCENT);
-    l_lines(8, 144, 1, C_TEXT, 14, "Enter the length you measured and\nCoax Test works out its velocity\nfactor (VF). Leave it at 0 to skip:\nthe impedance (Z0) needs no length.");
+    l_row(140, "UNITS (TAP TO CHANGE)", feet ? "feet" : "metres", C_ACCENT);
+    l_lines(8, 166, 1, C_TEXT, 14, "Enter the length you measured and\nCoax Test works out its velocity\nfactor (VF). Leave it at 0 to skip:\nthe impedance (Z0) needs no length.");
     l_keys("MENU", "-", "+", "NEXT");
     return;
   }
@@ -1581,13 +1593,7 @@ static void l_key(int k) {
       } else {                                     // MENU, M or FT, -, AGAIN
         if (k == 0) l_go(LV_MENU, LM_COAX);
         if (k == 3) { L.cx_step = 0; L.dirty = true; }
-        if (k == 1) {                            // units: keep the length the same
-          float m = l_cx_len_m();
-          L_CFG_FLAGS ^= L_FLAG_METRES; config_save();
-          float v = (L_CFG_FLAGS & L_FLAG_METRES) ? m : m * 3.28084f;
-          L.cx_len10 = (int16_t)(v * 10.0f + 0.5f);
-          L.dirty = true;
-        }
+        if (k == 1) l_cx_toggle_units();         // units: keep the length the same
       }
       break;
     case LV_CAL_STEP:
@@ -1634,8 +1640,9 @@ static void l_touch(int x, int y) {
     if (y >= 116 && y < 130) { l_kp_open(1); return; }                     // tap TARGET: type it
     if (y >= 130 && y < 146) { dt_mode_cycle(1); L.dirty = true; return; }
   }
-  if (L.view == LV_COAX && L.cx_step == 0 && y >= 108 && y < 136) {   // tap STEP: 0.1, 1, 10
-    L.cx_lstep = (L.cx_lstep + 1) % 3; L.live = true; return;
+  if (L.view == LV_COAX && L.cx_step == 0) {
+    if (y >= 108 && y < 134) { L.cx_lstep = (L.cx_lstep + 1) % 3; L.live = true; return; }   // tap STEP: 0.1, 1, 10
+    if (y >= 134 && y < 160) { l_cx_toggle_units(); return; }                               // tap UNITS: feet / metres (#215)
   }
   if ((L.view == LV_CHART || (L.view == LV_HF && L.hf_ok && y < 180)) && y > L_BAR_H) {   // HF: the chart, not the band table          // tap the chart: move the marker there
     if (x >= L_CHART_X && x < L_CHART_X + L_CHART_W) { L.marker = (x - L_CHART_X) * (sweep_points - 1) / (L_CHART_W - 1); L.live = true; }
