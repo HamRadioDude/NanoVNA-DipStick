@@ -113,7 +113,7 @@ static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } cu
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
 
-static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 70, 0};
+static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; uint32_t _harmonic_freq_threshold; } config = {{0}, 70, 0, 300000100U};
 static int band_mode_set = -1;
 static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
@@ -297,11 +297,25 @@ static double complex raw_reading(int part, double f) {
 }
 
 static int glitch;
+static uint32_t glitch_rng = 0x12345678u;
+static double glitch_rand(void) {
+  glitch_rng = glitch_rng * 1664525u + 1013904223u;
+  return (double)(glitch_rng >> 8) / (double)(1u << 24);
+}
 static void sim_sweep(void) {
   for (int i = 0; i < sweep_points; i++) {
     double f = getFrequency(i);
     double complex g = (cal_status & CALSTAT_APPLY) ? part_gamma(attached, f) : raw_reading(attached, f);
-    if (glitch && sweep_points > 50 && (i == 23 || i == 117)) g = -g;   // one-point spikes, as at a generator mode change
+    if (glitch == 1 && sweep_points > 50 && (i == 23 || i == 60)) g = -g;   // one-point spikes, as at a generator mode change
+    if (glitch == 2 && sweep_points > 50) {
+      // Unsettled generator/codec transients at sweep start and band changes (120/300/400 MHz) + phase noise
+      double noise = (glitch_rand() - 0.5) * (f > 300e6 ? 0.45 : 0.08);
+      g *= cexp(I * noise);
+      if (i == 0 || (f >= 119e6 && f <= 128e6) || (f >= 299e6 && f <= 312e6) || (f >= 399e6 && f <= 410e6)) {
+        double ph = (glitch_rand() * 2.0 - 1.0) * M_PI;
+        g = 0.5 * cexp(I * ph);
+      }
+    }
     measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
   }
 }
@@ -383,6 +397,7 @@ static void lcd_line(int x0, int y0, int x1, int y1) {
 #define DT_LITE_VERSION "Lite 0.9"
 void dt_enter(void);
 void dt_at_freq(freq_t f, float *s, float *r, float *x);
+#define __DT_LITE__
 #define main dt_unused_main
 #include "../../vna_modules/dt_analyzer.c"
 #define __DFU_SOFTWARE_MODE__
@@ -1306,6 +1321,51 @@ int main(int argc, char **argv) {
     expect("first press: asks", L.view == LV_KEYPAD && L.kp_armed && slots[L_CUSTOM_SLOT]._reserved == DT_CAL_IMPORTED); screen("custom_replace");
     keyl("MHz"); expect("second press: replaced", L.view == LV_CHECK && slots[L_CUSTOM_SLOT]._reserved == DT_CAL_CUSTOM && dt_custom_lo == 50000000U);
     l_go(LV_MENU, 0);
+  }
+  printf("18. Short-cable Cable Check consistency under band-change glitches (issue #212)\n");
+  {
+    // Reproduce 13.5", 26", 38" cables measured repeatedly with single-point and multi-point
+    // band-change settling glitches and phase noise
+    static const double inches[] = {13.5, 26.0, 38.0};
+    l_go(LV_MENU, 0); L.sel = LM_CABLE; push();
+    attached = PART_CABLE; cab_vf = 0.66; cab_k = 0.173; cab_z0 = 50; cab_end = 1;
+    while (L_CFG_COAX != 0) jog(1);
+    for (unsigned k = 0; k < sizeof inches / sizeof *inches; k++) {
+      cab_len = inches[k] * 0.0254;
+      double want_ft = inches[k] / 12.0;
+      double min_ft = 1e9, max_ft = -1e9;
+      int ok_all = 1, stayed_fund = 1;
+      for (int run = 0; run < 15; run++) {
+        glitch = run < 3 ? 0 : run < 6 ? 1 : 2;
+        keyl("MEASURE");
+        double got_ft = 299792458.0 * 0.66 * L.cab.delay / 2.0 * 3.28084;
+        if (got_ft < min_ft) min_ft = got_ft;
+        if (got_ft > max_ft) max_ft = got_ft;
+        if ((L.cab.flags & (DT_CABLE_VALID | DT_CABLE_ALIAS | DT_CABLE_LOADED | DT_CABLE_SHORT)) != DT_CABLE_VALID) ok_all = 0;
+        if (L.cab.f_lo < 45000000U || L.cab.f_hi > 295000000U) stayed_fund = 0;
+        if (fabs(got_ft - want_ft) > 0.12) ok_all = 0;
+      }
+      char msg[96];
+      snprintf(msg, sizeof msg, "%.1f\" cable: 15 consecutive runs consistent (%.2f-%.2f ft, want %.2f)",
+               inches[k], min_ft, max_ft, want_ft);
+      expect(msg, ok_all);
+      snprintf(msg, sizeof msg, "%.1f\" cable: VHF sweep stays in fundamental mode (<=295 MHz)", inches[k]);
+      expect(msg, stayed_fund);
+    }
+    glitch = 2; cab_len = 26.0 * 0.0254; cab_end = -1;
+    keyl("MEASURE");
+    double sh_ft = 299792458.0 * 0.66 * L.cab.delay / 2.0 * 3.28084;
+    expect("26\" shorted cable under glitches still reads SHORT and accurate length",
+           (L.cab.flags & (DT_CABLE_VALID | DT_CABLE_SHORT | DT_CABLE_ALIAS | DT_CABLE_LOADED)) == (DT_CABLE_VALID | DT_CABLE_SHORT) &&
+           fabs(sh_ft - 26.0 / 12.0) < 0.12);
+    // Lowered harmonic threshold (e.g. 250 MHz) caps the VHF sweep 5 MHz below it
+    config._harmonic_freq_threshold = 250000000U; cab_end = 1;
+    keyl("MEASURE");
+    expect("lowered harmonic threshold caps VHF sweep below it (<=245 MHz)",
+           (L.cab.flags & (DT_CABLE_VALID | DT_CABLE_ALIAS | DT_CABLE_LOADED)) == DT_CABLE_VALID &&
+           L.cab.f_lo >= 45000000U && L.cab.f_hi == 245000000U);
+    config._harmonic_freq_threshold = 300000100U;
+    glitch = 0; cab_end = 1; attached = PART_ANTENNA; l_go(LV_MENU, 0);
   }
   { char m[128]; snprintf(m, sizeof m, "every character drawn is in its font (missing: \"%s\")", l_missing_ch);
     expect(m, l_missing == 0); }

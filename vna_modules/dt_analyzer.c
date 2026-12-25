@@ -484,6 +484,157 @@ static float dt_loss_at(freq_t f) {
 
 float dt_cable_loss_at(freq_t f) { return dt_loss_at(f); }
 
+#ifdef __DT_LITE__
+// Finite float check that holds under -ffast-math (IEEE-754 exponent != 0xFF)
+static bool dt_isfinite(float x) {
+  union { float f; uint32_t u; } v = {x};
+  return (v.u & 0x7F800000u) != 0x7F800000u;
+}
+
+// Finite reflection point within plausible magnitude; writes |v|^2 to *m2
+static bool dt_cable_pt(const float *v, float min_m2, float *m2) {
+  if (!dt_isfinite(v[0]) || !dt_isfinite(v[1])) return false;
+  float s = v[0] * v[0] + v[1] * v[1];
+  if (s < min_m2 || s >= 1e6f) return false;
+  *m2 = s;
+  return true;
+}
+
+void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
+  int n = sweep_points;
+  c->flags = 0;
+  if (n < 8) return;
+  float f0 = getFrequency(0) * 1e-6f, f1 = getFrequency(n - 1) * 1e-6f;
+  if (f1 <= f0) return;
+  // Pass 1: circular mean of adjacent unit-phasor steps (immune to single/multi-point
+  // generator/codec settling glitches at band transitions like 120/300/400 MHz, #212).
+  float cr = 0, ci = 0, pr = 0, pi = 0, tot_mag = 0;
+  int tot_ok = 0, bad_steps = 0, tot_steps = 0;
+  bool prev_ok = false;
+  for (int i = 0; i < n; i++) {
+    const float *v = measured[0][i];
+    float m2;
+    if (dt_cable_pt(v, 0, &m2)) {
+      float m = vna_sqrtf(m2);
+      tot_mag += m;
+      tot_ok++;
+      if (m2 > 1e-6f) {
+        float ur = v[0] / m, ui = v[1] / m;
+        if (prev_ok) {
+          float sr = ur * pr + ui * pi, si = ui * pr - ur * pi;
+          cr += sr; ci += si;
+          tot_steps++;
+          if (sr < -0.70710678f) bad_steps++;        // |step| > 0.75 * pi
+        }
+        pr = ur; pi = ui;
+        prev_ok = true;
+      } else prev_ok = false;
+    } else prev_ok = false;
+  }
+  if (tot_ok < 8) return;
+  float avg_mag = tot_mag / tot_ok;
+  if (cr * cr + ci * ci < 1e-6f) goto loaded_only;
+  float step0 = vna_atan2f(ci, cr);
+
+  // Pass 1b: unbiased mean of physically plausible adjacent phase steps (keeps
+  // asymmetric step modulation on non-50 ohm lines while rejecting glitch jumps)
+  float lo_step = 2.5f * step0 - 0.3f;
+  if (lo_step > -0.5f) lo_step = -0.5f;
+  if (lo_step < -VNA_PI) lo_step = -VNA_PI;
+  float hi_step = step0 + 0.5f;
+  if (hi_step < 0.35f) hi_step = 0.35f;
+  float dsum = 0, prev_ph = 0;
+  int dn = 0;
+  prev_ok = false;
+  for (int i = 0; i < n; i++) {
+    const float *v = measured[0][i];
+    float m2;
+    bool ok = dt_cable_pt(v, 1e-6f, &m2);
+    if (ok) {
+      float ph = vna_atan2f(v[1], v[0]);
+      if (prev_ok) {
+        float d = dt_wrap(ph - prev_ph);
+        if (d >= lo_step && d <= hi_step) { dsum += d; dn++; }
+      }
+      prev_ph = ph;
+    }
+    prev_ok = ok;
+  }
+  float step = dn >= 4 ? dsum / dn : step0;
+
+  // Pass 2: anchor phase at sweep midpoint via circular mean of residuals, then
+  // two outlier-rejecting least-squares iterations against the predicted line.
+  // Unwrapping directly against the model prevents permanent +/-2*pi phase slips.
+  float df = (f1 - f0) / (n - 1);
+  float slope = step / df;                           // rad per MHz
+  float fmid = 0.5f * (f0 + f1);
+  float mr = 0, mi = 0;
+  for (int i = 0; i < n; i++) {
+    const float *v = measured[0][i];
+    float m2;
+    if (!dt_cable_pt(v, 1e-6f, &m2)) continue;
+    float x = getFrequency(i) * 1e-6f - fmid;
+    float r = vna_atan2f(v[1], v[0]) - slope * x;
+    float s, cs;
+    vna_sincosf(r * (1.0f / (2 * VNA_PI)), &s, &cs);
+    mr += cs; mi += s;
+  }
+  float icpt_mid = vna_atan2f(mi, mr);
+
+  float mag = 0;
+  int used = 0;
+  for (int it = 0; it < 2; it++) {
+    float gate = it == 0 ? 1.4f : 0.9f;
+    float sx = 0, sy = 0, sxx = 0, sxy = 0;
+    mag = 0; used = 0;
+    for (int i = 0; i < n; i++) {
+      const float *v = measured[0][i];
+      float m2;
+      if (!dt_cable_pt(v, 1e-6f, &m2)) continue;
+      float x = getFrequency(i) * 1e-6f - fmid;
+      float pred = icpt_mid + slope * x;
+      float res = dt_wrap(vna_atan2f(v[1], v[0]) - pred);
+      if (res < -gate || res > gate) continue;
+      float unw = pred + res;
+      sx += x; sy += unw; sxx += x * x; sxy += x * unw;
+      mag += vna_sqrtf(m2);
+      used++;
+    }
+    if (used < 8) break;
+    float den = used * sxx - sx * sx;
+    if (den <= 0) break;
+    slope = (used * sxy - sx * sy) / den;            // rad per MHz
+    icpt_mid = (sy - slope * sx) / used;             // phase at fmid
+  }
+  if (used < 8) {
+  loaded_only:
+    if (avg_mag < 0.3f) {
+      c->flags = DT_CABLE_VALID | DT_CABLE_LOADED;
+      c->delay = 0;
+      goto finish;
+    }
+    return;
+  }
+  mag /= used;
+  float icpt = icpt_mid - slope * fmid;              // phase at 0 Hz
+  c->flags = DT_CABLE_VALID;
+  if (avg_mag < 0.3f || mag < 0.3f) c->flags |= DT_CABLE_LOADED; // most of the signal is absorbed at the far end
+  float fit_step = slope * df;
+  if (!(c->flags & DT_CABLE_LOADED) &&
+      (step0 < -0.75f * VNA_PI || step0 > 0.10f * VNA_PI ||
+       fit_step < -0.75f * VNA_PI || (tot_steps > 0 && bad_steps * 4 > tot_steps) ||
+       used * 3 < tot_ok * 2))
+    c->flags |= DT_CABLE_ALIAS;
+  float e = dt_wrap(icpt);
+  if (e > VNA_PI / 2 || e < -VNA_PI / 2) c->flags |= DT_CABLE_SHORT;
+  c->delay = -slope / (2 * VNA_PI) * 1e-6f;          // seconds, round trip
+  if (c->delay < 0) c->delay = 0;
+finish:
+  c->f_lo = f_lo; c->f_hi = f_hi;
+  c->loss_lo = dt_loss_at(f_lo);
+  c->loss_hi = dt_loss_at(f_hi);
+}
+#else
 void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
   int n = sweep_points;
   c->flags = 0;
@@ -519,6 +670,7 @@ void dt_cable_analyze(dt_cable_t *c, freq_t f_lo, freq_t f_hi) {
   c->loss_lo = dt_loss_at(f_lo);
   c->loss_hi = dt_loss_at(f_hi);
 }
+#endif
 
 //------------------------------------------------------------------------------
 // Coax Test. A line's input impedance with the far end open is -jZ0 cot(bl), and
