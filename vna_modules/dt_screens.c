@@ -151,6 +151,9 @@ static void status_bar(const dt_model_t *m) {
     dt_text(hx + 8, 4, &dt_font_small, T->muted, DT_CENTER, "?");
     w += 17;
   }
+#ifdef DTAPI
+  int left_end = x + w;
+#endif
 #if !DT_SMALL
   dt_vline(x + w, 0, h, 1, T->border);
 #endif
@@ -185,6 +188,30 @@ static void status_bar(const dt_model_t *m) {
     dt_text(r + 6, 5, &dt_font_small, T->text, DT_LEFT, m->band);
     dt_vline(r, 0, h, 1, T->border);
   }
+#ifdef DTAPI
+  if (m->wifi_state != DT_WIFI_HIDDEN) {
+    const dt_color_t red = DT_RGB(240, 48, 48);
+    const dt_color_t blue = DT_RGB(48, 128, 240);
+    const dt_color_t green = DT_RGB(48, 192, 80);
+    dt_color_t color = m->wifi_state == DT_WIFI_CONNECTED ? green :
+                       m->wifi_state == DT_WIFI_AP ? blue : red;
+    int bars = m->wifi_state == DT_WIFI_AP ? 5 :
+               m->wifi_state == DT_WIFI_CONNECTED ? m->wifi_rssi / 20 : 0;
+    int cx = left_end + 13;
+    if (r - left_end >= 26) {
+      dt_rect(cx - 1, h - 5, 3, 2, color);
+      for (int i = 0; i < 5; i++) {
+        int height = 3 + i * 2;
+        dt_rect(cx - 7 + i * 3, h - 4 - height, 2, height,
+                i < bars ? color : T->border);
+      }
+      if (m->wifi_state == DT_WIFI_DISCONNECTED) {
+        int16_t slash[] = {cx - 6, 8, cx + 6, 16};
+        dt_polyline(slash, 2, 2, red);
+      }
+    }
+  }
+#endif
   dt_hline(0, h - 1, DT_W, 1, T->border);
 }
 
@@ -1235,6 +1262,13 @@ static void build_pc(const dt_model_t *m) {
 }
 #endif
 
+static void build_busy(const char *source) {
+  int y = (DT_H - 2 * dt_font_big.height - 12) / 2;
+  dt_text(DT_W / 2, y, &dt_font_big, T->accent_text, DT_CENTER, "Remote execution");
+  y += dt_font_big.height + 12;
+  dt_text(DT_W / 2, y, &dt_font_big, T->strong, DT_CENTER, source ? source : "Unknown");
+}
+
 static void build_about(const dt_model_t *m) {
   status_bar(m);
 #if DT_SMALL
@@ -2196,8 +2230,14 @@ void dt_screen_build(const dt_model_t *m) {
 #if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1) && (!defined(DT_DEEPVNA) || defined(DT_FV2_USB))
     case DT_SCR_PC:       status_bar(m); build_pc(m); break;
 #endif
+    case DT_SCR_BUSY:     build_busy(m->note); break;
 #ifdef DT_S21
     case DT_SCR_FILTER:   status_bar(m); build_filter(m); break;
 #endif
   }
+}
+
+void dt_screen_busy_overlay(const char *source) {
+  dt_gfx_overlay(T->bg, 70);
+  build_busy(source);
 }

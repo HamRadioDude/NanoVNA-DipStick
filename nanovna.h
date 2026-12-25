@@ -1158,8 +1158,15 @@ float dt_s21_db(int i);                      // sweep point i, in dB
 float dt_s21_db_at(freq_t f);                // at a frequency inside the sweep
 void  dt_s21_window(int b, int wide, freq_t *lo, freq_t *hi);
 int   dt_s21_slot(freq_t lo, freq_t hi, freq_t wlo, freq_t whi, int need_thru);
-// What a sweep through a filter looks like
-enum { DT_FILT_NOSIG = 1, DT_FILT_FLAT, DT_FILT_BAND, DT_FILT_LOW, DT_FILT_HIGH, DT_FILT_NOTCH };
+// Stable DTAPI filter result values from dt_filter_analyze().
+enum {
+  DT_FILT_NOSIG = 1,  // No usable S21 signal
+  DT_FILT_FLAT = 2,   // Flat response, no filter shape
+  DT_FILT_BAND = 3,   // Band-pass
+  DT_FILT_LOW = 4,    // Low-pass
+  DT_FILT_HIGH = 5,   // High-pass
+  DT_FILT_NOTCH = 6   // Notch
+};
 typedef struct {
   uint8_t type;                // DT_FILT_*
   float peak_db;               // the least loss in the sweep
@@ -1181,11 +1188,21 @@ bool dt_ui_draw(uint16_t redraw);   // called from draw_all(), true if it drew t
 extern bool dt_sweep_fresh;         // main.c: a completed sweep of the current frequencies
 void dt_ui_start(void);             // called once at boot
 void dt_ui_enter(void);             // switch from the classic screens to the DT screens
+void dt_busy_begin(const char *source); // DTAPI: show the communication screen for Serial or USB
+void dt_busy_end(void);              // DTAPI: restore the view saved before the measurement
 void *plot_scratch_memory(uint32_t *size);
-void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);
+bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);
 #ifdef DTAPI
 #define DT_API_CABLE_POINTS 12
 #define DT_API_CAL_RANGE_COUNT 4
+#define DT_API_SSID_MAX_BYTES 32
+#define DT_API_IP_MAX_LENGTH 45
+enum {
+  DT_API_WIFI_OFF, DT_API_WIFI_STA, DT_API_WIFI_AP, DT_API_WIFI_AP_STA, DT_API_WIFI_UNKNOWN
+};
+enum { DT_API_BT_DISABLED, DT_API_BT_NOT_INITIALIZED };
+enum { DT_API_SERIAL_IDLE, DT_API_SERIAL_BUSY };
+enum { DT_API_SOURCE_NONE, DT_API_SOURCE_WEBGUI, DT_API_SOURCE_TCP, DT_API_SOURCE_USB };
 enum {
   DT_API_CFG_THEME, DT_API_CFG_BRIGHTNESS, DT_API_CFG_SCREEN, DT_API_CFG_JOG,
   DT_API_CFG_REFERENCE, DT_API_CFG_REGION, DT_API_CFG_GENERATOR,
@@ -1202,8 +1219,16 @@ typedef struct {
   freq_t f_dip, f0, f1;
 } dt_api_saved_result_t;
 typedef struct { uint8_t band, valid; int32_t loss100; uint32_t impedance; } dt_api_choke_result_t;
+typedef struct {
+  uint8_t valid, wifi_mode, ssid_length, rssi_percent;
+  uint8_t bt_status, bt_state, serial_state, serial_source;
+  uint8_t ssid[DT_API_SSID_MAX_BYTES];
+  char webgui_ip[DT_API_IP_MAX_LENGTH + 1];
+} dt_api_esp32_status_t;
 int32_t dt_api_config(uint8_t field, uint32_t value, bool write);
 int dt_api_choke(dt_api_choke_result_t result[12]);
+int dt_api_status_store(int argc, char *argv[]);
+int dt_api_status_get(dt_api_esp32_status_t *status);
 int dt_api_select_band(int band, int region, int mode);
 int dt_api_cal_begin(int range);
 void dt_api_cal_status(dt_api_calibration_t *state);

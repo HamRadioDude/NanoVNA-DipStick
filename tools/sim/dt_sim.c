@@ -235,6 +235,12 @@ typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo
 #ifdef DTAPI
 #define DT_API_CABLE_POINTS 12
 #define DT_API_CAL_RANGE_COUNT 4
+#define DT_API_SSID_MAX_BYTES 32
+#define DT_API_IP_MAX_LENGTH 45
+enum { DT_API_WIFI_OFF, DT_API_WIFI_STA, DT_API_WIFI_AP, DT_API_WIFI_AP_STA, DT_API_WIFI_UNKNOWN };
+enum { DT_API_BT_DISABLED, DT_API_BT_NOT_INITIALIZED };
+enum { DT_API_SERIAL_IDLE, DT_API_SERIAL_BUSY };
+enum { DT_API_SOURCE_NONE, DT_API_SOURCE_WEBGUI, DT_API_SOURCE_TCP, DT_API_SOURCE_USB };
 enum {
   DT_API_CFG_THEME, DT_API_CFG_BRIGHTNESS, DT_API_CFG_SCREEN, DT_API_CFG_JOG,
   DT_API_CFG_REFERENCE, DT_API_CFG_REGION, DT_API_CFG_GENERATOR,
@@ -243,6 +249,15 @@ enum {
 typedef struct { uint16_t flags; uint8_t range, step, warning, complete, active; freq_t start, stop; } dt_api_calibration_t;
 typedef struct { uint16_t seq, swr100; uint8_t band, curve_n; freq_t f_dip, f0, f1; } dt_api_saved_result_t;
 typedef struct { uint8_t band, valid; int32_t loss100; uint32_t impedance; } dt_api_choke_result_t;
+typedef struct {
+  uint8_t valid, wifi_mode, ssid_length, rssi_percent;
+  uint8_t bt_status, bt_state, serial_state, serial_source;
+  uint8_t ssid[DT_API_SSID_MAX_BYTES];
+  char webgui_ip[DT_API_IP_MAX_LENGTH + 1];
+} dt_api_esp32_status_t;
+int dt_api_status_get(dt_api_esp32_status_t *status);
+#define osalSysLock() ((void)0)
+#define osalSysUnlock() ((void)0)
 #endif
 #define DT_CABLE_VALID   0x01
 #define DT_CABLE_SHORT   0x02
@@ -528,7 +543,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "CUSTOM", "FILTER", "CHOKE", "PC"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "CUSTOM", "FILTER", "CHOKE", "PC", "BUSY"};
 
 // Every soft-key label must be drawable in the key font (dt_screens.c soft_keys: dt_font_bodyb).
 // The fonts are subsets (tools/dtfont.py), and a character outside the subset has an empty glyph,
@@ -585,6 +600,11 @@ static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " :
 static void expect_view(int v, int sel) {
   char b[96]; snprintf(b, sizeof b, "view %s sel %d (got %s sel %d)", view_name[v], sel, view_name[U.view], U.sel);
   expect(b, U.active && U.view == v && (sel < 0 || U.sel == sel));
+}
+static int list_has_labels(int n) {
+  if (M.n_items != n) return 0;
+  for (int i = 0; i < n; i++) if (!M.items[i].label || !*M.items[i].label) return 0;
+  return 1;
 }
 // The THRU step (DT-2.0, H4) follows LOAD. The sections written before it stop at LOAD, as a
 // PORT 1 user does: for them the harness presses SKIP. The PORT 2 sections switch this off.
@@ -672,6 +692,10 @@ static int dt_sim_v2(void) {
   dt_ui_start(); loop_once();
   expect("no starter calibrations: every slot empty", !slot_used[0] && !slot_used[1] && !slot_used[2] && !slot_used[3] && !slot_used[4]);
   expect_view(V_MENU, M_CAL);
+  dt_build_model();
+  expect("main menu has nine named entries", M.screen == DT_SCR_MENU && list_has_labels(M_COUNT));
+  dt_render(); shot("v2_menu");
+  expect("main menu renders without display-list overflow", !dt_gfx_overflow());
   dt_build_model(); expect("Calibrate says START HERE", !strcmp(M.items[M_CAL].value, "START HERE"));
   expect("no spike repair (the V2 stores raw readings)", dt_cal_repair() == 0);
 
@@ -702,13 +726,15 @@ static int dt_sim_v2(void) {
   expect("ADS-B 978 is not covered by the 1-3 GHz range", dt_band_cal_slot(24) != 3);
   dt_select_band(24); expect("ADS-B 978: target 978, sweep 958 to 998 MHz", dt_target_freq == 978000000U && frequency0 == 958000000U && frequency1 == 998000000U);
   dt_go(V_CHECK, 0); dt_select_band(25); loop_once(); dt_build_model(); shot("v2_check_adsb_1090");
+  expect("Antenna Check renders on the V2 screen", M.screen == DT_SCR_CHECK && !dt_gfx_overflow());
   dt_go(V_GROUPS, 3); push(); dt_build_model(); shot("v2_bands_services");
 
-  dt_go(V_SETTINGS, 0); dt_build_model(); shot("v2_settings");
+  dt_go(V_SETTINGS, 0); dt_build_model(); dt_render(); shot("v2_settings");
   int h4_only = 0;
   for (int i = 0; i < M.n_items; i++)
     if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip")) h4_only++;
-  expect("eight settings (ITU region added), none for H4-only hardware", M.n_items == 8 && h4_only == 0);
+  expect("eight settings (ITU region added), none for H4-only hardware",
+         M.screen == DT_SCR_LIST && M.n_items == 8 && h4_only == 0 && list_has_labels(8) && !dt_gfx_overflow());
 #ifdef DT_V2_28
   expect("2.8\": the default rotation is upright: Normal", !(DT_CFG_FLAGS & DT_FLAG_ROT_ALT) && !strcmp(M.items[S_SCREEN].value, "Normal"));
   DT_CFG_FLAGS |= DT_FLAG_ROT_ALT; dt_build_model();
@@ -914,6 +940,46 @@ static void pc_mode(void) {
   dt_build_model();
   expect("the command shown is cut to 24 characters", M.pc_cmd && strlen(M.pc_cmd) == 24);
   t0 = chVTGetSystemTimeX(); dt_pc_tick(t0 + 3000, 1);
+  expect_view(V_SETTINGS, 3);
+  dt_render();
+  uint8_t busy_underlay[3] = {fb[1][1][0], fb[1][1][1], fb[1][1][2]};
+  uint16_t busy_bg = dt_themes[M.theme].bg;
+  dt_busy_begin("Serial");
+  expect_view(V_BUSY, -1);
+  dt_render();
+  expect("busy screen renders without display-list overflow", !dt_gfx_overflow());
+  int bg_rgb[3] = {((busy_bg >> 11) & 31) * 255 / 31,
+                   ((busy_bg >> 5) & 63) * 255 / 63,
+                   (busy_bg & 31) * 255 / 31};
+  int translucent = 1;
+  for (int c = 0; c < 3; c++) {
+    int expected = (busy_underlay[c] * 70 + bg_rgb[c] * 30 + 50) / 100;
+    if (fb[1][1][c] < expected - 6 || fb[1][1][c] > expected + 6) translucent = 0;
+  }
+  expect("busy background is 70% transparent over the previous screen", translucent);
+  shot("busy_translucent");
+  dt_build_model();
+  expect("busy screen identifies remote execution source Serial and has no soft keys",
+         M.screen == DT_SCR_BUSY && M.title && !strcmp(M.title, "REMOTE EXECUTION") &&
+         M.note && !strcmp(M.note, "Serial") && M.keys[0] == NULL && M.keys[1] == NULL &&
+         M.keys[2] == NULL && M.keys[3] == NULL && M.keys[4] == NULL);
+  expect("busy screen heading and enlarged Serial label fit their display width",
+         dt_text_width(&dt_font_big, "Remote execution") < DT_W &&
+         dt_text_width(&dt_font_big, "Serial") < DT_W);
+  jog(1); tap(DT_W / 2, DT_H / 2);
+  expect("jog and touch do not leave or alter the busy screen", U.view == V_BUSY && U.sel == 3);
+  operation_requested |= OP_LEVER | OP_TOUCH;
+  dt_busy_end();
+  expect_view(V_SETTINGS, 3);
+  dt_ui_input();
+  expect("input queued during measurement is not replayed afterward",
+         U.view == V_SETTINGS && U.sel == 3 && operation_requested == 0);
+  dt_busy_begin("USB");
+  dt_build_model();
+  expect("busy screen identifies enlarged USB", M.screen == DT_SCR_BUSY && M.note && !strcmp(M.note, "USB") &&
+         dt_text_width(&dt_font_big, M.note) < DT_W);
+  expect("USB busy screen renders without display-list overflow", !dt_gfx_overflow());
+  dt_busy_end();
   expect_view(V_SETTINGS, 3);
 }
 
@@ -1326,7 +1392,10 @@ int main(int argc, char **argv) {
   expect_view(V_MENU, M_CAL);
   expect("rotation set to portrait", rotation == DT_ROT_PORTRAIT);
   dt_build_model(); expect("Calibrate says START HERE", !strcmp(M.items[M_CAL].value, "START HERE"));
+  expect("main menu has nine named entries", M.screen == DT_SCR_MENU && list_has_labels(M_COUNT));
+  dt_render();
   shot("menu_first_run");
+  expect("main menu renders without display-list overflow", !dt_gfx_overflow());
   expect("starter calibrations installed in the 3 preset slots", slot_used[0] && slot_used[1] && slot_used[2] &&
          slots[0]._reserved == DT_CAL_STARTER && slots[1]._cal_frequency0 == 45000000 && slots[2]._cal_sweep_points == 51);
   expect("named STARTER", !strcmp(dt_slot_name(0), "STARTER"));
@@ -1342,6 +1411,7 @@ int main(int argc, char **argv) {
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
   expect("20m measures straight away on the starter: STARTER CAL in the bar", M.cal == 2 && !M.uncal);
   dt_render(); shot("check_starter");
+  expect("Antenna Check renders without display-list overflow", M.screen == DT_SCR_CHECK && !dt_gfx_overflow());
   dt_band = -1; dt_go(V_MENU, M_CAL);
   { int n0 = config_saves; dt_ui_start(); expect("no reinstall when starters are there", slots[0]._reserved == DT_CAL_STARTER); (void)n0; }
   printf("1a. Only starters: every screen says STARTER, and starters earn no stars\n");
@@ -1900,6 +1970,17 @@ int main(int argc, char **argv) {
     push(); dt_build_model();
     expect("Serial selector switches back to Serial", sim_serial && !strcmp(M.items[S_LINK].value, "Serial") &&
            config_saves == saves + 2 && sim_console_resets == resets + 2); }
+  dt_busy_begin("Serial"); dt_build_model();
+  expect("DTAPI busy screen identifies Serial", M.screen == DT_SCR_BUSY && M.title &&
+         !strcmp(M.title, "REMOTE EXECUTION") && M.note && !strcmp(M.note, "Serial"));
+  expect("DTAPI busy Serial fits the enlarged font", dt_text_width(&dt_font_big, "Serial") < DT_W);
+  expect("DTAPI busy Serial renders without overflow", !dt_gfx_overflow());
+  dt_busy_end();
+  dt_busy_begin("USB"); dt_build_model();
+  expect("DTAPI busy screen identifies USB", M.screen == DT_SCR_BUSY && M.note && !strcmp(M.note, "USB"));
+  expect("DTAPI busy USB fits the enlarged font", dt_text_width(&dt_font_big, "USB") < DT_W);
+  expect("DTAPI busy USB renders without overflow", !dt_gfx_overflow());
+  dt_busy_end();
   { int module_toggle = 0;
     for (int i = 0; i < M.n_items; i++)
       if (M.items[i].label && !strcmp(M.items[i].label, "Enable DTAPI module")) module_toggle = 1;
@@ -3760,6 +3841,98 @@ int main(int argc, char **argv) {
 #ifdef DTAPI
   printf("20. Restricted DTAPI DipStick interface\n");
   {
+    char *status_args[] = {"status", "connected", "AP+STA", "4669656c642054657374", "80",
+                           "disabled", "not_initialized", "busy", "webgui", "192.168.4.1"};
+    char *invalid_rssi[] = {"status", "connected", "AP+STA", "4669656c642054657374", "81",
+                            "disabled", "not_initialized", "busy", "webgui", "192.168.4.1"};
+    char *invalid_ssid[] = {"status", "connected", "AP+STA", "4669zz", "80",
+                            "disabled", "not_initialized", "busy", "webgui", "192.168.4.1"};
+    char *idle_args[] = {"status", "connected", "STA", "-", "0", "disabled",
+                         "not_initialized", "idle", "none", "-"};
+    char *ap_args[] = {"status", "connected", "AP", "-", "0", "disabled",
+                       "not_initialized", "idle", "none", "-"};
+    char full_ssid[DT_API_SSID_MAX_BYTES * 2 + 3];
+    memset(full_ssid, 'a', DT_API_SSID_MAX_BYTES * 2);
+    full_ssid[DT_API_SSID_MAX_BYTES * 2] = 0;
+    char *full_ssid_args[] = {"status", "connected", "STA", full_ssid, "100",
+                              "disabled", "not_initialized", "busy", "tcp", "10.0.0.1"};
+    dt_api_esp32_status_t status;
+    expect("ESP32 status is unavailable until first update", dt_api_status_get(&status) < 0);
+    dt_build_model();
+    expect("Wi-Fi icon is hidden until an ESP32 status is received", M.wifi_state == DT_WIFI_HIDDEN);
+    dt_render();
+    expect("hidden Wi-Fi icon renders without display-list overflow", !dt_gfx_overflow());
+    int stored = dt_api_status_store(10, status_args);
+    expect("ESP32 DTAPI status decodes SSID and stores current fields in RAM",
+           stored == 0 && dt_api_status_get(&status) == 0 && status.valid &&
+           status.wifi_mode == DT_API_WIFI_AP_STA && status.ssid_length == 10 &&
+           memcmp(status.ssid, "Field Test", 10) == 0 && status.rssi_percent == 80 &&
+           status.bt_status == DT_API_BT_DISABLED && status.bt_state == DT_API_BT_NOT_INITIALIZED &&
+           status.serial_state == DT_API_SERIAL_BUSY && status.serial_source == DT_API_SOURCE_WEBGUI &&
+           strcmp(status.webgui_ip, "192.168.4.1") == 0);
+    dt_build_model();
+    expect("connected Wi-Fi status reaches the display model with RSSI",
+           M.wifi_state == DT_WIFI_CONNECTED && M.wifi_rssi == 80);
+    dt_render();
+    expect("connected Wi-Fi signal renders without display-list overflow", !dt_gfx_overflow());
+    dt_go(V_MULTI, 0); dt_build_model();
+    M.title = "MULTI-BAND SCAN"; M.help = 1; M.band = "20m"; M.cal = 1;
+    M.wifi_state = DT_WIFI_CONNECTED; M.wifi_rssi = 80;
+    dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+    int title_green = 0, title_right = 33 + dt_text_width(&dt_font_small, M.title);
+    for (int y = 0; y < DT_STATUS_H; y++)
+      for (int x = 33; x < title_right && x < SIM_DW; x++)
+        if (fb[y][x][1] > fb[y][x][0] + 60 && fb[y][x][1] > fb[y][x][2] + 60) title_green++;
+    expect("connected Wi-Fi icon does not cover the MULTI-BAND SCAN title", title_green == 0);
+    int title_end = 26 + dt_text_width(&dt_font_small, M.title) + 14 + 17;
+    int wifi_left = SIM_DW;
+    for (int y = 0; y < DT_STATUS_H; y++)
+      for (int x = title_end; x < SIM_DW; x++)
+        if (fb[y][x][1] > fb[y][x][0] + 60 && fb[y][x][1] > fb[y][x][2] + 60 && x < wifi_left)
+          wifi_left = x;
+    expect("Wi-Fi icon has the battery cell's 6-pixel left padding", wifi_left == title_end + 6);
+    expect("invalid ESP32 status is rejected without replacing the last snapshot",
+           dt_api_status_store(10, invalid_rssi) < 0 && dt_api_status_get(&status) == 0 &&
+           status.rssi_percent == 80 && status.serial_state == DT_API_SERIAL_BUSY &&
+           strcmp(status.webgui_ip, "192.168.4.1") == 0);
+    expect("invalid SSID hex is rejected without replacing the last snapshot",
+           dt_api_status_store(10, invalid_ssid) < 0 && dt_api_status_get(&status) == 0 &&
+           status.ssid_length == 10 && memcmp(status.ssid, "Field Test", 10) == 0);
+    int full_ssid_ok = dt_api_status_store(10, full_ssid_args) == 0 && dt_api_status_get(&status) == 0 &&
+                       status.ssid_length == DT_API_SSID_MAX_BYTES && status.ssid[31] == 0xaa;
+    full_ssid[DT_API_SSID_MAX_BYTES * 2] = 'a';
+    full_ssid[DT_API_SSID_MAX_BYTES * 2 + 1] = 'a';
+    full_ssid[DT_API_SSID_MAX_BYTES * 2 + 2] = 0;
+    int oversized_ssid_rejected = dt_api_status_store(10, full_ssid_args) < 0 &&
+                                  dt_api_status_get(&status) == 0 && status.ssid_length == DT_API_SSID_MAX_BYTES;
+    expect("ESP32 status accepts a maximum-length SSID and boundedly rejects oversized input",
+           full_ssid_ok && oversized_ssid_rejected);
+    expect("ESP32 status accepts idle state, no station, and missing WebGUI IP",
+           dt_api_status_store(10, idle_args) == 0 && dt_api_status_get(&status) == 0 &&
+           status.wifi_mode == DT_API_WIFI_STA && status.ssid_length == 0 &&
+           status.rssi_percent == 0 && status.serial_state == DT_API_SERIAL_IDLE &&
+           status.serial_source == DT_API_SOURCE_NONE && strcmp(status.webgui_ip, "-") == 0);
+    dt_build_model();
+    expect("unassociated station status reaches the display model as disconnected",
+           M.wifi_state == DT_WIFI_DISCONNECTED && M.wifi_rssi == 0);
+    dt_render();
+    expect("disconnected Wi-Fi indicator renders without display-list overflow", !dt_gfx_overflow());
+    expect("ESP32 AP mode status is accepted", dt_api_status_store(10, ap_args) == 0);
+    dt_build_model();
+    expect("AP mode reaches the display model independently of station RSSI",
+           M.wifi_state == DT_WIFI_AP && M.wifi_rssi == 0);
+    dt_render();
+    expect("AP Wi-Fi indicator renders without display-list overflow", !dt_gfx_overflow());
+    sim_now += MS2ST(19999);
+    expect("ESP32 status remains valid just before the 20-second timeout", dt_api_status_get(&status) == 0);
+    sim_now += MS2ST(1);
+    expect("ESP32 status expires after 20 seconds without an update", dt_api_status_get(&status) < 0);
+    dt_build_model();
+    expect("expired ESP32 status hides the Wi-Fi icon", M.wifi_state == DT_WIFI_HIDDEN);
+    expect("a fresh ESP32 update restores status", dt_api_status_store(10, ap_args) == 0 &&
+           dt_api_status_get(&status) == 0 && status.wifi_mode == DT_API_WIFI_AP);
+  }
+  {
     int32_t theme = dt_api_config(DT_API_CFG_THEME, 0, false);
     int32_t brightness = dt_api_config(DT_API_CFG_BRIGHTNESS, 0, false);
     int saves = config_saves;
@@ -3833,6 +4006,10 @@ int main(int argc, char **argv) {
            index >= 0 && dt_api_saved_delete(seq) == 0 && dt_api_saved_count() == count);
   }
 #endif
+  dt_go(V_SETTINGS, 0); dt_build_model();
+  int settings_ok = M.screen == DT_SCR_LIST && list_has_labels(DT_SIM_SETTINGS_COUNT);
+  dt_render();
+  expect("Settings rows render without a blank list or overflow", settings_ok && !dt_gfx_overflow());
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

@@ -30,6 +30,9 @@ static int16_t   *points;
 static char      *text_pool;
 static int        max_prims, max_points, max_text;
 static int        n_prims, n_points, n_text, overflow;
+static int        overlay_after;
+static uint8_t    overlay_transparency;
+static dt_color_t overlay_color;
 
 void dt_gfx_set_memory(void *mem, uint32_t size) {
   uint8_t *m = (uint8_t *)mem;
@@ -53,7 +56,14 @@ static dt_prim_t *add(uint8_t type, dt_color_t c) {
 
 void dt_gfx_begin(dt_color_t background) {
   n_prims = n_points = n_text = overflow = 0;
+  overlay_after = -1;
   bg_color = background;
+}
+
+void dt_gfx_overlay(dt_color_t color, uint8_t transparency) {
+  overlay_after = n_prims;
+  overlay_color = color;
+  overlay_transparency = transparency > 100 ? 100 : transparency;
 }
 
 int dt_gfx_prim_count(void) { return n_prims; }
@@ -211,6 +221,27 @@ static void fill(int x, int y, int w, int h, dt_color_t c) {
   }
 }
 
+static void fill_transparent(int x, int y, int w, int h, dt_color_t c, int transparency) {
+  int x1 = x + w, y1 = y + h;
+  if (x < 0) x = 0;
+  if (x1 > DT_DW) x1 = DT_DW;
+  if (y < band_y) y = band_y;
+  if (y1 > band_y + band_h) y1 = band_y + band_h;
+  int opacity = 100 - transparency;
+  uint16_t fr = (c >> 11) & 31, fg = (c >> 5) & 63, fb = c & 31;
+  for (; y < y1; y++) {
+    uint16_t *row = &band[(y - band_y) * DT_DW];
+    for (int i = x; i < x1; i++) {
+      uint16_t b = SWAP16(row[i]);
+      int br = b >> 11, bg = (b >> 5) & 63, bb = b & 31;
+      int r = (fr * opacity + br * transparency + 50) / 100;
+      int g = (fg * opacity + bg * transparency + 50) / 100;
+      int bl = (fb * opacity + bb * transparency + 50) / 100;
+      row[i] = SWAP16((uint16_t)((r << 11) | (g << 5) | bl));
+    }
+  }
+}
+
 // Blend color c over the band pixel with alpha a (0..15)
 static inline void blend(int x, int y, dt_color_t c, int a) {
   if (a <= 0 || (unsigned)x >= DT_DW) return;
@@ -354,6 +385,8 @@ void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flu
     band_h = (band_y + bh <= y1) ? bh : y1 - band_y;
     fill(0, band_y, DT_DW, band_h, bg_color);
     for (int i = 0; i < n_prims; i++) {
+      if (i == overlay_after)
+        fill_transparent(0, band_y, DT_DW, band_h, overlay_color, overlay_transparency);
       const dt_prim_t *p = &prims[i];
       if (p->y >= band_y + band_h || p->y + p->h <= band_y) continue;   // not in this band
       switch (p->type) {
@@ -366,6 +399,8 @@ void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flu
         case P_BITS:  draw_bits(p); break;
       }
     }
+    if (overlay_after == n_prims)
+      fill_transparent(0, band_y, DT_DW, band_h, overlay_color, overlay_transparency);
     flush(band_y, band_h, buf);
   }
 }

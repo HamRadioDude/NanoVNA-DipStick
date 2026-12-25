@@ -70,7 +70,12 @@ enum {
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
   DT_SCR_FILTER,       // Filter Check: what the filter between the ports passes and blocks (DT_S21)
   DT_SCR_PC,           // a program on the computer is using the VNA (F V2 USB console)
+  DT_SCR_BUSY,         // an external communication is in progress
 };
+
+#ifdef DTAPI
+enum { DT_WIFI_HIDDEN, DT_WIFI_DISCONNECTED, DT_WIFI_AP, DT_WIFI_CONNECTED };
+#endif
 
 enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
        DT_CHART_LOSS = DT_CHART_COUNT };   // Loss / Gain through PORT 2: not one of the charts the CHART key steps through
@@ -90,7 +95,7 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
 #elif defined(DT_H4_PCLINK)
 #define DT_LIST_MAX   14             // the H4's Settings with the PC link and Serial speed rows
 #elif defined(DTAPI)
-#define DT_LIST_MAX   13             // H4 DTAPI adds the Serial row to Settings
+#define DT_LIST_MAX   13             // H4 DTAPI adds the Serial selector to Settings
 #else
 #define DT_LIST_MAX   12
 #endif
@@ -132,6 +137,9 @@ typedef struct {
   uint8_t help;                // a help page exists: tap the title for it
   uint8_t z75;                 // 75 ohm reference in use
   int8_t battery;              // percent, -1 unknown
+#ifdef DTAPI
+  uint8_t wifi_state, wifi_rssi;
+#endif
   // keys along the bottom (up to 5, last one is the main action); NULL = unused.
   // DT_KEY_DOWN / DT_KEY_UP draw as a triangle instead of text.
   const char *keys[5];
@@ -250,6 +258,8 @@ typedef struct {
 
 // Build the display list for the model's screen (call dt_gfx_render after)
 void dt_screen_build(const dt_model_t *m);
+// Add the busy message over the previously built screen with a translucent background.
+void dt_screen_busy_overlay(const char *source);
 
 #ifdef DT_FV2
 // F V2 V0.18 test 3: Antenna Check gives no trim advice while the best SWR is still HI (10 or more).

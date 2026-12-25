@@ -50,7 +50,8 @@ void lcd_set_flip(bool flip);
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV,
        V_CUSTOM,     // V_CUSTOM: BANDS > Custom range (only with DT_CUSTOM_RANGE)
        V_FILTER, V_CHOKE,   // Filter Check and Choke Check on PORT 2 (only with DT_S21)
-       V_PC };       // V_PC: a program on the computer is using the unit (the F V2 USB console)
+       V_PC,         // V_PC: a program on the computer is using the unit (the F V2 USB console)
+       V_BUSY };     // V_BUSY: an external communication is in progress
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -444,13 +445,36 @@ static void dt_tune_leave(void);
 static int dt_sd_restore(uint8_t mark);
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
+static void dt_render(void);
+static struct { bool active; uint8_t view, sel; const char *source; } dt_busy;
+
+void dt_busy_begin(const char *source) {
+  if (!dt_busy.active) {
+    dt_busy.active = true;
+    dt_busy.view = U.view; dt_busy.sel = U.sel;
+    U.view = V_BUSY;
+  }
+  dt_busy.source = source ? source : "Unknown";
+  operation_requested = 0;
+  U.dirty = true;
+  if (U.active) dt_render();
+}
+
+void dt_busy_end(void) {
+  if (!dt_busy.active) return;
+  dt_busy.active = false;
+  if (U.view == V_BUSY) { U.view = dt_busy.view; U.sel = dt_busy.sel; }
+  operation_requested = 0;
+  U.dirty = true;
+  if (U.active) dt_render();
+}
+
 #if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1) && (!defined(DT_DEEPVNA) || defined(DT_FV2_USB))   // the boards with the USB console
 #define DT_PC_MODE
 // PC CONNECTED (the F V2's USB console): a command from the computer takes the screen, and DipStick's own
 // sweeping stops (dipstick.c). Keys and touch do nothing meanwhile: the computer ends it. 3 s after its
 // last command finished, or once the USB link is down (a bus reset), the screen comes back as it was.
 #define DT_PC_QUIET_MS 3000u
-static void dt_render(void);
 static struct { bool active; uint8_t view, sel; systime_t last; uint16_t sweeps; char cmd[25]; } dt_pc;
 bool dt_pc_active(void) { return dt_pc.active; }
 // A scan that measures counts as a sweep: no mask (stock style, then data), or one asking for S11 or S21.
@@ -881,6 +905,17 @@ static void dt_build_model(void) {
   M.theme = DT_THEME_IDX;
   M.battery = dt_battery_pct();
   M.cal = -1;
+#ifdef DTAPI
+  dt_api_esp32_status_t esp32_status;
+  M.wifi_state = DT_WIFI_HIDDEN;
+  if (dt_api_status_get(&esp32_status) == 0) {
+    M.wifi_state = DT_WIFI_DISCONNECTED;
+    M.wifi_rssi = esp32_status.rssi_percent;
+    if (esp32_status.ssid_length) M.wifi_state = DT_WIFI_CONNECTED;
+    else if (esp32_status.wifi_mode == DT_API_WIFI_AP || esp32_status.wifi_mode == DT_API_WIFI_AP_STA)
+      M.wifi_state = DT_WIFI_AP;
+  }
+#endif
   M.sel = U.sel;
   M.z75 = (DT_CFG_FLAGS & DT_FLAG_Z75) != 0;
   M.help = dt_help_text(U.view) != NULL;
@@ -1297,6 +1332,10 @@ static void dt_build_model(void) {
     dt_set_keys(NULL, NULL, NULL, NULL);
     break;
 #endif
+  case V_BUSY:
+    M.screen = DT_SCR_BUSY; M.title = "REMOTE EXECUTION"; M.note = dt_busy.source;
+    dt_set_keys(NULL, NULL, NULL, NULL);
+    break;
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
     M.stamp = U.about_taps >= 5;                     // easter egg: tap the About screen 5 times
@@ -1699,7 +1738,15 @@ static void dt_render(void) {
   dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
   dt_build_model();
   DT_STEP(" model ok scr%d stars%d", M.screen, M.stars);
-  dt_screen_build(&M);
+  if (U.view == V_BUSY && dt_busy.active) {
+    const char *source = M.note;
+    uint8_t view = U.view, sel = U.sel;
+    U.view = dt_busy.view; U.sel = dt_busy.sel;
+    dt_build_model();
+    dt_screen_build(&M);
+    U.view = view; U.sel = sel;
+    dt_screen_busy_overlay(source);
+  } else dt_screen_build(&M);
   DT_STEP(" built %d prims ovf%d", dt_gfx_prim_count(), dt_gfx_overflow());
   dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
   DT_STEP(" rendered");
@@ -1710,7 +1757,14 @@ static void dt_render(void) {
   U.dirty = false;
 }
 
+#ifdef DTAPI
+static bool dt_api_status_expire(void);
+#endif
+
 bool dt_ui_draw(uint16_t redraw) {
+#ifdef DTAPI
+  dt_api_status_expire();
+#endif
 #ifdef DT_DEBUG
   { static systime_t last; systime_t now = chVTGetSystemTimeX();
     if (redraw & REDRAW_PLOT) dt_dbg_sweeps++;
@@ -3246,8 +3300,12 @@ static void dt_custom_use(void) {
 
 // Wait until nothing touches the screen
 static void dt_touch_wait_up(void) {
+#ifdef DTAPI
   while (touch_check() != EVT_TOUCH_NONE && !dt_console_waiting())
     chThdSleepMilliseconds(10);
+#else
+  while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10);
+#endif
 }
 // After a tap has been handled. A console command waiting for this thread ends the wait: with a
 // touch sent over USB, the `release` that lifts it may be queued behind that command (issue #93).
@@ -3827,7 +3885,11 @@ static void dt_jog_hold(int d) {
   systime_t t0 = chVTGetSystemTimeX(), last = t0;
   int n = 0;
   if (U.dirty) dt_render();
+#ifdef DTAPI
   while ((get_buttons() & (BUTTON_UP | BUTTON_DOWN)) && !dt_console_waiting()) {
+#else
+  while (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) {
+#endif
     chThdSleepMilliseconds(10);
     systime_t now = chVTGetSystemTimeX();
     if (now - t0 < DT_HOLD_DELAY) continue;
@@ -3843,6 +3905,15 @@ static void dt_jog_hold(int d) {
 }
 
 static void dt_ui_input(void) {
+  if (U.view == V_BUSY) {
+    if (operation_requested & OP_LEVER) {
+      uint16_t status = btn_check();
+      if (status & EVT_BUTTON_SINGLE_CLICK) btn_wait_release();
+    }
+    if ((operation_requested & OP_TOUCH) && touch_check() == EVT_TOUCH_PRESSED) dt_touch_wait_up_or_cmd();
+    if (U.dirty && U.active) dt_render();
+    return;
+  }
 #ifdef DT_PC_MODE
   if (U.view == V_PC) {                            // keys and touch are taken and do nothing: the computer ends this screen
     if (operation_requested & OP_LEVER) {
@@ -3892,6 +3963,136 @@ static void dt_ui_input(void) {
 }
 
 #ifdef DTAPI
+static dt_api_esp32_status_t dt_esp32_status;
+static systime_t dt_esp32_status_time;
+
+static bool dt_api_status_expire(void) {
+  bool expired = false;
+  osalSysLock();
+  if (dt_esp32_status.valid &&
+      chVTGetSystemTimeX() - dt_esp32_status_time >= MS2ST(20000)) {
+    memset(&dt_esp32_status, 0, sizeof dt_esp32_status);
+    dt_esp32_status_time = 0;
+    U.dirty = true;
+    expired = true;
+  }
+  osalSysUnlock();
+  return expired;
+}
+
+static int dt_api_status_hex(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+
+static int dt_api_status_wifi(const char *mode) {
+  if (strcmp(mode, "OFF") == 0) return DT_API_WIFI_OFF;
+  if (strcmp(mode, "STA") == 0) return DT_API_WIFI_STA;
+  if (strcmp(mode, "AP") == 0) return DT_API_WIFI_AP;
+  if (strcmp(mode, "AP+STA") == 0) return DT_API_WIFI_AP_STA;
+  if (strcmp(mode, "unknown") == 0) return DT_API_WIFI_UNKNOWN;
+  return -1;
+}
+
+static int dt_api_status_rssi(const char *text, uint8_t *rssi) {
+  unsigned value = 0;
+  size_t length = strlen(text);
+  if (length == 0 || length > 3) return -1;
+  for (; *text; text++) {
+    if (*text < '0' || *text > '9') return -1;
+    value = value * 10 + (unsigned)(*text - '0');
+    if (value > 100) return -1;
+  }
+  if (value % 20 != 0) return -1;
+  *rssi = (uint8_t)value;
+  return 0;
+}
+
+static int dt_api_status_ip(const char *text, char ip[DT_API_IP_MAX_LENGTH + 1]) {
+  size_t length = strlen(text);
+  bool separator = false;
+  if (length == 1 && text[0] == '-') {
+    ip[0] = '-'; ip[1] = 0;
+    return 0;
+  }
+  if (length == 0 || length > DT_API_IP_MAX_LENGTH) return -1;
+  for (size_t i = 0; i < length; i++) {
+    char c = text[i];
+    if (c == '.' || c == ':') separator = true;
+    else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return -1;
+  }
+  if (!separator) return -1;
+  memcpy(ip, text, length + 1);
+  return 0;
+}
+
+int dt_api_status_store(int argc, char *argv[]) {
+  dt_api_esp32_status_t next = {0};
+  size_t ssid_hex_length;
+  if (argc != 10 || argv == NULL) return -1;
+  for (int i = 0; i < argc; i++) if (argv[i] == NULL) return -1;
+  if (strcmp(argv[0], "status") != 0 || strcmp(argv[1], "connected") != 0) return -1;
+
+  int wifi_mode = dt_api_status_wifi(argv[2]);
+  if (wifi_mode < 0 || dt_api_status_rssi(argv[4], &next.rssi_percent) < 0 ||
+      strcmp(argv[5], "disabled") != 0 || strcmp(argv[6], "not_initialized") != 0 ||
+      dt_api_status_ip(argv[9], next.webgui_ip) < 0)
+    return -1;
+  next.wifi_mode = (uint8_t)wifi_mode;
+  next.bt_status = DT_API_BT_DISABLED;
+  next.bt_state = DT_API_BT_NOT_INITIALIZED;
+
+  if (strcmp(argv[7], "idle") == 0) {
+    if (strcmp(argv[8], "none") != 0) return -1;
+    next.serial_state = DT_API_SERIAL_IDLE;
+    next.serial_source = DT_API_SOURCE_NONE;
+  } else if (strcmp(argv[7], "busy") == 0) {
+    next.serial_state = DT_API_SERIAL_BUSY;
+    if (strcmp(argv[8], "webgui") == 0) next.serial_source = DT_API_SOURCE_WEBGUI;
+    else if (strcmp(argv[8], "tcp") == 0) next.serial_source = DT_API_SOURCE_TCP;
+    else if (strcmp(argv[8], "usb") == 0) next.serial_source = DT_API_SOURCE_USB;
+    else return -1;
+  } else return -1;
+
+  if (strcmp(argv[3], "-") != 0) {
+    ssid_hex_length = strlen(argv[3]);
+    if (ssid_hex_length == 0 || ssid_hex_length > DT_API_SSID_MAX_BYTES * 2 || (ssid_hex_length & 1)) return -1;
+    if (next.wifi_mode == DT_API_WIFI_OFF || next.wifi_mode == DT_API_WIFI_AP) return -1;
+    next.ssid_length = (uint8_t)(ssid_hex_length / 2);
+    for (size_t i = 0; i < ssid_hex_length; i += 2) {
+      int high = dt_api_status_hex(argv[3][i]);
+      int low = dt_api_status_hex(argv[3][i + 1]);
+      if (high < 0 || low < 0) return -1;
+      next.ssid[i / 2] = (uint8_t)((high << 4) | low);
+    }
+  } else if (next.rssi_percent != 0) return -1;
+
+  next.valid = 1;
+  osalSysLock();
+  bool redraw = !dt_esp32_status.valid || dt_esp32_status.wifi_mode != next.wifi_mode ||
+                dt_esp32_status.rssi_percent != next.rssi_percent ||
+                dt_esp32_status.ssid_length != next.ssid_length;
+  dt_esp32_status = next;
+  dt_esp32_status_time = chVTGetSystemTimeX();
+  if (redraw) U.dirty = true;
+  osalSysUnlock();
+  return 0;
+}
+
+int dt_api_status_get(dt_api_esp32_status_t *status) {
+  if (status == NULL) return -1;
+  dt_api_status_expire();
+  osalSysLock();
+  if (!dt_esp32_status.valid) {
+    osalSysUnlock();
+    return -1;
+  }
+  *status = dt_esp32_status;
+  osalSysUnlock();
+  return 0;
+}
+
 int32_t dt_api_config(uint8_t field, uint32_t value, bool write) {
   uint32_t current;
   switch (field) {
