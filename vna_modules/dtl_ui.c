@@ -554,8 +554,8 @@ static uint8_t l_cal_check(uint8_t step) {
     float span2 = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
     if (step == 1) {
       float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
-      if (sum2 <= 0.81f * span2) continue;                             // |o + s| <= 0.9 |o - s|: not clearly wrong
       float mo2 = o[0] * o[0] + o[1] * o[1], ms2 = s[0] * s[0] + s[1] * s[1];
+      if (sum2 <= 0.81f * span2 && mo2 <= 16.0f * ms2 && ms2 <= 16.0f * mo2) continue;
       if (s[0] * o[0] + s[1] * o[1] > 0 && mo2 < 4 * ms2 && ms2 < 4 * mo2) v_open++;   // the same part twice
       else if (ms2 < mo2) v_load++;                                    // this step read far smaller: a load
       else v_openload++;                                               // the OPEN step read far smaller
@@ -567,7 +567,7 @@ static uint8_t l_cal_check(uint8_t step) {
           float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
           if (sum2 <= 0.16f * span2) v_open++;                         // OPEN and SHORT were a clear pair: this is the OPEN again
           else v_openload++;                                           // not clear which of the two was wrong
-        }
+        } else if (dshort > 2.25f * span2) v_openload++;               // OPEN and LOAD were swapped
       }
       else if (dshort < 0.0625f * span2) v_short++;
       // |ES| = |o' + s'| / |o' - s'| with the LOAD taken off: under 1 on any real bridge, huge
