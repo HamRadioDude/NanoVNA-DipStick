@@ -588,6 +588,17 @@ console on the internal header pins is off. USB is unchanged, so PC programs
 like NanoVNA-Saver and NanoVNA-App connect as usual and can still drive full
 sweeps. For the stock screens or 401-point lab work, flash stock NanoVNA-D.
 
+## DipStick Companion (desktop app)
+
+[DipStick Companion](companion/README.md) shows DipStick's screens on a computer
+over USB: Antenna Check, Multi-band Scan, Tune Mode, charts with Touchstone and
+CSV export, Cable Check, Saved Results, Calibrate (the same ranges and slots as
+the unit) and a screenshot of the unit's screen. It is a separate program for
+Windows, macOS and Linux and changes nothing in the firmware. Written for the
+H4 with DT-1.17, and so far tested only against its built-in simulated unit.
+The [user manual](companion/docs/USER-MANUAL.md) covers Windows setup and USB
+drivers.
+
 ## Quick start
 
 1. **Main menu → Calibrate → HF all bands.** Follow the arrow: OPEN, SHORT,
@@ -671,8 +682,12 @@ two-part build is byte for byte the same with it off.
 | `vna_modules/dt_fonts.c` | Generated font bitmaps (see `tools/dtfont.py`, `vna_modules/FONTS-LICENSE.md`) |
 | `vna_modules/dtl_ui.c` | DipStick Lite (NanoVNA-H): every screen, drawn with the stock LCD text and fill functions |
 | `tools/sim/dt_sim.c` | PC simulator: runs the real UI and analyzer code against a simulated antenna, cal parts, jog, touch and LCD |
+| `companion/` | DipStick Companion, the desktop app (Electron); not part of the firmware build |
 
 ### Testing on a PC
+
+The desktop app in `companion/` has its own tests: `cd companion`, `npm install`,
+`npm test`; see [companion/README.md](companion/README.md).
 
 ```
 cd tools/sim
@@ -786,6 +801,8 @@ Thank you to everyone who has tested, reported and built DipStick.
   **thombowles**: a Signal Generator screen for the H4 (PR #114).
   **uzzambutt**: extended charts and themes for Lite (PR #112). All under
   review.
+- **BomBefok** (Francois Stols): DipStick Companion, the desktop app in
+  `companion/` (under review).
 
 **Testing and reports**
 

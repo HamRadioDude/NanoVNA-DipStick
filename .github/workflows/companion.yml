@@ -1,0 +1,53 @@
+# DipStick Companion (the desktop app in companion/): on pushes and pull
+# requests that touch it, run its unit tests, build it, and drive every screen
+# against the simulated unit. The firmware build in ci.yml is unaffected.
+name: Companion app
+
+on:
+  push:
+    branches: [main]
+    paths: ['companion/**', '.github/workflows/companion.yml']
+  pull_request:
+    paths: ['companion/**', '.github/workflows/companion.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: companion
+    env:
+      # the tests run in a browser; the Electron download isn't needed
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: companion/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests (shell protocol, scans, calibration, analysis)
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: End-to-end checks of every screen (simulated unit)
+        run: |
+          npx playwright install --with-deps chromium
+          npx vite preview --port 4173 --strictPort &
+          for i in $(seq 30); do curl -sf http://localhost:4173/ >/dev/null && break; sleep 1; done
+          npm run e2e
