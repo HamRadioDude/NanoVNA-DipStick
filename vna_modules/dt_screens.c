@@ -1079,7 +1079,12 @@ static void build_cal_done(const dt_model_t *m) {
          "Previous session restored. A pending journal may need recovery. REDO to retry calibration.", 18);
 #else
     dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, DT_SMALL ? "Flash didn't keep it" : "Measured, but flash didn't keep it");
-    wrap(18, 112, DT_W - 36, &dt_font_body, T->para, DT_SMALL
+#ifdef DT_LITEVNA
+#define DT_FLASH_SHORT 1                           // the H4 chip's 128 KB flash text is not for this unit
+#else
+#define DT_FLASH_SHORT DT_SMALL
+#endif
+    wrap(18, 112, DT_W - 36, &dt_font_body, T->para, DT_FLASH_SHORT
          ? "The calibration works until you switch off, but it did not save. Try once more; if it fails again, please open an issue on GitHub." :
          "The calibration works until you switch off, but it did not save. On H4s whose chip reports 128 KB of flash, "
          "the upper flash is not guaranteed. Try once more; if it fails again, please open an issue on GitHub.", 18);
