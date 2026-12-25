@@ -3484,7 +3484,16 @@ static void dt_help_open(void) {
 static void dt_touch(int lx, int ly) {
   int x, y;
   dt_touch_to_portrait(lx, ly, &x, &y);
+#ifdef DT_LITEVNA
+  {                                                // the help button is small: the whole title, and a little below the bar where nothing else sits there
+    int below = (U.view == V_CHECK || U.view == V_CHART || U.view == V_TUNE) ? 10 : 0;
+    int tx = DT_W / 2;
+    if (M.title) { tx = 26 + dt_text_width(&dt_font_small, M.title) + 14 + 26 + 12; if (tx < DT_W / 2) tx = DT_W / 2; if (tx > 180) tx = 180; }
+    if (y < DT_STATUS_H + below && x < tx) { dt_help_open(); return; }
+  }
+#else
   if (y < DT_STATUS_H && x < DT_W / 2) { dt_help_open(); return; }   // tap the title: help
+#endif
   if (y >= DT_KEYS_Y) {
     dt_build_model();                              // key layout for this view
     int k = dt_key_at(&M, x);

@@ -134,7 +134,7 @@ static void status_bar(const dt_model_t *m) {
   if (sbat) { char *e = dt_fmt_uint(buf, m->battery); e[0] = '%'; e[1] = 0; btxt = buf; }
   for (int pass = 0; pass < 6; pass++) {
     int need = 0;
-    int tw = dt_text_width(&dt_font_small, title) + 14 + (m->help ? 17 : 0);
+    int tw = dt_text_width(&dt_font_small, title) + 14 + (m->help ? 26 : 0);
     if (sbat) need += dt_text_width(&dt_font_small, btxt) + 12;
     if (sext) need += dt_text_width(&dt_font_small, extt) + 12;
     if (sz)   need += dt_text_width(&dt_font_small, z75t) + 12;
@@ -151,10 +151,10 @@ static void status_bar(const dt_model_t *m) {
   int w = dt_text_width(&dt_font_small, title) + 14;
   dt_text(x + 7, 5, &dt_font_small, T->accent_text, DT_LEFT, title);
   if (m->help) {                                      // "?" in a box: tap the title for help
-    int hx = x + w - 2;
-    dt_frame(hx, 3, 15, 15, 1, T->muted);
-    dt_text(hx + 8, 4, &dt_font_small, T->muted, DT_CENTER, "?");
-    w += 17;
+    int hx = x + w - 2;                               // the "?" as big as the bar allows: it is the help button
+    dt_frame(hx, 2, 22, 18, 1, T->accent_text);
+    dt_text(hx + 11, 3, &dt_font_body, T->accent_text, DT_CENTER, "?");
+    w += 26;
   }
   dt_vline(x + w, 0, h, 1, T->border);
   int r = DT_W;
