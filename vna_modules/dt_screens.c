@@ -373,6 +373,18 @@ static void rating(int x_right, int y, int s, int n) {
   for (int i = 0; i < 5; i++) dt_rect(x + i * pitch, y, s, s, i < n ? on : off);
 }
 
+#ifdef DT_LITEVNA
+// A list row's label in the big type if it fits in maxw, else the bold and then the plain body type, else cut short with a dot
+static const char *fit_label(const char *s, int maxw, const dt_font_t **f) {
+  static const dt_font_t *fs[3] = {&dt_font_big, &dt_font_bodyb, &dt_font_body};
+  for (int i = 0; i < 3; i++) if (dt_text_width(fs[i], s) <= maxw) { *f = fs[i]; return s; }
+  *f = fs[2];
+  char b[48]; int n = (int)strlen(s);
+  if (n > 40) n = 40;
+  for (; n > 1; n--) { memcpy(b, s, n); b[n] = '.'; b[n + 1] = 0; if (dt_text_width(fs[2], b) <= maxw) return dt_strdup(b); }
+  return s;
+}
+#endif
 static void build_list(const dt_model_t *m, int row_h) {
   int y = DT_STATUS_H;
   // Lists don't scroll: if this one would run under the keys, tighten the rows
@@ -400,7 +412,16 @@ static void build_list(const dt_model_t *m, int row_h) {
       continue;
     }
 #endif
+#ifdef DT_LITEVNA
+    {                                                 // a label that would run into the value (or its rating) gets a smaller type, then loses its end
+      int rr = DT_W - 14 - (sel ? 16 : 0);
+      int lim = rr - x - (it->value ? dt_text_width(&dt_font_small, it->value) + (it->stars ? 67 : 0) + 8 : 0);
+      const dt_font_t *lf; const char *ll = fit_label(it->label, lim, &lf);
+      dt_text(x, y + (row_h - lf->height) / 2, lf, sel ? T->accent_text : T->text, DT_LEFT, ll);
+    }
+#else
     dt_text(x, y + (row_h - dt_font_big.height) / 2, &dt_font_big, sel ? T->accent_text : T->text, DT_LEFT, it->label);
+#endif
     int r = DT_W - 14;
     if (sel) { tri_right(r - 4, y + row_h / 2, 6, T->accent_text); r -= 16; }
 #if DT_SMALL
@@ -1994,6 +2015,47 @@ static void build_keypad(const dt_model_t *m) {
   }
 }
 
+#ifdef DT_LITEVNA
+// The name keyboard: what is typed on top, the keys below. The key the jog is on has a frame.
+static void kb_cell(int i, int *x, int *y, int *w) {
+  int r = i < DT_KB_KEYS ? i / DT_KB_COLS : 4;
+  *y = DT_KB_Y + r * DT_KB_ROW_H;
+  if (i < DT_KB_KEYS) { int c = i % DT_KB_COLS; *x = c * DT_W / DT_KB_COLS; *w = (c + 1) * DT_W / DT_KB_COLS - *x; }
+  else if (i == DT_KB_SPACE) { *x = 0; *w = DT_W * 2 / 5; }
+  else if (i == DT_KB_DEL)   { *x = DT_W * 2 / 5; *w = DT_W * 3 / 10; }
+  else                       { *x = DT_W * 7 / 10; *w = DT_W - *x; }
+}
+static void build_namekb(const dt_model_t *m) {
+  int y = DT_STATUS_H + 8, h = DT_KB_Y - y - 8;
+  highlight(y, h, T->accent);
+  const char *t = m->kb_text ? m->kb_text : "";
+  int n = (int)strlen(t);
+  const dt_font_t *nf = &dt_font_title;               // fourteen wide letters do not fit the box in the big type: a smaller one
+  if (*t && 18 + dt_text_width(nf, t) + 2 + 14 > DT_W - 14) nf = &dt_font_big;
+  if (*t && 18 + dt_text_width(nf, t) + 2 + 14 > DT_W - 14) nf = &dt_font_bodyb;
+  dt_text(18, y + 10 + (dt_font_title.height - nf->height) / 2, nf, *t ? T->strong : T->muted, DT_LEFT, *t ? t : "Type a name");
+  if (n < m->kb_max) dt_rect(18 + (*t ? dt_text_width(nf, t) + 2 : 0), y + 46, 14, 3, T->accent_text);   // where the next letter goes
+  char c[24], *p = dt_fmt_uint(c, (uint32_t)n); p = cat(p, " of "); p = dt_fmt_uint(p, m->kb_max); cat(p, " characters");
+  dt_text(DT_W - 14, y + h - 20, &dt_font_small, T->muted, DT_RIGHT, dt_strdup(c));
+  for (int i = 0; i < DT_KB_COUNT; i++) {
+    int kx, ky, kw; kb_cell(i, &kx, &ky, &kw);
+    bool sel = i == m->kb_sel;
+    int kh = DT_KB_ROW_H;
+    if (sel) dt_rect(kx + 2, ky + 2, kw - 4, kh - 4, T->panel);
+    dt_frame(kx + 2, ky + 2, kw - 4, kh - 4, sel ? 3 : 1, sel ? T->accent : T->border);
+    dt_color_t tc = sel ? T->accent_text : T->text;
+    if (i < DT_KB_KEYS) {
+      char s[2] = {dt_kb_chars[i], 0};
+      dt_text(kx + kw / 2, ky + (kh - dt_font_title.height) / 2, &dt_font_title, tc, DT_CENTER, dt_strdup(s));
+    } else if (i == DT_KB_SPACE) {                         // a box open at the top: the space bar
+      int cx = kx + kw / 2, cy = ky + kh / 2;
+      dt_rect(cx - 22, cy - 6, 3, 14, tc); dt_rect(cx + 20, cy - 6, 3, 14, tc); dt_rect(cx - 22, cy + 5, 45, 3, tc);
+    } else dt_text(kx + kw / 2, ky + (kh - dt_font_big.height) / 2, &dt_font_big, i == DT_KB_OK ? T->good : tc, DT_CENTER, i == DT_KB_DEL ? "DEL" : "OK");
+  }
+  dt_text(DT_W / 2, DT_KB_Y + 5 * DT_KB_ROW_H + 8, &dt_font_small, T->muted, DT_CENTER, "Tap the keys, or turn the jog and push.");
+}
+#endif
+
 // Coax Test: the real length (optional), then the far end open, then shorted;
 // the results card shows Z0 big, with VF and delay under it
 static void build_coaxt(const dt_model_t *m) {
@@ -2081,6 +2143,9 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_ABOUT:    build_about(m); break;
     case DT_SCR_TUNE:     status_bar(m); build_tune(m); soft_keys(m); break;
     case DT_SCR_KEYPAD:   status_bar(m); build_keypad(m); soft_keys(m); break;
+#ifdef DT_LITEVNA
+    case DT_SCR_NAMEKB:   status_bar(m); build_namekb(m); soft_keys(m); break;
+#endif
     case DT_SCR_CHART:    status_bar(m); build_chart(m); break;
     case DT_SCR_CABLE:    status_bar(m); build_cable(m); break;
     case DT_SCR_HELP:     status_bar(m); build_help(m); break;
