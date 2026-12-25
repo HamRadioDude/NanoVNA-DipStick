@@ -1842,7 +1842,12 @@ static uint8_t dt_cal_check(uint8_t step) {
   int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, judged = 0, es_bad = 0;
   if (step == 0) return 0;
   for (int i = 0; i < n; i++) {
+#ifdef DT_CAL16                                    // 16-bit terms (the F V2 family): read as floats
+    const float o[2] = {CAL(CAL_OPEN, i, 0), CAL(CAL_OPEN, i, 1)}, s[2] = {CAL(CAL_SHORT, i, 0), CAL(CAL_SHORT, i, 1)},
+                l[2] = {CAL(CAL_LOAD, i, 0), CAL(CAL_LOAD, i, 1)};
+#else
     const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
+#endif
     judged++;
     if (step == 1) {
       float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
@@ -2499,7 +2504,11 @@ static void dt_thru_measure(void) {
   // generator (above 900 MHz) is not taken for a missing cable.
   int n = sweep_points, weak = 0;
   for (int i = 0; i < n; i++) {
+#ifdef DT_CAL16
+    const float t[2] = {CAL(CAL_THRU, i, 0), CAL(CAL_THRU, i, 1)}, e[2] = {CAL(ETERM_ER, i, 0), CAL(ETERM_ER, i, 1)};
+#else
     const float *t = cal_data[CAL_THRU][i], *e = cal_data[ETERM_ER][i];
+#endif
     if (t[0] * t[0] + t[1] * t[1] < 1e-3f * (e[0] * e[0] + e[1] * e[1])) weak++;
   }
 #ifdef DT_DEEPVNA
@@ -2510,7 +2519,7 @@ static void dt_thru_measure(void) {
     static int16_t d[SWEEP_POINTS_MAX];
     int m = 0;
     for (int i = 0; i < n; i++) {
-      const float *t = cal_data[CAL_THRU][i], *e = cal_data[ETERM_ER][i];
+      const float t[2] = {CAL(CAL_THRU, i, 0), CAL(CAL_THRU, i, 1)}, e[2] = {CAL(ETERM_ER, i, 0), CAL(ETERM_ER, i, 1)};   // DT_CAL16
       float tt = t[0] * t[0] + t[1] * t[1], ee = e[0] * e[0] + e[1] * e[1];
       if (!(ee > 0)) continue;
       float r = tt > 0 ? 10.0f * log10f(tt / ee) : -199.0f;

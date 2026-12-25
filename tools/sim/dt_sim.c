@@ -18,7 +18,11 @@
 //------------------------------------------------------------------------------
 typedef uint32_t freq_t;
 typedef uint32_t systime_t;
+#ifdef DT_FV2
+#define SWEEP_POINTS_MAX 301          // as NANOVNA_F_V2/dipstick.c: 16-bit calibrations (#369)
+#else
 #define SWEEP_POINTS_MAX 201
+#endif
 #ifdef DT_V2
 #if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1)
 #define SAVEAREA_MAX 6        // the F V2 Rev.D: a sixth slot, for Everything (as NANOVNA_F_V2/dipstick.c)
@@ -162,6 +166,13 @@ static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
 static uint16_t cal_status; static freq_t cal_frequency0, cal_frequency1; static uint16_t cal_sweep_points;
 static float cal_data[5][SWEEP_POINTS_MAX][2];   // (the error terms of the calibration in use, as the firmware's cal_data)
+#ifdef DT_FV2
+// The F V2 family keeps its terms in 16 bits (NANOVNA_F_V2/cal16.h, #369): the screens read them
+// through CAL(), as on the unit, each rounded to 16 bits as the unit would have stored it
+#include "cal16.h"
+#define DT_CAL16
+#define CAL(k, i, j) dt_h2f(dt_f2h(cal_data[k][i][j]))
+#endif
 static freq_t frequency0 = 50000, frequency1 = 900000000; static int sweep_points = 101;
 static float measured[2][SWEEP_POINTS_MAX][2];
 static struct { bool enabled; int type; } trace[TRACES_MAX] = {{true, 0}, {true, 0}, {false, 0}, {false, 0}};
@@ -891,7 +902,7 @@ static int dt_sim_fv2(void) {
 #endif
   snap("fv2_cal_setup");
   dt_select(); expect_view(V_CAL_STEP, -1);
-  expect("sweep set to 1.5-31 MHz, 201 points", frequency0 == 1500000 && frequency1 == 31000000 && sweep_points == 201);
+  expect("sweep set to 1.5-31 MHz, all points (F V2: 301)", frequency0 == 1500000 && frequency1 == 31000000 && sweep_points == SWEEP_POINTS_MAX);
   snap("fv2_cal_open");
   attached = PART_LOAD; push(); expect("a LOAD on the OPEN step is not judged alone on the F V2", U.cal_step == 1 && !U.cal_warn);
   attached = PART_SHORT; push(); expect("...the SHORT step catches it", U.cal_warn == 4);
