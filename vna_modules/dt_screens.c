@@ -1344,6 +1344,13 @@ static void res_rings(const dt_model_t *m) {
 }
 #endif
 
+static void smith_clamp(float gr, float gi, int16_t *px, int16_t *py) {
+  if (!(gr == gr) || !(gi == gi)) { *px = SM_CX; *py = SM_CY; return; }
+  float r2 = gr * gr + gi * gi;
+  if (r2 > 1.0f) { float inv = 1.0f / sqrtf(r2); gr *= inv; gi *= inv; }
+  *px = smith_px(gr); *py = smith_py(gi);
+}
+
 static void build_smith(const dt_model_t *m) {
   // Grid: outer circle, R = 0.5, 1, 2 circles, X = +-0.5, 1, 2 arcs, real axis
   smith_circle(0, 0, 1, 48, T->border);
@@ -1364,12 +1371,13 @@ static void build_smith(const dt_model_t *m) {
   dt_text(SM_CX + SM_R - 2, SM_CY + 3, &dt_font_small, T->muted, DT_RIGHT, "open");
   // Trace and marker
   if (m->chart_n >= 2) {
-    for (int i = 0; i < m->chart_n; i++) { dt_pts[2 * i] = smith_px(m->ca[i]); dt_pts[2 * i + 1] = smith_py(m->cb[i]); }
+    for (int i = 0; i < m->chart_n; i++) smith_clamp(m->ca[i], m->cb[i], &dt_pts[2 * i], &dt_pts[2 * i + 1]);
     dt_polyline(dt_pts, m->chart_n, 2, T->trace_color);
 #ifdef DT_RES_MARK
     res_rings(m);
 #endif
-    int mx = smith_px(m->ca[m->mk]), my = smith_py(m->cb[m->mk]);
+    int16_t mx, my;
+    smith_clamp(m->ca[m->mk], m->cb[m->mk], &mx, &my);
     dt_rect(mx - 4, my - 4, 9, 9, T->strong);
     dt_rect(mx - 2, my - 2, 5, 5, T->bg);
   }
