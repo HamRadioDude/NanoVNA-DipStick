@@ -13,6 +13,8 @@ jacks up to the ports.
 The Printables pages have the full description, the parts list and the
 parametric source.
 
+The H4 stand does not fit the NanoVNA-F V2, which has a different case.
+
 ## Printing
 
 - PLA or PETG, 0.2 mm layers, 3 walls, 15 to 20 percent infill
