@@ -64,9 +64,8 @@
 #define __USE_SD_CARD__
 // Use unique serial string for USB
 #define __USB_UID__
-// If enabled serial in halconf.h, possible enable serial console control (off in the DT build: USB still works).
-// DT_H4_PCLINK puts it back on the H4, with a PC link row in Settings to choose it (#252).
-#if !defined(NANOVNA_F303) || defined(DT_H4_PCLINK)
+// Enable the USART1 console on serial-capable profiles and H4's PCLINK/DTAPI builds.
+#if !defined(NANOVNA_F303) || defined(DT_H4_PCLINK) || defined(DTAPI)
 #define __USE_SERIAL_CONSOLE__
 #endif
 // Add show y grid line values option
@@ -973,7 +972,7 @@ enum {
 #ifdef __USE_SMOOTH__
   VNA_MODE_SMOOTH,       // Smooth function (0: Geom, 1: Arith)
 #endif
-#if defined(__USE_SERIAL_CONSOLE__) && !defined(DT_H4_PCLINK)
+#if defined(__USE_SERIAL_CONSOLE__) && !defined(DT_H4_PCLINK) && !defined(DTAPI)
   VNA_MODE_CONNECTION,   // Connection flag (0: USB, 1: SERIAL)
 #endif
   VNA_MODE_SEARCH,       // Marker search mode (0: max, 1: min)
@@ -994,11 +993,11 @@ enum {
 #ifdef __USB_UID__
   VNA_MODE_USB_UID,      // Use unique serial string for USB
 #endif
-#ifdef DT_H4_PCLINK
+#if defined(DT_H4_PCLINK) || defined(DTAPI)
   // These bits are saved in flash, and an H4 keeps them from the firmware it had before. In the
   // place above, this would move every flag after it, and would sit on stock's SMOOTH bit (the H4
   // build has no SMOOTH): a unit left on Arith would start on the serial port, with USB silent.
-  // Stock uses bits 0 to 10, so on this one every unit starts on USB until the owner changes it.
+  // Stock uses bits 0 to 10, so these H4 builds keep the connection bit at 11.
   VNA_MODE_CONNECTION = 11
 #endif
 };
@@ -1184,6 +1183,42 @@ void dt_ui_start(void);             // called once at boot
 void dt_ui_enter(void);             // switch from the classic screens to the DT screens
 void *plot_scratch_memory(uint32_t *size);
 void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points);
+#ifdef DTAPI
+#define DT_API_CABLE_POINTS 12
+#define DT_API_CAL_RANGE_COUNT 4
+enum {
+  DT_API_CFG_THEME, DT_API_CFG_BRIGHTNESS, DT_API_CFG_SCREEN, DT_API_CFG_JOG,
+  DT_API_CFG_REFERENCE, DT_API_CFG_REGION, DT_API_CFG_GENERATOR,
+  DT_API_CFG_CONNECTION, DT_API_CFG_SERIAL_SPEED, DT_API_CFG_COUNT
+};
+typedef struct {
+  uint16_t flags;
+  uint8_t range, step, warning, complete, active;
+  freq_t start, stop;
+} dt_api_calibration_t;
+typedef struct {
+  uint16_t seq, swr100;
+  uint8_t band, curve_n;
+  freq_t f_dip, f0, f1;
+} dt_api_saved_result_t;
+typedef struct { uint8_t band, valid; int32_t loss100; uint32_t impedance; } dt_api_choke_result_t;
+int32_t dt_api_config(uint8_t field, uint32_t value, bool write);
+int dt_api_choke(dt_api_choke_result_t result[12]);
+int dt_api_select_band(int band, int region, int mode);
+int dt_api_cal_begin(int range);
+void dt_api_cal_status(dt_api_calibration_t *state);
+int dt_api_cal_collect(int step, dt_api_calibration_t *state);
+void dt_api_cal_abort(void);
+int dt_api_cable_measure(dt_cable_t *result, freq_t frequencies[DT_API_CABLE_POINTS], float losses[DT_API_CABLE_POINTS]);
+int dt_api_coax_open(dt_cable_t *result);
+float dt_api_coax_short(dt_cable_t *result);
+int dt_api_saved_count(void);
+int dt_api_saved_read(int index, dt_api_saved_result_t *result);
+int dt_api_saved_find(uint16_t seq);
+int dt_api_saved_curve(int index, int point, uint16_t *swr100);
+int dt_api_saved_add(uint16_t *seq);
+int dt_api_saved_delete(uint16_t seq);
+#endif
 #endif
 
 #endif

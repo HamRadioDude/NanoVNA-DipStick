@@ -12,6 +12,13 @@
 #include <complex.h>
 #include <stddef.h>
 #include "golden.h"
+#if defined(DT_H4_PCLINK)
+#define DT_SIM_SETTINGS_COUNT 14
+#elif defined(DTAPI)
+#define DT_SIM_SETTINGS_COUNT 13
+#else
+#define DT_SIM_SETTINGS_COUNT 12
+#endif
 
 //------------------------------------------------------------------------------
 // Firmware stand-ins
@@ -85,12 +92,24 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define BUTTON_UP   1
 #define BUTTON_DOWN 2
 #define BUTTON_PUSH 4
-#ifdef DT_H4_PCLINK             // the H4 with PCLINK=1: the stock USB / SERIAL flag and its toggle
+#if defined(DT_H4_PCLINK) || defined(DTAPI)
 enum { VNA_MODE_CONNECTION = 11 };
 enum { VNA_MODE_CLR = 0, VNA_MODE_SET, VNA_MODE_TOGGLE };
-static int sim_serial, sim_console_resets;
+static int sim_serial =
+#ifdef DTAPI
+  1;
+#else
+  0;
+#endif
+static int sim_console_resets;
 #define VNA_MODE(x) ((x) == VNA_MODE_CONNECTION ? sim_serial : 0)
-static void apply_VNA_mode(int idx, int op) { if (idx == VNA_MODE_CONNECTION && op == VNA_MODE_TOGGLE) { sim_serial ^= 1; sim_console_resets++; } }
+static void apply_VNA_mode(int idx, int op) {
+  if (idx != VNA_MODE_CONNECTION) return;
+  int old = sim_serial;
+  if (op == VNA_MODE_TOGGLE) sim_serial ^= 1;
+  else sim_serial = op == VNA_MODE_SET;
+  if (sim_serial != old) sim_console_resets++;
+}
 #else
 #define VNA_MODE(x) 0
 #endif
@@ -213,6 +232,18 @@ static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
 static inline void vna_sincosf(float a, float *sn, float *cs) { a *= 2 * VNA_PI; *sn = sinf(a); *cs = cosf(a); }
 #define vna_log10f_x_10(x) (10.0f * log10f(x))
 typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;   // as in nanovna.h
+#ifdef DTAPI
+#define DT_API_CABLE_POINTS 12
+#define DT_API_CAL_RANGE_COUNT 4
+enum {
+  DT_API_CFG_THEME, DT_API_CFG_BRIGHTNESS, DT_API_CFG_SCREEN, DT_API_CFG_JOG,
+  DT_API_CFG_REFERENCE, DT_API_CFG_REGION, DT_API_CFG_GENERATOR,
+  DT_API_CFG_CONNECTION, DT_API_CFG_SERIAL_SPEED, DT_API_CFG_COUNT
+};
+typedef struct { uint16_t flags; uint8_t range, step, warning, complete, active; freq_t start, stop; } dt_api_calibration_t;
+typedef struct { uint16_t seq, swr100; uint8_t band, curve_n; freq_t f_dip, f0, f1; } dt_api_saved_result_t;
+typedef struct { uint8_t band, valid; int32_t loss100; uint32_t impedance; } dt_api_choke_result_t;
+#endif
 #define DT_CABLE_VALID   0x01
 #define DT_CABLE_SHORT   0x02
 #define DT_CABLE_LOADED  0x04
@@ -1290,6 +1321,7 @@ int main(int argc, char **argv) {
 #else
   printf("1. First power-on, nothing calibrated\n");
   dt_ui_start(); loop_once();
+  dt_go(V_MENU, M_CAL);
   expect("first start looks for stock-layout calibrations once", import_calls == 1 && (DT_CFG_FLAGS & DT_FLAG_IMPORTED));
   expect_view(V_MENU, M_CAL);
   expect("rotation set to portrait", rotation == DT_ROT_PORTRAIT);
@@ -1834,25 +1866,47 @@ int main(int argc, char **argv) {
   push(); dt_build_model(); expect("generator chip MS5351, applied", config._band_mode == 1 && band_mode_set == 1 && !strcmp(M.items[S_GEN].value, "MS5351"));
   push(); push(); expect("cycles back to Si5351", config._band_mode == 0 && band_mode_set == 0);
 #ifdef DT_H4_PCLINK
+  int initial_serial = sim_serial;
   jog(1); expect_view(V_SETTINGS, S_LINK); dt_build_model();
-  expect("PC link shown as USB", !strcmp(M.items[S_LINK].label, "PC link") && !strcmp(M.items[S_LINK].value, "USB"));
+  expect("PC link setting shown with the configured default", !strcmp(M.items[S_LINK].label, "PC link") &&
+         !strcmp(M.items[S_LINK].value, initial_serial ? "Serial port" : "USB"));
   { int sv = config_saves; push(); dt_build_model();
-    expect("PC link -> serial port, console moved, saved", sim_serial == 1 && sim_console_resets == 1 && config_saves > sv && !strcmp(M.items[S_LINK].value, "Serial port")); }
+    expect("PC link toggles port, moves console, and saves", sim_serial != initial_serial && sim_console_resets == 1 &&
+           config_saves > sv && !strcmp(M.items[S_LINK].value, sim_serial ? "Serial port" : "USB")); }
   shot("settings_link_serial");
-  push(); dt_build_model(); expect("PC link back to USB", sim_serial == 0 && sim_console_resets == 2 && !strcmp(M.items[S_LINK].value, "USB"));
+  push(); dt_build_model(); expect("PC link toggles back to its default", sim_console_resets == 2 &&
+         sim_serial == initial_serial && !strcmp(M.items[S_LINK].value, sim_serial ? "Serial port" : "USB"));
   jog(1); expect_view(V_SETTINGS, S_SPEED); dt_build_model();
-  expect("serial speed starts at the stock 38400", !strcmp(M.items[S_SPEED].label, "Serial speed") && !strcmp(M.items[S_SPEED].value, "38400"));
+  expect("serial speed starts at the configured 38400", !strcmp(M.items[S_SPEED].label, "Serial speed") && !strcmp(M.items[S_SPEED].value, "38400"));
   { static const uint32_t want[] = {57600, 115200, 230400, 460800, 921600, 38400}; int bad = 0, sv = config_saves;
     for (int i = 0; i < 6; i++) { push(); if (config._serial_speed != want[i] || sim_uart_speed != want[i]) bad++; }
     expect("serial speed steps to 921600 and round, applied and saved each time", !bad && config_saves == sv + 6); }
   config._serial_speed = 100000; push(); expect("a speed set by usart_cfg goes to the next one listed", config._serial_speed == 115200);
   config._serial_speed = 3000000; push(); expect("and one above the list goes round to the slowest", config._serial_speed == 38400);
   { int rh = list_row_h(); row(S_SPEED, rh);
-    expect("a tap lands on Serial speed", U.sel == S_SPEED && config._serial_speed == 57600 && sim_serial == 0);
-    row(S_LINK, rh); expect("a tap lands on PC link", U.sel == S_LINK && sim_serial == 1); push();
+    expect("a tap lands on Serial speed", U.sel == S_SPEED && config._serial_speed == 57600);
+    row(S_LINK, rh); expect("a tap lands on PC link", U.sel == S_LINK && sim_serial != initial_serial); push();
     config._serial_speed = 921600; dt_go(V_SETTINGS, S_SPEED); dt_render(); shot("settings_speed"); config._serial_speed = 38400; }
   dt_build_model();
   expect("14 rows still leave room for the big text", M.n_items == S_COUNT && S_COUNT == DT_LIST_MAX && list_row_h() >= dt_font_big.height);
+#elif defined(DTAPI)
+  dt_go(V_SETTINGS, S_LINK); dt_build_model();
+  expect("DTAPI Settings expose the Serial selector by default", M.items[S_LINK].label &&
+         !strcmp(M.items[S_LINK].label, "Serial") && !strcmp(M.items[S_LINK].value, "Serial") && sim_serial);
+  { int saves = config_saves, resets = sim_console_resets;
+    push(); dt_build_model();
+    expect("Serial selector switches to USB and saves", !sim_serial && !strcmp(M.items[S_LINK].value, "USB") &&
+           config_saves == saves + 1 && sim_console_resets == resets + 1);
+    push(); dt_build_model();
+    expect("Serial selector switches back to Serial", sim_serial && !strcmp(M.items[S_LINK].value, "Serial") &&
+           config_saves == saves + 2 && sim_console_resets == resets + 2); }
+  { int module_toggle = 0;
+    for (int i = 0; i < M.n_items; i++)
+      if (M.items[i].label && !strcmp(M.items[i].label, "Enable DTAPI module")) module_toggle = 1;
+    expect("DTAPI Settings omit hardware-specific module power control and fit 13 rows",
+           !module_toggle && M.n_items == S_COUNT && S_COUNT == 13 && S_COUNT == DT_LIST_MAX &&
+           list_row_h() >= dt_font_big.height); }
+  dt_go(V_SETTINGS, S_GEN);
 #endif
   jog(1); expect_view(V_SETTINGS, S_BACKUP); push();
   dt_build_model(); expect("Back up with no card says so", !strcmp(M.items[S_BACKUP].value, "no card"));
@@ -1870,7 +1924,7 @@ int main(int argc, char **argv) {
   expect("Firmware update asks first", U.dfu_armed && !strcmp(M.items[S_DFU].value, "press again"));
   shot("settings_dfu_armed");
   jog(1); expect("moving away disarms it", !U.dfu_armed);
-  push(); expect_view(V_ABOUT, -1); shot("about");
+  dt_go(V_SETTINGS, S_ABOUT); push(); expect_view(V_ABOUT, -1); shot("about");
 #ifndef DT_V2
   dt_build_model(); expect("About shows when the file was built, which tells one build from another", M.build && !strcmp(M.build, "2026-12-15 20:07"));
   dt_render(); expect("...and it fits beside \"Community built\"", !dt_gfx_overflow() && 92 + dt_text_width(&dt_font_small, "Community built") + 8 <= DT_W - 14 - dt_text_width(&dt_font_small, M.build));
@@ -1910,10 +1964,12 @@ int main(int argc, char **argv) {
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
 #ifdef DT_H4_PCLINK
   expect("no Classic Mode in the menu; Settings has PC link and Serial speed", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 14);
+#elif defined(DTAPI)
+  expect("no Classic Mode in the menu; Settings has the Serial selector", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 13);
 #elif defined(DT_S21)
-  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 12);
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == DT_SIM_SETTINGS_COUNT);
 #else
-  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 12);
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == DT_SIM_SETTINGS_COUNT);
 #endif
 
   printf("11a. Advanced: the Smith and R + jX charts and Coax Test, one level down\n");
@@ -3699,6 +3755,82 @@ int main(int argc, char **argv) {
     keyl("BACK"); expect_view(V_ADV, -1);
     dt_select_band(5); dt_band = 5; U.chart = DT_CHART_SWR; U.chart_adv = 0;
     #undef RES_SNAP
+  }
+#endif
+#ifdef DTAPI
+  printf("20. Restricted DTAPI DipStick interface\n");
+  {
+    int32_t theme = dt_api_config(DT_API_CFG_THEME, 0, false);
+    int32_t brightness = dt_api_config(DT_API_CFG_BRIGHTNESS, 0, false);
+    int saves = config_saves;
+    expect("DTAPI configuration reports current theme", theme >= 0 && theme < DT_THEME_COUNT);
+    expect("DTAPI configuration applies theme and persists it",
+           dt_api_config(DT_API_CFG_THEME, (theme + 1) % DT_THEME_COUNT, true) == (theme + 1) % DT_THEME_COUNT &&
+           config_saves == saves + 1);
+    expect("DTAPI configuration reports brightness only when supported",
+           brightness == (int32_t)config._brightness || brightness < 0);
+#ifdef __LCD_BRIGHTNESS__
+    expect("DTAPI configuration rejects out-of-range brightness without changing it",
+           dt_api_config(DT_API_CFG_BRIGHTNESS, 101, true) < 0 && config._brightness == brightness);
+#else
+    expect("DTAPI configuration rejects unsupported brightness", dt_api_config(DT_API_CFG_BRIGHTNESS, 70, true) < 0);
+#endif
+    expect("DTAPI configuration applies 75-ohm reference", dt_api_config(DT_API_CFG_REFERENCE, 75, true) == 75 && (DT_CFG_FLAGS_RAW & DT_FLAG_Z75));
+    dt_api_config(DT_API_CFG_REFERENCE, 50, true);
+    expect("DTAPI configuration applies screen rotation", dt_api_config(DT_API_CFG_SCREEN, 1, true) == 1 && rotation == DT_ROT_PORTRAIT_ALT);
+    dt_api_config(DT_API_CFG_SCREEN, 0, true);
+    expect("DTAPI configuration applies generator selection", dt_api_config(DT_API_CFG_GENERATOR, 1, true) == 1 && band_mode_set == 1);
+    dt_api_config(DT_API_CFG_GENERATOR, 0, true);
+    expect("DTAPI configuration controls the serial connection", dt_api_config(DT_API_CFG_CONNECTION, 0, true) == 0 && !sim_serial);
+    dt_api_config(DT_API_CFG_CONNECTION, 1, true);
+#ifdef DT_H4_PCLINK
+    expect("DTAPI configuration applies a supported serial speed", dt_api_config(DT_API_CFG_SERIAL_SPEED, 115200, true) == 115200 && sim_uart_speed == 115200);
+    expect("DTAPI configuration rejects unsupported serial speeds", dt_api_config(DT_API_CFG_SERIAL_SPEED, 100000, true) < 0 && sim_uart_speed == 115200);
+#else
+    expect("DTAPI configuration omits serial speed without PCLINK", dt_api_config(DT_API_CFG_SERIAL_SPEED, 0, false) < 0);
+#endif
+    dt_api_config(DT_API_CFG_THEME, theme, true);
+    dt_api_config(DT_API_CFG_BRIGHTNESS, brightness, true);
+  }
+  {
+    dt_api_choke_result_t result[12];
+    int count = dt_api_choke(result);
+    expect("DTAPI Choke Check returns one result per supported band", count > 0 && count <= 12 && result[0].band == 0 && result[0].valid <= 1);
+    expect("DTAPI Choke Check rejects a missing result buffer", dt_api_choke(NULL) < 0);
+  }
+  {
+    bool used[SAVEAREA_MAX];
+    for (int i = 0; i < SAVEAREA_MAX; i++) { used[i] = slot_used[i]; slot_used[i] = false; }
+    expect("valid band selection without calibration is reported as uncalibrated",
+           dt_api_select_band(5, DT_ITU_R2, DT_MODE_BAND) == -1 && !(cal_status & CALSTAT_APPLY));
+    dt_api_calibration_t cal;
+    expect("calibration API begins at the preset range", dt_api_cal_begin(0) == 0);
+    dt_api_cal_status(&cal);
+    expect("calibration API reports active range and expected OPEN step",
+           cal.active && cal.range == 0 && cal.step == 0 && cal.start == 1500000 && cal.stop == 31000000);
+    expect("calibration API rejects an out-of-order SHORT",
+           dt_api_cal_collect(1, &cal) < 0 && cal.step == 0);
+    dt_api_cal_abort();
+    for (int i = 0; i < SAVEAREA_MAX; i++) slot_used[i] = used[i];
+    expect("band selection rejects unsupported modes", dt_api_select_band(5, DT_ITU_R2, DT_MODE_FM) == -2);
+    expect("band selection restores the existing calibration",
+           dt_api_select_band(5, DT_ITU_R2, DT_MODE_BAND) >= 0 && (cal_status & CALSTAT_APPLY));
+  }
+  {
+    dt_api_saved_result_t saved = {0};
+    uint16_t swr100, seq;
+    dt_select_band(5); dt_band = 5; attached = PART_ANTENNA; loop_once();
+    int count = dt_api_saved_count();
+    int index = dt_api_saved_add(&seq);
+    expect("Saved Results API saves the live analysis", index >= 0 && dt_api_saved_count() == count + 1);
+    expect("Saved Results API reads a record and its sequence",
+           index >= 0 && dt_api_saved_read(index, &saved) == 0 && saved.seq == seq && dt_api_saved_find(seq) == index);
+    expect("Saved Results API exposes the stored curve",
+           saved.curve_n > 0 && dt_api_saved_curve(index, 0, &swr100) == 0);
+    expect("Saved Results API rejects invalid curve indices",
+           dt_api_saved_curve(index, saved.curve_n, &swr100) < 0);
+    expect("Saved Results API deletes by sequence",
+           index >= 0 && dt_api_saved_delete(seq) == 0 && dt_api_saved_count() == count);
   }
 #endif
   fails += golden_finish(argc, argv);

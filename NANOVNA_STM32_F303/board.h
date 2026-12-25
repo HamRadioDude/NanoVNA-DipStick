@@ -179,10 +179,9 @@
                                      PIN_OSPEED_100M(GPIOA_JTMS) |         \
                                      PIN_OSPEED_100M(GPIOA_JTCK) |         \
                                      PIN_OSPEED_100M(GPIOA_LCD_RESET))
-// With the PC link row the console can sit on the serial pads. An unconnected receive pin must read
-// idle then: left floating it picks up noise that reads as characters and starves the screen (the
-// Lite freeze of #186).
-#ifdef DT_H4_PCLINK
+// With a serial console the receive pin must read idle when unconnected; left floating it picks up
+// noise that reads as characters and starves the screen (the Lite freeze of #186).
+#if defined(DT_H4_PCLINK) || defined(DTAPI)
 #define GPIOA_USART1_RX_PUPDR       PIN_PUPDR_PULLUP(GPIOA_USART1_RX)
 #else
 #define GPIOA_USART1_RX_PUPDR       PIN_PUPDR_FLOATING(GPIOA_USART1_RX)

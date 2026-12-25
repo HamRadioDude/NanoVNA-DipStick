@@ -210,6 +210,27 @@ velocity factor. Handy for odd or home-made transmission lines.
   and small tweaks. New features go to the H4 version first and come to Lite
   only if they fit. The H4 still has room to grow.
 
+## H4 serial DTAPI
+
+The optional `make TARGET=F303 DTAPI=1` build exposes the versioned `DTAPI/1`
+line protocol on USART1. A new configuration defaults to Serial; use
+**Settings → Serial** to switch between USART1 and USB. Add `PCLINK=1` to also
+show the PC link and configurable serial-speed settings. Send `dtapi caps` to
+discover the available bands, regions, modes, Advanced menu items, and the
+`N,DipStick` component-name record. `dtapi config` reads DipStick settings and
+`dtapi config set <setting> <value>` changes them.
+`dtapi chart <swr|smith|rx|loss> <start> <stop> <points>` returns chart data;
+`dtapi filter <start> <stop> <points>` and `dtapi choke` expose the PORT 2
+Advanced tools. Start/stop frequencies are in Hz; Choke rows include signed
+dB × 100 and impedance in ohms. SWR, Smith, and R + jX use the same calibrated
+scan data. These commands complement scans, tuning, band selection, calibration,
+cable/coax measurements, and saved results.
+To fit the H4's protected part-A flash region, this build omits the overlapping
+legacy shell commands (`scan`, `data`, `frequencies`) and optional diagnostics
+(`scan_bin`, `dump`, `color`, `transform`, `info`); use the DTAPI commands for
+structured measurements. The `freq`, `sweep`, and `bandwidth` shell commands
+remain available.
+
 Editions of Lite made by others, such as the Italian one, are under
 [Community projects](#community-projects).
 
