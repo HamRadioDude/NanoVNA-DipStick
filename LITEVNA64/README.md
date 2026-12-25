@@ -74,8 +74,9 @@ This port drives exactly the same pins, so the same limit applies.
 - **Frequencies stop at 3 GHz** (DipStick keeps them in 32 bits), as on the
   NanoVNA-F V2 and V2_2 ports. Calibration ranges: HF, VHF/UHF, LoRa/33cm and
   1 to 3 GHz, plus "this band only" and a Custom range you type.
-- **No "Everything" calibration** (the H4's rough whole-range one): its slot is
-  this port's 1 to 3 GHz range.
+- **"Everything" calibration** (the H4's rough one over 1.5 to 1000 MHz) has its own slot (5);
+  "This band only" moved from slot 5 to slot 6. A band calibration an earlier build saved in
+  slot 5 keeps working until Everything is calibrated over it (START asks first).
 - **No starter calibrations.** Calibrate a range before trusting a reading.
 - **Sweeps are slower than on the H4**: AetherVNA's settling times are set for
   accuracy: by its figures about 19 ms a point below 100 MHz and 25 ms above

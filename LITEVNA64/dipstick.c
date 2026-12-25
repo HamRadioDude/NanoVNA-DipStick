@@ -33,7 +33,7 @@ typedef uint64_t freq_t;                    // 32 bits stop at 4.29 GHz; the uni
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 201
 #define SWEEP_POINTS_MIN 21
-#define SAVEAREA_MAX 6                      // four 1-3 GHz and lower ranges, 3-6.3 GHz, and "This band only"
+#define SAVEAREA_MAX 7                      // the ranges up to 3-6.3 GHz (0-4), Everything (5), and "This band only" (6)
 #define TRACES_MAX 4
 #define LCD_WIDTH 480                       // the layout grid on its side: touch_position() answers in this
 #define LCD_HEIGHT 320
@@ -233,6 +233,7 @@ static int caldata_save(int id) {
   current_props.checksum = checksum(&current_props, offsetof(properties_t, checksum));
   return lv_flash_erase(SLOT_ADDR(id), 0x2000) && lv_flash_write(SLOT_ADDR(id), &current_props, sizeof current_props) ? 0 : -1;
 }
+void caldata_clear(uint32_t id) { if (id < SAVEAREA_MAX) lv_flash_erase(SLOT_ADDR(id), 0x2000); }   // Calibrate > CLEAR
 static int load_properties(int id) {
   const properties_t *p = get_properties(id);
   if (!p) return -1;

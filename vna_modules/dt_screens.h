@@ -9,6 +9,9 @@
 // DipStick 2.0 features that are on the H4 only so far. The ports (DT_V2: the NanoVNA-F V2, V3,
 // NanoVNA-F and V2_2 builds) are built without them, so their files stay as they are until each
 // has been tried on its own hardware.
+#if defined(DT_LITEVNA) && defined(DT_FREQ64)
+#define DT_CAL_EVERYTHING     // the LiteVNA 64: Everything is slot 5, This band only moves to slot 6
+#endif
 #ifndef DT_V2
 #define DT_CAL_EVERYTHING     // a fourth range in Calibrate: one rough calibration over 1.5 to 1000 MHz
 #define DT_ADVICE_GATE        // Antenna Check: no trim advice while the best SWR is still HI (10 or more): the
