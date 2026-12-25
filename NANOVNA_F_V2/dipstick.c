@@ -230,7 +230,7 @@ static struct { bool enabled; int type; } trace[TRACES_MAX];
 static int ui_mode = UI_NORMAL;
 static uint16_t operation_requested, redraw_request, last_button;
 static systime_t last_button_down_ticks;
-static uint16_t spi_buffer[SPI_BUFFER_SIZE];
+__attribute__((aligned(4))) uint16_t spi_buffer[SPI_BUFFER_SIZE];
 
 static uint32_t checksum(const void *p, uint32_t len) {
   const uint32_t *w = (const uint32_t *)p;
@@ -971,7 +971,11 @@ static int adc_vbat_read(void) {
 
 // The layout is 480 x 798 real pixels on a 480 x 800 panel: centred, the edge colours carried into the one-line margins
 #define UI_Y0 ((LCD_H - DT_DH) / 2)
+#ifdef DT_NATIVE_RGB565
+static uint16_t unswap(uint16_t v) { return v; }
+#else
 static uint16_t unswap(uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); }
+#endif
 static void lcd_bulk(int x, int y, int w, int h) {
   if (y == 0) fill(0, 0, LCD_W, UI_Y0, unswap(spi_buffer[w - 1]));      // top right: the status bar's own colour
   lcd_blit_swapped(x, UI_Y0 + y, w, h, spi_buffer);

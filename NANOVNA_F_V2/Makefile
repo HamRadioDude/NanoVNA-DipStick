@@ -8,7 +8,7 @@
 CC      = arm-none-eabi-gcc
 OBJCOPY = arm-none-eabi-objcopy
 SIZE    = arm-none-eabi-size
-DEFS    = -DDT_V2 -DDT_FV2 -DDT_SCALE2=3
+DEFS    = -DDT_V2 -DDT_FV2 -DDT_SCALE2=3 -DDT_NATIVE_RGB565
 BOARD   = FV2
 LD      = link.ld
 ifeq ($(REVC),1)
