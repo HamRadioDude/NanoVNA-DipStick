@@ -461,7 +461,11 @@ page say which build was last tested on a real unit. If you try one, a short
 
 ## Where are the 3D printed stands from the video?
 
-Coming. They will be posted when they are ready.
+They are in the [`stands`](stands) folder (STL and STEP), and on Printables with
+the full description and parts list:
+[NanoVNA-H4 stand](https://www.printables.com/model/1976894-dipstick-bench-stand-for-nanovna-h4-with-n-and-so)
+and
+[2.8" NanoVNA-H stand](https://www.printables.com/model/1976898-dipstick-lite-bench-stand-for-28-nanovna-h-with-n).
 
 ## Someone posted a command that is supposed to fix my problem. Should I run it?
 
