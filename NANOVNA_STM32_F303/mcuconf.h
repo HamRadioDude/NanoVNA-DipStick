@@ -47,25 +47,26 @@
 #define STM32_PLLMUL_VALUE                  9
 #define STM32_HPRE                          STM32_HPRE_DIV1
 #define STM32_PPRE1                         STM32_PPRE1_DIV2
-// Set SPI1 more faster use PPRE2 max speed
+#if defined(SD_SPI_OVERCLOCK)
 #define STM32_PPRE2                         STM32_PPRE2_DIV1
+#else
+#define STM32_PPRE2                         STM32_PPRE2_DIV2
+#endif
+// APB2 (including SPI1) uses 72MHz only in SD overclock builds.
 #define STM32_MCOSEL                        STM32_MCOSEL_PLLDIV2
 #define STM32_ADC12PRES                     STM32_ADC12PRES_DIV2
+#define STM32_I2C1SW                        STM32_I2C1SW_SYSCLK
+#define STM32_I2C1_CLOCK                    72
+#define STM32_CORE_CLOCK                    72
 //#define STM32_ADC34PRES                     STM32_ADC34PRES_DIV1
 #define STM32_USART1SW                      STM32_USART1SW_PCLK
 //#define STM32_USART2SW                      STM32_USART2SW_PCLK
 //#define STM32_USART3SW                      STM32_USART3SW_PCLK
-#define STM32_I2C1SW                        STM32_I2C1SW_SYSCLK
 //#define STM32_I2C2SW                        STM32_I2C2SW_SYSCLK
 #define STM32_TIM1SW                        STM32_TIM1SW_PCLK2
 #define STM32_TIM8SW                        STM32_TIM8SW_PCLK2
 #define STM32_USB_CLOCK_REQUIRED            TRUE
 #define STM32_USBPRE                        STM32_USBPRE_DIV1P5
-
-// Define STM32_I2C1_CLOCK as 72MHz (STM32_I2C1SW is STM32_I2C1SW_SYSCLK)
-#define STM32_I2C1_CLOCK                    72
-// Core clock in MHz
-#define STM32_CORE_CLOCK                    72
 
 /*
  * RTC driver system settings for stm32f303

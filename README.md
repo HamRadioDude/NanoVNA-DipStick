@@ -140,6 +140,36 @@ with annotated pictures of every screen.
 **Quick answers:** the [FAQ](FAQ.md) covers which unit takes which file, going
 back to stock, calibrations, and the questions asked most often.
 
+### SD card files on the H4
+
+F303/H4 builds in this branch include an SD file manager on the LCD. `SD_ASSETS=1`
+is enabled by default for `TARGET=F303`; pass `SD_ASSETS=0` to opt out. Open
+**Settings → SD card** to browse folders, preview files, create files and
+folders, overwrite or append short text, rename or move entries, and delete
+files or empty folders. Use **OPTIONS** for actions on the selected entry or
+the card. The text editor accepts up to 127 characters per operation; use a
+computer for larger or binary file contents.
+
+The **Mount / refresh** action mounts the card, or unmounts and mounts it again
+without restarting the instrument. **Format card** requires a second
+confirmation and erases the entire card, including any existing partition
+table. It creates one volume, choosing FAT for cards smaller than 32 GiB and
+exFAT for cards of 32 GiB or larger.
+
+With `SD_ASSETS=1`, the large display fonts are left out of firmware.
+Copy `BIG.FNT`, `BODYB.FNT`, `HUGE.FNT` and `TITLE.FNT` from
+[`sdcard/dipstick/fonts/`](sdcard/dipstick/fonts/) to the card's
+`DIPSTICK/FONTS/` folder. Missing or invalid font files fall back to the
+smaller fonts built into the firmware. F072 builds and the 2.8" Lite UI keep
+their existing SD behavior.
+
+F303 builds keep the MCU system clock at 72 MHz and use a 36 MHz APB2 clock
+(shared with SPI1) by default, producing an 18 MHz SPI clock. For an experimental
+faster SD transfer build, use `make TARGET=F303 SD_ASSETS=1 SD_SPI_OVERCLOCK=1`.
+This enables the 72 MHz APB2 clock only for this build; SD SPI runs at 36 MHz.
+That rate is above the standard 25 MHz mode and may be unreliable with some
+cards or boards. `SD_SPI_OVERCLOCK=1` requires `TARGET=F303` and `SD_ASSETS=1`.
+
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
 |---|---|---|---|
 | ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |
@@ -180,7 +210,7 @@ end open, then shorted, and it works out the cable's impedance (Z0), with no
 length or VF needed. Enter the real length first and it also works out the
 velocity factor. Handy for odd or home-made transmission lines.
 
-- **Install:** new to this? Follow the [step-by-step guide](INSTALL-Lite.md). In short, the same way as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin`.
+- **Install:** new to this? Follow the [step-by-step guide](INSTALL-Lite.md). In short, the same steps as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin` and the two dfu-util lines given here: the Lite file is a `.bin`, so its flash line is not the H4's.
   From the stock firmware, update (DFU) mode is under CONFIG → EXPERT SETTINGS → DFU.
   **On Windows the easiest way is the Windows kit** on the [Lite 0.18 release](../../releases/tag/lite-0.18): unzip it and double-click `install.bat`. **If an install stops partway, do not switch the H off**, whatever that kit's message says: leave it on, replug through a USB 2 hub and run it again ([why](FAQ.md#can-flashing-brick-my-nanovna)).
   **Use dfu-util on the H.** Many H units show *NVM size 64 KB* in
@@ -451,12 +481,11 @@ not a recommendation. To add a project, open an issue with a link to it.
 Hardware: **NanoVNA-H4** (STM32F303, 4" screen). For the 2.8" NanoVNA-H, see
 *DipStick Lite* above.
 
-> **DipStick 2.0 test builds install differently.** From 2.0 the H4 file is a
-> `.dfu` or a `.hex`, not a `.bin`, because the firmware is in two parts with
-> the stock firmware's factory calibration between them. The steps below are
-> for DT-1.x. For a 2.0 test build, follow the steps in that test release's
-> notes, and do not flash a `.bin` made from this source: it holds only the
-> first part.
+> **From DT-2.0 the H4 file is a `.dfu` or a `.hex`, not a `.bin`,** because
+> the firmware is in two parts with the stock firmware's factory calibration
+> between them. The steps below are for DT-2.0 and later. Do not use the
+> DT-1.x flash line with `-s 0x08000000` on these files, and do not flash a
+> `.bin` made from this source: it holds only the first part.
 
 Flashing can't damage an H4: the update (DFU) mode is built into the chip and
 can't be erased, so a flash that goes wrong is always recoverable (see
@@ -465,7 +494,8 @@ third-party firmware, you install it **at your own risk**.
 
 **Before you start**
 
-1. Download `NanoVNA-H4_DT-x.y.bin` from [Releases](../../releases). Check its
+1. Download `NanoVNA-H4_DipStick-DT-x.y.dfu` from [Releases](../../releases)
+   (if you use STM32CubeProgrammer, the `.hex` instead). Check the file's
    SHA-256 against the one on the release page, and make sure it is the **H4**
    file (the NanoVNA-H file gives an H4 a blank screen).
 2. Charge the H4 and use a good USB data cable. Don't unplug it while flashing.
@@ -489,6 +519,7 @@ third-party firmware, you install it **at your own risk**.
 |---|---|---|
 | Runs on | Linux, Mac, Windows | Windows, Mac, Linux |
 | Works on | every H4 | only H4s that show **256 KB** (see step 2) |
+| File | the `.dfu` | the `.hex` |
 | How | three commands | point and click |
 
 Not sure? Use dfu-util: it works on every H4, and you don't need to know
@@ -521,11 +552,12 @@ whether yours is a 128 KB or a 256 KB unit.
    ```
 4. Flash:
    ```
-   dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H4_DT-x.y.bin
+   dfu-util -d 0483:df11 -a 0 -D NanoVNA-H4_DipStick-DT-x.y.dfu
    ```
-   On a Mac, dfu-util can stop at `Transitioning to dfuMANIFEST state` and not
-   return. If it shows `File downloaded successfully` and the screen has come
-   back on, the flash is done: press Ctrl-C.
+   dfu-util ends with `Done parsing DfuSe file`. This line has no
+   `-s 0x08000000`, because the `.dfu` carries its own addresses. If you leave
+   `-s 0x08000000` in, dfu-util stops at
+   `This is a DfuSe file, not meant for raw download`.
 
 **STM32CubeProgrammer** (free from ST)
 
@@ -537,7 +569,7 @@ whether yours is a 128 KB or a 256 KB unit.
      up your calibrations either. See *128 KB units* below.
 3. **Back up**: on the Device memory tab, address `0x08000000`, size `0x40000`
    (256 KB), **Read**, then **Save as** `h4-backup.bin`.
-4. **Erasing & Programming**: the `.bin`, start address `0x08000000`,
+4. **Erasing & Programming**: the `.hex`, which carries its own addresses,
    **Start Programming**. Leave "Full chip erase" unticked (it wipes your
    calibrations), and never change the **Option bytes** (that can lock the chip).
 
@@ -570,9 +602,15 @@ does this, please add your hardware version to that issue.
 ### If it won't start
 
 Hold the jog button in while switching it on: the screen stays dark and the H4
-is in update mode. Flash your backup (`h4-backup.bin`, the same way you flash
-DipStick), DipStick again, or the H4 file from
-[NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
+is in update mode. Install DipStick again, or flash your backup, or the H4
+file from [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
+The backup is a plain `.bin`, so flash it with the address:
+```
+dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D h4-backup.bin
+```
+On a Mac, dfu-util can stop at `Transitioning to dfuMANIFEST state` and not
+return. If it shows `File downloaded successfully` and the screen has come
+back on, the flash is done: press Ctrl-C.
 
 ### Do I need to load calibrations?
 

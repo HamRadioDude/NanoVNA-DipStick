@@ -89,13 +89,14 @@ jobs:
           printf -- "- Single-part H4: %s bytes, ends 0x%08X, %s free below the slots\n" \
                  "$size" "$end" "$(( slots - end ))" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Run the simulator tests
+      - name: Run the H4 simulator with SD_ASSETS enabled
         working-directory: tools/sim
         env:
           ASAN_OPTIONS: detect_leaks=0
         run: |
-          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -I../.. -I../../vna_modules -o dt_sim dt_sim.c \
-              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DSD_ASSETS -I../.. -I../../vna_modules -o dt_sim dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c \
+              ../../vna_modules/dt_font_cache.c dt_font_asset_missing.c -lm
           mkdir -p out
           ./dt_sim --check h4_golden.txt | tee sim.log
           grep -q "ALL PASSED" sim.log

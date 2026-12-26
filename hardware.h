@@ -302,7 +302,6 @@ extern void i2s_lld_serve_rx_interrupt(uint32_t flags);
 #define dmaChannelSetMode(ch, mode)            {(ch)->CCR  = (uint32_t)(mode);}
 #define dmaChannelEnable(ch)                   {(ch)->CCR |= STM32_DMA_CR_EN;}
 #define dmaChannelDisable(ch)                  {(ch)->CCR &=~STM32_DMA_CR_EN;}
-#define dmaChannelWaitCompletion(ch)           {while ((ch)->CNDTR > 0); (ch)->CCR = 0;}
 
 #define STM32_DMA_CR_BYTE       (STM32_DMA_CR_PSIZE_BYTE | STM32_DMA_CR_MSIZE_BYTE)
 #define STM32_DMA_CR_HWORD      (STM32_DMA_CR_PSIZE_HWORD | STM32_DMA_CR_MSIZE_HWORD)

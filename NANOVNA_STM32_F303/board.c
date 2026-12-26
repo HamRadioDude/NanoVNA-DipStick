@@ -85,6 +85,7 @@ static void boardDFUCheck(void) {
   __ISB();
   __enable_irq();
   ((void (*)(void))(*(uint32_t *)(STM32F303xC_SYSTEM_MEMORY + 4)))();
+  while (1);
 }
 
 /*

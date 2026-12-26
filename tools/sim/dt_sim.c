@@ -532,12 +532,32 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 #include "../../vna_modules/dt_analyzer.c"
 #include "../../vna_modules/dt_ui.c"
 #undef main
+#ifdef SD_ASSETS
+int dt_sd_refresh_buffer_pixels(void) {
+  return (sizeof spi_buffer - sizeof(FATFS) - sizeof(FIL)) / sizeof spi_buffer[0];
+}
+bool dt_sd_refresh_should_flush(int y, int h, const uint16_t *pixels) {
+  (void)y; (void)h; (void)pixels;
+  return true;
+}
+void dt_sd_refresh_complete(void) {}
+void dt_sd_refresh_invalidate(void) {}
+#endif
 
 //------------------------------------------------------------------------------
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
+#ifdef SD_ASSETS
+#define DT_SIM_SETTINGS_COUNT 13
+#else
+#define DT_SIM_SETTINGS_COUNT 12
+#endif
 static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "CUSTOM", "FILTER", "CHOKE", "PC", "BUSY"};
+#ifdef SD_ASSETS
+                                 , "SD", "SD_ACTION", "SD_INPUT", "SD_VIEW"
+#endif
+};
 
 // Every soft-key label must be drawable in the key font (dt_screens.c soft_keys: dt_font_bodyb).
 // The fonts are subsets (tools/dtfont.py), and a character outside the subset has an empty glyph,
@@ -840,10 +860,15 @@ static int dt_sim_v2(void) {
 
   dt_go(V_SETTINGS, 0); dt_build_model(); dt_render(); shot("v2_settings");
   int h4_only = 0;
+  int missing_setting_labels = 0;
   for (int i = 0; i < M.n_items; i++)
     if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip")) h4_only++;
   expect("eight settings (ITU region added), none for H4-only hardware",
          M.screen == DT_SCR_LIST && M.n_items == 8 && h4_only == 0 && list_has_labels(8) && !dt_gfx_overflow());
+    if (!M.items[i].label || !M.items[i].label[0]) missing_setting_labels++;
+    else if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip")) h4_only++;
+  expect("eight settings (ITU region added), none for H4-only hardware", M.n_items == 8 && h4_only == 0);
+  expect("all V2 Settings rows have labels and fit the display", !missing_setting_labels && !dt_gfx_overflow());
 #ifdef DT_V2_28
   expect("2.8\": the default rotation is upright: Normal", !(DT_CFG_FLAGS & DT_FLAG_ROT_ALT) && !strcmp(M.items[S_SCREEN].value, "Normal"));
   DT_CFG_FLAGS |= DT_FLAG_ROT_ALT; dt_build_model();
@@ -1514,6 +1539,56 @@ int main(int argc, char **argv) {
   printf("1. First power-on, nothing calibrated\n");
   dt_ui_start(); loop_once();
   dt_go(V_MENU, M_CAL);
+#ifdef SD_ASSETS
+  {
+#ifdef DT_SIM_SD_FONT_FILES
+    extern unsigned dt_sim_sd_font_reads;
+    expect("valid SD font assets are actually read", dt_sim_sd_font_reads > 0 &&
+           dt_font_huge.sd_asset == DT_FONT_ASSET_HUGE &&
+           dt_font_title.sd_asset == DT_FONT_ASSET_TITLE &&
+           dt_font_big.sd_asset == DT_FONT_ASSET_BIG &&
+           dt_font_bodyb.sd_asset == DT_FONT_ASSET_BODYB);
+#else
+    const char *text = "1.34";
+    int expected_px = 0;
+    for (const char *p = text; *p; p++)
+      expected_px += dt_font_huge.g[(uint8_t)*p - dt_font_huge.first].adv;
+    expect("missing SD fonts use the built-in body fallback",
+           dt_font_body.bits && !dt_font_huge.sd_asset && dt_font_huge.fallback == &dt_font_body &&
+           !dt_font_title.sd_asset && dt_font_title.fallback == &dt_font_body &&
+           !dt_font_big.sd_asset && dt_font_big.fallback == &dt_font_body &&
+           !dt_font_bodyb.sd_asset && dt_font_bodyb.fallback == &dt_font_body);
+    expect("fallback text width keeps the original font metrics",
+           dt_text_width(&dt_font_huge, text) == (expected_px * 2 + DT_SCALE2 - 1) / DT_SCALE2);
+#endif
+    expect("SD display pixels do not overlap FatFs objects",
+           DT_REFRESH_BUFFER_PIXELS * sizeof spi_buffer[0] <=
+           sizeof spi_buffer - sizeof(FATFS) - sizeof(FIL));
+    {
+      uint8_t preview[DT_SD_INPUT_MAX * 2 + 3];
+      for (unsigned i = 0; i < sizeof preview; i++) preview[i] = (uint8_t)('A' + i % 26);
+      extern void dt_sim_set_preview_data(const uint8_t *data, FSIZE_t size);
+      dt_sim_set_preview_data(preview, sizeof preview);
+      strcpy(dt_sd_target, "DT_SIM_PREVIEW.TXT");
+      dt_sd_read_preview(0);
+      dt_go(V_SD_VIEW, 0); dt_build_model();
+      int has_more = M.keys[1] && !strcmp(M.keys[1], "MORE");
+      expect("truncated SD preview offers an actionable MORE key",
+             has_more && !strstr(dt_sd_view_text, "[more]"));
+      if (has_more) {
+        char first_page[DT_SD_INPUT_MAX + 1]; strcpy(first_page, dt_sd_view_text);
+        keyl("MORE"); dt_build_model();
+        expect("MORE advances to the next SD preview page",
+               U.view == V_SD_VIEW && strcmp(first_page, dt_sd_view_text) != 0 && M.keys[1]);
+        keyl("MORE"); dt_build_model();
+        expect("MORE shows the final SD preview page and then disappears",
+               U.view == V_SD_VIEW && !M.keys[1] && strlen(dt_sd_view_text) == 3);
+      }
+      dt_go(V_MENU, M_CAL);
+      dt_render();
+    }
+  }
+#endif
   expect("first start looks for stock-layout calibrations once", import_calls == 1 && (DT_CFG_FLAGS & DT_FLAG_IMPORTED));
   expect_view(V_MENU, M_CAL);
   expect("rotation set to portrait", rotation == DT_ROT_PORTRAIT);
@@ -2127,6 +2202,9 @@ int main(int argc, char **argv) {
     expect("a tap on another row disarms Restore too (#228)", U.view == V_SETTINGS && U.sel == S_REF && !U.sd_armed);
     tap(DT_W / 2, DT_STATUS_H + S_REF * rh + rh / 2); }   // Reference back to 50 ohm
   U.sel = S_RESTORE;
+#ifdef SD_ASSETS
+  jog(1); expect_view(V_SETTINGS, S_SD);
+#endif
   jog(1); expect_view(V_SETTINGS, S_DFU); push(); dt_build_model();
   expect("Firmware update asks first", U.dfu_armed && !strcmp(M.items[S_DFU].value, "press again"));
   shot("settings_dfu_armed");
@@ -2174,6 +2252,8 @@ int main(int argc, char **argv) {
 #elif defined(DTAPI)
   expect("no Classic Mode in the menu; Settings has the Serial selector", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 13);
 #elif defined(DT_S21)
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == DT_SIM_SETTINGS_COUNT);
+#ifdef DT_S21
   expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == DT_SIM_SETTINGS_COUNT);
 #else
   expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == DT_SIM_SETTINGS_COUNT);
