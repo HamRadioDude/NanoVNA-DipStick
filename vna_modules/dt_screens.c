@@ -1394,6 +1394,19 @@ static int chart_x(const dt_model_t *m, int i) {
   return DT_CHART_PX + (m->chart_n > 1 ? i * (DT_CHART_PW - 1) / (m->chart_n - 1) : 0);
 }
 
+// Where the band's name sits. The SWR chart writes its top scale value ("3") and Loss / Gain its "0 dB" in the
+// top left corner: a band that starts there (the Custom range is swept as typed, so it fills the whole chart)
+// puts its name one row lower, not on top of it
+static int chart_label_y(const dt_model_t *m, int bx0) {
+  int ny = DT_CHART_PY + 3;
+  if (bx0 < DT_CHART_PX + 40 && (m->chart == DT_CHART_SWR
+#ifdef DT_S21
+                                 || m->chart == DT_CHART_LOSS
+#endif
+                                 )) ny = DT_CHART_PY + 16;
+  return ny;
+}
+
 // Frame, band shading, band edges and frequency labels shared by SWR and R/X
 static void chart_frame(const dt_model_t *m) {
   int x0 = DT_CHART_PX, y0 = DT_CHART_PY, w = DT_CHART_PW, h = DT_CHART_PH;
@@ -1402,7 +1415,7 @@ static void chart_frame(const dt_model_t *m) {
     dt_rect(bx0, y0, bx1 - bx0, h, T->band_fill);
     dt_vline(bx0, y0, h, 1, T->accent);
     dt_vline(bx1, y0, h, 1, T->accent);
-    if (m->band) dt_text(bx0 + 4, y0 + 3, &dt_font_small, T->accent_text, DT_LEFT, m->band);
+    if (m->band) dt_text(bx0 + 4, chart_label_y(m, bx0), &dt_font_small, T->accent_text, DT_LEFT, m->band);
   }
   dt_frame(x0, y0, w, h, 1, T->border);
   char b[16];
@@ -1413,8 +1426,8 @@ static void chart_frame(const dt_model_t *m) {
 
 static void chart_marker(const dt_model_t *m) {
   if (m->chart_n < 2) return;
-  marker_line(m, chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong,
-              graph_x(m, m->band_lo) - G_X + DT_CHART_PX + 4, DT_CHART_PY + 3);
+  int bx0 = graph_x(m, m->band_lo) - G_X + DT_CHART_PX;
+  marker_line(m, chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong, bx0 + 4, chart_label_y(m, bx0));
 }
 
 static int swr_chart_y(float v, float top) {
