@@ -106,6 +106,86 @@ static const dt_theme_t *T;
 // Curve points for dt_polyline (it copies them), kept off the small UI thread stack
 static int16_t dt_pts[2 * (DT_CHART_MAX + 1)];
 
+#ifdef DT_LITEVNA
+// The status bar for the LiteVNA 64. All cells at once (title, band, CAL, 75 ohm, EXT, battery) do not fit
+// next to a long title, so what does not fit goes in this order: the band (the chart carries it), the battery,
+// CAL OK, the long title in a shorter form, 75 ohm, EXT. NO CAL and STARTER stay while anything stays.
+static const char *status_title_short(const char *t) {
+  static const char *const from[] = {"ANTENNA CHECK", "R + jX CHART", "SMITH CHART", "SWR CHART", "MULTI-BAND SCAN", "NAME THIS RESULT", "COIL / CAPACITOR", "PORT EXTENSION", "CUSTOM RANGE", "SAVED RESULTS", "FILTER CHECK", "CHOKE CHECK"};
+  static const char *const to[]   = {"CHECK", "R + jX", "SMITH", "SWR", "SCAN", "NAME", "COIL / CAP", "EXTENSION", "RANGE", "SAVED", "FILTER", "CHOKE"};
+  for (unsigned i = 0; i < sizeof from / sizeof from[0]; i++) if (!strcmp(t, from[i])) return to[i];
+  if (!strncmp(t, "COMPARE", 7)) return "COMPARE";
+  return t;
+}
+static void status_bar(const dt_model_t *m) {
+  char buf[8];
+  int x = 26, h = DT_STATUS_H;
+  dt_rect(0, 0, 26, h - 1, T->accent);
+  dt_text(13, 4, &dt_font_bodyb, T->on_accent, DT_CENTER, "DT");
+  const char *title = m->title;
+  const char *calt = m->cal == 2 ? "STARTER" : m->cal == 1 ? "CAL OK" : m->cal == 0 ? "NO CAL" : NULL;
+  const char *extt = NULL;
+#ifdef DT_PORT_EXT
+  extt = m->ext_txt;
+#endif
+  const char *z75t = "75 " OHM;
+  bool sb = m->band != NULL, sbat = m->battery >= 0, scal = calt != NULL, sz = m->z75, sext = extt != NULL;
+  const char *btxt = NULL;
+  if (sbat) { char *e = dt_fmt_uint(buf, m->battery); e[0] = '%'; e[1] = 0; btxt = buf; }
+  for (int pass = 0; pass < 6; pass++) {
+    int need = 0;
+    int tw = dt_text_width(&dt_font_small, title) + 14 + (m->help ? 17 : 0);
+    if (sbat) need += dt_text_width(&dt_font_small, btxt) + 12;
+    if (sext) need += dt_text_width(&dt_font_small, extt) + 12;
+    if (sz)   need += dt_text_width(&dt_font_small, z75t) + 12;
+    if (scal) need += dt_text_width(&dt_font_small, calt) + 12;
+    if (sb)   need += dt_text_width(&dt_font_small, m->band) + 12;
+    if (x + tw + need <= DT_W - 2) break;
+    if (pass == 0) sb = false;
+    else if (pass == 1) sbat = false;
+    else if (pass == 2) { if (m->cal == 1) scal = false; }
+    else if (pass == 3) title = status_title_short(title);
+    else if (pass == 4) sz = false;
+    else sext = false;
+  }
+  int w = dt_text_width(&dt_font_small, title) + 14;
+  dt_text(x + 7, 5, &dt_font_small, T->accent_text, DT_LEFT, title);
+  if (m->help) {                                      // "?" in a box: tap the title for help
+    int hx = x + w - 2;
+    dt_frame(hx, 3, 15, 15, 1, T->muted);
+    dt_text(hx + 8, 4, &dt_font_small, T->muted, DT_CENTER, "?");
+    w += 17;
+  }
+  dt_vline(x + w, 0, h, 1, T->border);
+  int r = DT_W;
+  if (sbat) {
+    w = dt_text_width(&dt_font_small, btxt) + 12; r -= w;
+    dt_text(r + 6, 5, &dt_font_small, T->text, DT_LEFT, dt_strdup(btxt));
+    dt_vline(r, 0, h, 1, T->border);
+  }
+  if (sext) {                                         // a port extension is taken out: not the reading at the port
+    w = dt_text_width(&dt_font_small, extt) + 12; r -= w;
+    dt_text(r + 6, 5, &dt_font_small, T->warn, DT_LEFT, extt);
+    dt_vline(r, 0, h, 1, T->border);
+  }
+  if (sz) {
+    w = dt_text_width(&dt_font_small, z75t) + 12; r -= w;
+    dt_text(r + 6, 5, &dt_font_small, T->accent_text, DT_LEFT, z75t);
+    dt_vline(r, 0, h, 1, T->border);
+  }
+  if (scal) {
+    w = dt_text_width(&dt_font_small, calt) + 12; r -= w;
+    dt_text(r + 6, 5, &dt_font_small, m->cal == 1 ? T->text : T->warn, DT_LEFT, calt);
+    dt_vline(r, 0, h, 1, T->border);
+  }
+  if (sb) {
+    w = dt_text_width(&dt_font_small, m->band) + 12; r -= w;
+    dt_text(r + 6, 5, &dt_font_small, T->text, DT_LEFT, m->band);
+    dt_vline(r, 0, h, 1, T->border);
+  }
+  dt_hline(0, h - 1, DT_W, 1, T->border);
+}
+#else
 static void status_bar(const dt_model_t *m) {
   char buf[8];
   int x = 0, h = DT_STATUS_H;
@@ -156,6 +236,7 @@ static void status_bar(const dt_model_t *m) {
   }
   dt_hline(0, h - 1, DT_W, 1, T->border);
 }
+#endif
 
 static void tri_down(int cx, int cy, int s, dt_color_t c);
 static void tri_up(int cx, int cy, int s, dt_color_t c);
