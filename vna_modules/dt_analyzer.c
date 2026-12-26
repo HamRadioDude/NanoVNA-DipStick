@@ -290,17 +290,28 @@ int dt_mode_cycle(int dir) {
 // magnetic loop), is an antenna; a 20m dipole seen on 17m reads about 0.96 and stays HI.
 #define DT_OPEN_SWR    10.0f
 
-static struct {
-  freq_t f_dip;
-  freq_t bw_lo, bw_hi;
-  float  swr, r, x;
-  uint8_t flags;
-} dt;
-
 //------------------------------------------------------------------------------
 // Analysis of the current sweep
 //------------------------------------------------------------------------------
 static float dt_swr_at(int i) { return swr(i, measured[0][i]); }
+#ifdef NANOVNA_F303
+// H4: the FPU takes the square root per point in its stride, and the image must
+// end before stock calibration slot 0, so the scan compares the SWR itself.
+#define dt_scan_at(i)    dt_swr_at(i)
+#define DT_SCAN_OK       DT_SWR_OK
+#define DT_SCAN_FULL(v)  vna_isinff(v)
+#else
+// |G|^2 of the reflection as the SWR sees it (re-referenced to 50 or 75 ohm).
+// SWR rises with |G|, so min, max and the 2:1 crossing (|G|^2 <= 1/9) can be
+// found without a square root or divide per point (the M0 has no FPU).
+static float dt_scan_at(int i) {
+  float g[2];
+  dt_rereference(measured[0][i], g);
+  return g[0] * g[0] + g[1] * g[1];
+}
+#define DT_SCAN_OK       (1.0f / 9.0f)
+#define DT_SCAN_FULL(v)  ((v) > (0.99f * 0.99f))
+#endif
 
 // Frequency where SWR crosses 'level' between points i (inside) and j (outside)
 static freq_t dt_cross(int i, int j, float level) {
@@ -312,29 +323,30 @@ static freq_t dt_cross(int i, int j, float level) {
   return getFrequency(i) + (int32_t)(t * df);
 }
 
-static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
-  (void)type;
-  if (!(update_mask & MEASURE_UPD_SWEEP)) return;
-  int n = sweep_points, imin = 0, nfull = 0;
-  float smin = INFINITY, smax = 0.0f;
+void dt_analyze(dt_result_t *out) {
+  int n = sweep_points, imin = 0, imax = 0, nfull = 0;
+  float g2_min = INFINITY, g2_max = -1.0f;            // |G|^2 on Lite, SWR on H4
   for (int i = 0; i < n; i++) {
-    float s = dt_swr_at(i);
-    if (vna_isinff(s)) nfull++;                      // reflects everything
-    if (s < smin) { smin = s; imin = i; }
-    if (s > smax) smax = s;
+    float g2 = dt_scan_at(i);
+    if (DT_SCAN_FULL(g2)) nfull++;                    // reflects everything (|G| > 0.99)
+    if (g2 < g2_min) { g2_min = g2; imin = i; }
+    if (g2 > g2_max) { g2_max = g2; imax = i; }
   }
-  dt.flags = DT_VALID;
-  dt.swr = smin;
+  float smin = dt_swr_at(imin);
+  float smax = dt_swr_at(imax);
+  out->flags = DT_VALID;
+  out->stamp = 0;                                  // the easter egg lives on the About screen now
+  out->swr = smin;
   if (2 * nfull > n && smin >= DT_OPEN_SWR) {        // nothing usable to measure
-    dt.flags |= DT_OPEN;
+    out->flags |= DT_OPEN;
     return;
   }
-  if (smax - smin < DT_FLAT_DELTA) dt.flags |= DT_FLAT;
-  dt.r = resistance(imin, measured[0][imin]);
-  dt.x = reactance(imin, measured[0][imin]);
-  dt.f_dip = getFrequency(imin);
-  if (imin == 0)          dt.flags |= DT_DIP_BELOW;
-  else if (imin == n - 1) dt.flags |= DT_DIP_ABOVE;
+  if (smax - smin < DT_FLAT_DELTA) out->flags |= DT_FLAT;
+  out->r = resistance(imin, measured[0][imin]);
+  out->x = reactance(imin, measured[0][imin]);
+  out->f_dip = getFrequency(imin);
+  if (imin == 0)          out->flags |= DT_DIP_BELOW;
+  else if (imin == n - 1) out->flags |= DT_DIP_ABOVE;
   else {
     // Parabolic fit through 3 points around the minimum for a finer dip frequency
     float y0 = dt_swr_at(imin - 1), y1 = smin, y2 = dt_swr_at(imin + 1);
@@ -342,30 +354,19 @@ static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
     if (!vna_isinff(y0) && !vna_isinff(y2) && den > 0.0f) {
       float d = 0.5f * (y0 - y2) / den;
       if (d > -0.5f && d < 0.5f)
-        dt.f_dip = getFrequency(imin) + (int32_t)(d * (float)getFrequencyStep());
+        out->f_dip = getFrequency(imin) + (int32_t)(d * (float)getFrequencyStep());
     }
   }
   if (smin <= DT_SWR_OK) {                           // 2:1 bandwidth around the dip
     int l = imin, r = imin;
-    dt.flags |= DT_BW_VALID;
-    while (l > 0     && dt_swr_at(l - 1) <= DT_SWR_OK) l--;
-    while (r < n - 1 && dt_swr_at(r + 1) <= DT_SWR_OK) r++;
-    if (l == 0)     { dt.bw_lo = getFrequency(0);     dt.flags |= DT_BW_EDGE_LO; }
-    else              dt.bw_lo = dt_cross(l, l - 1, DT_SWR_OK);
-    if (r == n - 1) { dt.bw_hi = getFrequency(n - 1); dt.flags |= DT_BW_EDGE_HI; }
-    else              dt.bw_hi = dt_cross(r, r + 1, DT_SWR_OK);
+    out->flags |= DT_BW_VALID;
+    while (l > 0     && dt_scan_at(l - 1) <= DT_SCAN_OK) l--;
+    while (r < n - 1 && dt_scan_at(r + 1) <= DT_SCAN_OK) r++;
+    if (l == 0)     { out->bw_lo = getFrequency(0);     out->flags |= DT_BW_EDGE_LO; }
+    else              out->bw_lo = dt_cross(l, l - 1, DT_SWR_OK);
+    if (r == n - 1) { out->bw_hi = getFrequency(n - 1); out->flags |= DT_BW_EDGE_HI; }
+    else              out->bw_hi = dt_cross(r, r + 1, DT_SWR_OK);
   }
-}
-
-//------------------------------------------------------------------------------
-// Results for the full-screen interface
-//------------------------------------------------------------------------------
-void dt_analyze(dt_result_t *out) {
-  prepare_dt_analyzer(0, MEASURE_UPD_SWEEP);
-  out->flags = dt.flags;
-  out->swr = dt.swr; out->r = dt.r; out->x = dt.x;
-  out->f_dip = dt.f_dip; out->bw_lo = dt.bw_lo; out->bw_hi = dt.bw_hi;
-  out->stamp = 0;                                  // the easter egg lives on the About screen now
 }
 
 //------------------------------------------------------------------------------
@@ -427,7 +428,6 @@ void dt_enter(void) {
   for (int t = 1; t < TRACES_MAX; t++)
     if (trace[t].enabled) set_trace_enable(t, false);
   if (!trace[0].enabled) set_trace_enable(0, true);
-  dt.flags = 0;
   plot_set_measure_mode(MEASURE_DT_ANALYZER);
 }
 
@@ -730,13 +730,12 @@ int dt_coaxtest_open(dt_cable_t *c) {
 }
 #endif
 
-// Impedance from a reflection, against the 50 ohm calibration load
-static void dt_g2z(float gr, float gi, float *zr, float *zi) {
+// |Z|^2 from a reflection, against the 50 ohm calibration load: |50*(1+G)/(1-G)|^2
+static float dt_zmag2(float gr, float gi) {
   float dr = 1.0f - gr, d = dr * dr + gi * gi;
   if (d < 1e-9f) d = 1e-9f;
-  float nr = 1.0f + gr;                          // (1 + g) / (1 - g)
-  *zr = 50.0f * (nr * dr - gi * gi) / d;
-  *zi = 50.0f * (gi * dr + nr * gi) / d;
+  float nr = 1.0f + gr;
+  return 2500.0f * (nr * nr + gi * gi) / d;
 }
 
 #ifdef DT_DEEPVNA
@@ -749,13 +748,11 @@ float dt_coaxtest_z0(dt_cable_t *c) {
   int k = 0;
   float sum = 0;
   for (int i = 0; i < dt_coax_n && i * dt_coax_stride < sweep_points; i++) {
-    float or_, oi, sr, si;
     int j = i * dt_coax_stride;
-    dt_g2z(dt_open_g[i][0] / 32000.0f, dt_open_g[i][1] / 32000.0f, &or_, &oi);
-    dt_g2z(measured[0][j][0], measured[0][j][1], &sr, &si);
-    float mo = vna_sqrtf(or_ * or_ + oi * oi), ms = vna_sqrtf(sr * sr + si * si);
-    if (mo < 1e-3f || ms < 0.1f * mo || ms > 10.0f * mo) continue;
-    sum += vna_sqrtf(mo * ms);
+    float mo2 = dt_zmag2(dt_open_g[i][0] / 32000.0f, dt_open_g[i][1] / 32000.0f);
+    float ms2 = dt_zmag2(measured[0][j][0], measured[0][j][1]);
+    if (mo2 < 1e-6f || ms2 < 0.01f * mo2 || ms2 > 100.0f * mo2) continue;
+    sum += vna_sqrtf(vna_sqrtf(mo2 * ms2));
     k++;
   }
   return k >= 5 ? sum / k : 0;
@@ -770,13 +767,11 @@ float dt_coaxtest_z0(dt_cable_t *c) {
   int k = 0;
   float sum = 0;
   for (int i = 0; i < dt_coax_n && i * dt_coax_stride < sweep_points; i++) {
-    float or_, oi, sr, si;
     int j = i * dt_coax_stride;
-    dt_g2z(dt_open_g[i][0] / 32000.0f, dt_open_g[i][1] / 32000.0f, &or_, &oi);
-    dt_g2z(measured[0][j][0], measured[0][j][1], &sr, &si);
-    float mo = vna_sqrtf(or_ * or_ + oi * oi), ms = vna_sqrtf(sr * sr + si * si);
-    if (mo < 1e-3f || ms < 0.1f * mo || ms > 10.0f * mo) continue;
-    sum += vna_sqrtf(mo * ms);
+    float mo2 = dt_zmag2(dt_open_g[i][0] / 32000.0f, dt_open_g[i][1] / 32000.0f);
+    float ms2 = dt_zmag2(measured[0][j][0], measured[0][j][1]);
+    if (mo2 < 1e-6f || ms2 < 0.01f * mo2 || ms2 > 100.0f * mo2) continue;
+    sum += vna_sqrtf(vna_sqrtf(mo2 * ms2));
     k++;
   }
   return k >= 5 ? sum / k : 0;
@@ -946,20 +941,14 @@ static float dt_med7(float *v, int n) {
 // 300 MHz generator mode change: nothing to repair.
 int dt_cal_repair(void) { return 0; }
 #else
-int dt_cal_repair(void) {
-  // One bit per point (from Specter242's pull request #37): 176 bytes of RAM back on the H4
-  static uint8_t bad[(SWEEP_POINTS_MAX + 7) / 8];
+int dt_cal_repair_range(int k_first, int k_last) {
+  // One bit per point (from Specter242's pull request #37), on the stack
+  uint8_t bad[(SWEEP_POINTS_MAX + 7) / 8];
   #define DT_BAD_GET(idx)    ((bad[(idx) >> 3] >> ((idx) & 7)) & 1)
   #define DT_BAD_SET(idx, v) do { if (v) bad[(idx) >> 3] |= (uint8_t)(1u << ((idx) & 7)); else bad[(idx) >> 3] &= (uint8_t)~(1u << ((idx) & 7)); } while (0)
   int n = cal_sweep_points, fixed = 0;
   if (n > SWEEP_POINTS_MAX) n = SWEEP_POINTS_MAX;
-#ifdef DT_S21
-  // ...and the transmission term, when the calibration has the THRU step. It is 1 / (the THRU
-  // reading), of any size, so it is judged against its own size: more than 30% off the median.
-  for (int k = 0; k < ((cal_status & CALSTAT_ET) ? 4 : 3); k++) {
-#else
-  for (int k = 0; k < 3; k++) {                      // directivity, source match, tracking
-#endif
+  for (int k = k_first; k <= k_last; k++) {
     float (*x)[2] = current_props._cal_data[k];
     for (int i = 0; i < n; i++) {
       float re[7], im[7];
@@ -993,6 +982,15 @@ int dt_cal_repair(void) {
   #undef DT_BAD_SET
   if (fixed) DT_LOG("cal repair: %d points", fixed);
   return fixed;
+}
+int dt_cal_repair(void) {
+#ifdef DT_S21
+  // ...and the transmission term, when the calibration has the THRU step. It is 1 / (the THRU
+  // reading), of any size, so it is judged against its own size: more than 30% off the median.
+  return dt_cal_repair_range(0, (cal_status & CALSTAT_ET) ? 3 : 2);
+#else
+  return dt_cal_repair_range(0, 2);                  // directivity, source match, tracking
+#endif
 }
 #endif // !DT_V2
 
