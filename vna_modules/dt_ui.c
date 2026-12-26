@@ -189,7 +189,7 @@ enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKU
 #else
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU,
 #ifdef DTAPI
-       S_LINK, S_SPEED
+       S_LINK, S_SPEED,
 #endif
        S_ABOUT, S_COUNT };
 #endif
@@ -939,6 +939,10 @@ static void __attribute__((noinline)) dt_res_find(int k) {
   dt_at_freq(M.res_f, &M.res_swr, &M.res_r, &x);              // the nearest point's
 }
 #endif
+#ifdef DTAPI
+static bool dt_api_status_expire(void);
+static bool dt_api_status_seen(void);
+#endif
 static void dt_build_model(void) {
   memset(&M, 0, sizeof M);
   M.theme = DT_THEME_IDX;
@@ -956,7 +960,7 @@ static void dt_build_model(void) {
     else if ((esp32_status.wifi_mode == DT_API_WIFI_STA ||
               esp32_status.wifi_mode == DT_API_WIFI_AP_STA) && esp32_status.rssi_percent > 0)
       M.wifi_state = DT_WIFI_CONNECTED;
-  }
+  } else if (dt_api_status_seen()) M.wifi_state = DT_WIFI_DISCONNECTED;
 #endif
   M.sel = U.sel;
   M.z75 = (DT_CFG_FLAGS & DT_FLAG_Z75) != 0;
@@ -1819,13 +1823,9 @@ static void dt_render(void) {
   U.dirty = false;
 }
 
-#ifdef DTAPI
-static bool dt_api_status_expire(void);
-#endif
-
 bool dt_ui_draw(uint16_t redraw) {
 #ifdef DTAPI
-  dt_api_status_expire();
+  if (dt_api_status_expire()) U.dirty = true;
 #endif
 #ifdef DT_DEBUG
   { static systime_t last; systime_t now = chVTGetSystemTimeX();
@@ -4044,21 +4044,30 @@ static void dt_ui_input(void) {
 }
 
 #ifdef DTAPI
+#define DT_API_STATUS_TIMEOUT_MS 30000
+
 static dt_api_esp32_status_t dt_esp32_status;
 static systime_t dt_esp32_status_time;
+static bool dt_esp32_status_received;
 
 static bool dt_api_status_expire(void) {
   bool expired = false;
   osalSysLock();
   if (dt_esp32_status.valid &&
-      chVTGetSystemTimeX() - dt_esp32_status_time >= MS2ST(20000)) {
-    memset(&dt_esp32_status, 0, sizeof dt_esp32_status);
-    dt_esp32_status_time = 0;
+      chVTGetSystemTimeX() - dt_esp32_status_time >= MS2ST(DT_API_STATUS_TIMEOUT_MS)) {
+    dt_esp32_status.valid = 0;
     U.dirty = true;
     expired = true;
   }
   osalSysUnlock();
   return expired;
+}
+
+static bool dt_api_status_seen(void) {
+  osalSysLock();
+  bool seen = dt_esp32_status_received;
+  osalSysUnlock();
+  return seen;
 }
 
 static int dt_api_status_wifi(const char *mode) {
@@ -4109,10 +4118,14 @@ int dt_api_status_store(int argc, char *argv[]) {
 
   next.valid = 1;
   osalSysLock();
-  bool redraw = !dt_esp32_status.valid || dt_esp32_status.wifi_mode != next.wifi_mode ||
+  systime_t now = chVTGetSystemTimeX();
+  bool expired = dt_esp32_status.valid &&
+                 now - dt_esp32_status_time >= MS2ST(DT_API_STATUS_TIMEOUT_MS);
+  bool redraw = expired || !dt_esp32_status.valid || dt_esp32_status.wifi_mode != next.wifi_mode ||
                 dt_esp32_status.rssi_percent != next.rssi_percent;
   dt_esp32_status = next;
-  dt_esp32_status_time = chVTGetSystemTimeX();
+  dt_esp32_status_time = now;
+  dt_esp32_status_received = true;
   if (redraw) U.dirty = true;
   osalSysUnlock();
   return 0;

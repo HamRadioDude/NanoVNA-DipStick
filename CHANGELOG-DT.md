@@ -1,6 +1,9 @@
 # Dude Tested firmware changelog
 
 ## Unreleased (4" NanoVNA-H4 development build)
+- **The Wi-Fi icon shows link failure after 30 seconds without an ESP32 status
+  update.** A fresh update restores its normal state; the red crossed icon stays
+  visible during ordinary idle while updates continue.
 - **Optional DTAPI SD file transfer.** H4/F303 builds made with
   `make TARGET=F303 DTAPI=1 SD_ASSETS=1` advertise `files` through `dtapi caps`.
   The `dtapi file` command starts a separate binary session for listing,

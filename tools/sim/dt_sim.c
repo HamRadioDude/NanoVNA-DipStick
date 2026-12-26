@@ -870,13 +870,14 @@ static int dt_sim_v2(void) {
   dt_go(V_SETTINGS, 0); dt_build_model(); dt_render(); shot("v2_settings");
   int h4_only = 0;
   int missing_setting_labels = 0;
-  for (int i = 0; i < M.n_items; i++)
-    if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip")) h4_only++;
-  expect("eight settings (ITU region added), none for H4-only hardware",
-         M.screen == DT_SCR_LIST && M.n_items == 8 && h4_only == 0 && list_has_labels(8) && !dt_gfx_overflow());
+  for (int i = 0; i < M.n_items; i++) {
+    const char *label = M.items[i].label;
     if (!M.items[i].label || !M.items[i].label[0]) missing_setting_labels++;
-    else if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip")) h4_only++;
-  expect("eight settings (ITU region added), none for H4-only hardware", M.n_items == 8 && h4_only == 0);
+    else if (strstr(label, "SD") || !strcmp(label, "Brightness") || !strcmp(label, "Generator chip")) h4_only++;
+  }
+  expect("eight settings (ITU region added), none for H4-only hardware",
+         M.screen == DT_SCR_LIST && M.n_items == 8 && h4_only == 0 &&
+         !missing_setting_labels && list_has_labels(8) && !dt_gfx_overflow());
   expect("all V2 Settings rows have labels and fit the display", !missing_setting_labels && !dt_gfx_overflow());
 #ifdef DT_V2_28
   expect("2.8\": the default rotation is upright: Normal", !(DT_CFG_FLAGS & DT_FLAG_ROT_ALT) && !strcmp(M.items[S_SCREEN].value, "Normal"));
@@ -4136,14 +4137,22 @@ int main(int argc, char **argv) {
            M.wifi_state == DT_WIFI_AP && M.wifi_rssi == 0);
     dt_render();
     expect("AP Wi-Fi indicator renders without display-list overflow", !dt_gfx_overflow());
-    sim_now += MS2ST(19999);
-    expect("ESP32 status remains valid just before the 20-second timeout", dt_api_status_get(&status) == 0);
-    sim_now += MS2ST(1);
-    expect("ESP32 status expires after 20 seconds without an update", dt_api_status_get(&status) < 0);
+    sim_now += MS2ST(30000) - 1;
+    dt_ui_draw(0);
+    expect("ESP32 status remains valid one tick before the 30-second timeout", dt_api_status_get(&status) == 0);
     dt_build_model();
-    expect("expired ESP32 status hides the Wi-Fi icon", M.wifi_state == DT_WIFI_HIDDEN);
-    expect("a fresh ESP32 update restores status", dt_api_status_store(5, ap_args) == 0 &&
+    expect("idle keeps the Wi-Fi icon while status updates are fresh", M.wifi_state == DT_WIFI_AP && M.wifi_rssi == 0);
+    sim_now++;
+    dt_ui_draw(0);
+    expect("ESP32 status is rejected at the 30-second timeout", dt_api_status_get(&status) < 0);
+    dt_build_model();
+    expect("stale ESP32 status changes the Wi-Fi icon to disconnected", M.wifi_state == DT_WIFI_DISCONNECTED);
+    dt_render();
+    expect("stale Wi-Fi indicator renders without display-list overflow", !dt_gfx_overflow());
+    expect("a fresh ESP32 update restores the reported status", dt_api_status_store(5, ap_args) == 0 &&
            dt_api_status_get(&status) == 0 && status.wifi_mode == DT_API_WIFI_AP);
+    dt_build_model();
+    expect("fresh AP status restores the blue Wi-Fi icon", M.wifi_state == DT_WIFI_AP && M.wifi_rssi == 0);
   }
   {
     int32_t theme = dt_api_config(DT_API_CFG_THEME, 0, false);

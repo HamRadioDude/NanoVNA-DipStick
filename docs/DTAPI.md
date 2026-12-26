@@ -19,6 +19,26 @@ only for H4/F303 builds with both `DTAPI=1` and `SD_ASSETS=1`; it is not present
 in every released firmware image. Its complete frame contract and build
 requirements are described in [SD file transfer](#sd-file-transfer).
 
+The combined H4 development configuration used for the ESP32 companion is:
+
+```sh
+make TARGET=F303 DTAPI=1 SD_ASSETS=1 SD_SPI_OVERCLOCK=1 DT_STARTERS=0
+```
+
+It produces the two-part `build/H4.dfu` image. After entering USB DFU mode
+(`reset dfu` on the running unit's USB serial port, or Settings → Firmware
+update pressed twice), flash it with:
+
+```sh
+make TARGET=F303 DTAPI=1 SD_ASSETS=1 SD_SPI_OVERCLOCK=1 DT_STARTERS=0 flash
+```
+
+`DT_STARTERS=0` omits built-in starter calibrations, so copy `STARTERS.DAT` to
+`DIPSTICK/DATA/` on the SD card or calibrate ranges manually. The SD SPI
+overclock runs at 36 MHz and may not work reliably with every card or board.
+For backup and recovery instructions, see the
+[H4 installation guide](../README.md#install).
+
 ## Commands
 
 ### Capabilities
@@ -44,7 +64,10 @@ This command stores an ESP32 companion's latest status in the H4 firmware; it
 is not a query. Wi-Fi mode is `OFF`, `STA`, `AP`, `AP+STA`, or `unknown`. RSSI
 is an integer percentage from 0 to 100 in steps of 20. Use `idle none` when
 the serial link is idle, or `busy webgui`, `busy tcp`, or `busy usb` while a
-companion operation is using it.
+companion operation is using it. Send status updates at least every 30 seconds,
+including while idle: after 30 seconds without an update the Wi-Fi indicator
+changes to a red crossed icon, and the old status is no longer returned as
+current. A fresh update restores the reported state.
 
 ```text
 dtapi status AP+STA 80 busy webgui
@@ -395,7 +418,7 @@ the individual return contract is noted below.
 | `dt_api_config(uint8_t field, uint32_t value, bool write)` | Reads or writes a setting identified by `DT_API_CFG_*`; returns the current/new value or `-1` if unsupported/invalid. Example: `int32_t brightness = dt_api_config(DT_API_CFG_BRIGHTNESS, 0, false);`. |
 | `dt_api_choke(dt_api_choke_result_t result[12])` | Runs the choke measurement and fills up to 12 records (`band`, `valid`, `loss100`, `impedance`); returns count or `-1` if unavailable/invalid. Example: `dt_api_choke(choke_rows);`. |
 | `dt_api_status_store(int argc, char *argv[])` | Validates and stores a companion status argument vector. It expects exactly five strings: `status`, Wi-Fi mode, RSSI, serial state, source. Example: `char *args[] = {"status", "AP+STA", "80", "busy", "webgui"}; dt_api_status_store(5, args);`. |
-| `dt_api_status_get(dt_api_esp32_status_t *status)` | Copies the latest unexpired companion status into the output struct; returns 0 or `-1` if no valid status/pointer. Example: `dt_api_status_get(&status);`. |
+| `dt_api_status_get(dt_api_esp32_status_t *status)` | Copies the latest companion status into the output struct; returns 0 or `-1` if no status has been received, the last update is at least 30 seconds old, or the pointer is invalid. Example: `dt_api_status_get(&status);`. |
 | `dt_api_select_band(int band, int region, int mode)` | Selects band/region/mode and saves the selection; pass indexes from `caps` and a valid region. Returns calibration slot or `-2` if the mode is invalid for that band. Example: `dt_api_select_band(0, DT_ITU_R1, DT_MODE_BAND);`. |
 | `dt_api_cal_begin(int range)` | Starts calibration for a range index from 0 to `DT_API_CAL_RANGE_COUNT - 1`; returns 0 or `-1` if the preset range cannot start without a selected band. Example: `dt_api_cal_begin(0);`. |
 | `dt_api_cal_status(dt_api_calibration_t *state)` | Copies calibration flags, range, step, warning, active/completed state, and bounds into `state`. Example: `dt_api_cal_status(&cal);`. |

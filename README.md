@@ -189,6 +189,31 @@ This enables the 72 MHz APB2 clock only for this build; SD SPI runs at 36 MHz.
 That rate is above the standard 25 MHz mode and may be unreliable with some
 cards or boards. `SD_SPI_OVERCLOCK=1` requires `TARGET=F303` and `SD_ASSETS=1`.
 
+For the H4 development image with DTAPI, SD assets, overclocked SD SPI and no
+built-in starter calibrations, build with:
+
+```sh
+make TARGET=F303 DTAPI=1 SD_ASSETS=1 SD_SPI_OVERCLOCK=1 DT_STARTERS=0
+```
+
+This creates `build/H4.dfu`, the two-part H4 image. To install over USB, put
+the running unit in DFU mode (`Settings → Firmware update`, pressed twice, or
+send `reset dfu` over its USB serial port), check that `dfu-util -l` lists
+`0483:df11`, then run:
+
+```sh
+make TARGET=F303 DTAPI=1 SD_ASSETS=1 SD_SPI_OVERCLOCK=1 DT_STARTERS=0 flash
+```
+
+See [Install](#install) for backup and recovery steps. With `DT_STARTERS=0`,
+copy `STARTERS.DAT` from
+[`sdcard/dipstick/data/`](sdcard/dipstick/data/) to `DIPSTICK/DATA/` on the SD
+card; without it, ranges without saved calibrations need manual calibration.
+Because SD SPI is running at 36 MHz, some cards or boards may be unreliable.
+The ESP32 companion must send `dtapi status` at least every 30 seconds, including
+while idle; otherwise the Wi-Fi indicator changes to the red crossed link-failure
+icon until a fresh status arrives. See the [DTAPI reference](docs/DTAPI.md).
+
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
 |---|---|---|---|
 | ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |
