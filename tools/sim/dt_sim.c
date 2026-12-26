@@ -548,12 +548,18 @@ void dt_sd_refresh_invalidate(void) {}
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-#ifdef SD_ASSETS
+#if defined(SD_ASSETS) && defined(DT_H4_PCLINK)
+#define DT_SIM_SETTINGS_COUNT 15
+#elif defined(DT_H4_PCLINK)
+#define DT_SIM_SETTINGS_COUNT 14
+#elif defined(DT_DEEPVNA)
+#define DT_SIM_SETTINGS_COUNT 14
+#elif defined(SD_ASSETS) || defined(DTAPI)
 #define DT_SIM_SETTINGS_COUNT 13
 #else
 #define DT_SIM_SETTINGS_COUNT 12
 #endif
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "CUSTOM", "FILTER", "CHOKE", "PC", "BUSY"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "CUSTOM", "FILTER", "CHOKE", "PC", "BUSY"
 #ifdef SD_ASSETS
                                  , "SD", "SD_ACTION", "SD_INPUT", "SD_VIEW"
 #endif
@@ -1518,9 +1524,14 @@ static void help_fits(const char *what, int view) {
 
 int main(int argc, char **argv) {
 #ifdef DTAPI
+#ifndef SD_ASSETS
   expect("DTAPI reuses the 28px title font for large numeric readings",
          dt_font_huge.g == dt_font_title.g && dt_font_huge.bits == dt_font_title.bits &&
          dt_font_huge.height == dt_font_title.height);
+#else
+  expect("DTAPI SD builds retain separate large-font asset metrics",
+         dt_font_huge.g != dt_font_title.g && dt_font_huge.height == 88 && dt_font_title.height == 36);
+#endif
   if (argc > 1 && !strcmp(argv[1], "--wifi-layout-only")) {
     wifi_layout_screenshots = 1;
     dt_ui_start(); dt_render();
@@ -2159,7 +2170,8 @@ int main(int argc, char **argv) {
     row(S_LINK, rh); expect("a tap lands on PC link", U.sel == S_LINK && sim_serial != initial_serial); push();
     config._serial_speed = 921600; dt_go(V_SETTINGS, S_SPEED); dt_render(); shot("settings_speed"); config._serial_speed = 38400; }
   dt_build_model();
-  expect("14 rows still leave room for the big text", M.n_items == S_COUNT && S_COUNT == DT_LIST_MAX && list_row_h() >= dt_font_big.height);
+  expect("Settings rows still leave room for the big text", M.n_items == S_COUNT &&
+         S_COUNT == DT_SIM_SETTINGS_COUNT && S_COUNT == DT_LIST_MAX && list_row_h() >= dt_font_big.height);
 #elif defined(DTAPI)
   dt_go(V_SETTINGS, S_LINK); dt_build_model();
   expect("DTAPI Settings expose the Serial selector by default", M.items[S_LINK].label &&
@@ -2203,7 +2215,9 @@ int main(int argc, char **argv) {
     tap(DT_W / 2, DT_STATUS_H + S_REF * rh + rh / 2); }   // Reference back to 50 ohm
   U.sel = S_RESTORE;
 #ifdef SD_ASSETS
-  jog(1); expect_view(V_SETTINGS, S_SD);
+  jog(1); expect_view(V_SETTINGS, S_SD); dt_build_model();
+  expect("SD card entry remains available with the serial link settings", M.items[S_SD].label &&
+         !strcmp(M.items[S_SD].label, "SD card"));
 #endif
   jog(1); expect_view(V_SETTINGS, S_DFU); push(); dt_build_model();
   expect("Firmware update asks first", U.dfu_armed && !strcmp(M.items[S_DFU].value, "press again"));
@@ -2248,15 +2262,17 @@ int main(int argc, char **argv) {
   push(); long_push(); expect_view(V_MENU, M_SWR);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
 #ifdef DT_H4_PCLINK
-  expect("no Classic Mode in the menu; Settings has PC link and Serial speed", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 14);
+  expect("no Classic Mode in the menu; Settings keeps serial and SD entries", M_COUNT == 9 && A_COUNT == 6 &&
+         S_COUNT == DT_SIM_SETTINGS_COUNT && S_COUNT == DT_LIST_MAX);
 #elif defined(DTAPI)
-  expect("no Classic Mode in the menu; Settings has the Serial selector", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 13);
-#elif defined(DT_S21)
-  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == DT_SIM_SETTINGS_COUNT);
+  expect("no Classic Mode in the menu; Settings has the Serial selector", M_COUNT == 9 && A_COUNT == 6 &&
+         S_COUNT == DT_SIM_SETTINGS_COUNT && S_COUNT == DT_LIST_MAX);
+#else
 #ifdef DT_S21
   expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == DT_SIM_SETTINGS_COUNT);
 #else
   expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == DT_SIM_SETTINGS_COUNT);
+#endif
 #endif
 
   printf("11a. Advanced: the Smith and R + jX charts and Coax Test, one level down\n");

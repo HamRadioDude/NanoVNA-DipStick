@@ -90,11 +90,11 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
 #define DTM_OPEN       0x40
 #define DTM_VALID      0x80
 
-#if defined(SD_ASSETS)
+#if defined(SD_ASSETS) && defined(DT_H4_PCLINK)
+#define DT_LIST_MAX   15             // H4 Settings has the PC link, speed and SD card rows
+#elif defined(SD_ASSETS)
 #define DT_LIST_MAX   14
 #elif defined(DT_DEEPVNA)
-#define DT_LIST_MAX   14             // Settings has Units and Antenna trim too; its unlisted entries still need a row each
-#if defined(DT_DEEPVNA)
 #define DT_LIST_MAX   14             // Settings may show up to 14 rows on these builds
 #elif defined(DT_H4_PCLINK)
 #define DT_LIST_MAX   14             // the H4's Settings with the PC link and Serial speed rows

@@ -74,6 +74,10 @@ int main(void) {
 
   assert(!dt_gfx_overflow());
   assert(asset_reads == TEST_GLYPH_COUNT);
+  dt_gfx_begin(0);
+  dt_text(0, 0, &test_font, 0xffff, DT_LEFT, rows[3]);
+  dt_gfx_render(0, 12, pixel_buffer, sizeof pixel_buffer / sizeof pixel_buffer[0], discard_band);
+  assert(asset_reads == TEST_GLYPH_COUNT);
   puts("font fallback renders from body; 64 SD glyphs are loaded once and reused");
   return 0;
 }

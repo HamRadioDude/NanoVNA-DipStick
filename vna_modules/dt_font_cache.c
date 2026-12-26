@@ -11,8 +11,13 @@
 #endif
 
 #ifdef SD_ASSETS
+#ifdef DTAPI
+#define DT_FONT_CACHE_BYTES 1024
+#define DT_FONT_CACHE_ENTRIES 32
+#else
 #define DT_FONT_CACHE_BYTES 2048
 #define DT_FONT_CACHE_ENTRIES 64
+#endif
 #define DT_FONT_GLYPH_BYTES 512
 
 typedef struct { uint16_t off, len, cache_off; uint8_t asset; uint32_t last_used; } dt_font_cache_entry_t;
