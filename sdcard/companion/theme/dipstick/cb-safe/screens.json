@@ -1,0 +1,80 @@
+{
+  "format": "dipstick-companion-screen-catalog-v1",
+  "screens": [
+    {
+      "id": 0,
+      "name": "MENU",
+      "description": "main menu"
+    },
+    {
+      "id": 1,
+      "name": "CHECK",
+      "description": "antenna check"
+    },
+    {
+      "id": 2,
+      "name": "LIST",
+      "description": "generic list (band groups, bands, calibration setup, settings)"
+    },
+    {
+      "id": 3,
+      "name": "CAL_STEP",
+      "description": "calibration: attach OPEN / SHORT / LOAD"
+    },
+    {
+      "id": 4,
+      "name": "CAL_DONE",
+      "description": "calibration saved"
+    },
+    {
+      "id": 5,
+      "name": "ABOUT",
+      "description": "version and credits"
+    },
+    {
+      "id": 6,
+      "name": "TUNE",
+      "description": "one frequency, live"
+    },
+    {
+      "id": 7,
+      "name": "KEYPAD",
+      "description": "type a frequency"
+    },
+    {
+      "id": 8,
+      "name": "CHART",
+      "description": "SWR, Smith or R / X chart with a marker"
+    },
+    {
+      "id": 9,
+      "name": "CABLE",
+      "description": "cable length, loss and far end"
+    },
+    {
+      "id": 10,
+      "name": "HELP",
+      "description": "help text for a screen (note), paragraphs split by '\\n'"
+    },
+    {
+      "id": 11,
+      "name": "COAXT",
+      "description": "Coax Test: length, open, short, Z0 and VF"
+    },
+    {
+      "id": 12,
+      "name": "FILTER",
+      "description": "Filter Check: what the filter between the ports passes and blocks (DT_S21)"
+    },
+    {
+      "id": 13,
+      "name": "PC",
+      "description": "a program on the computer is using the VNA (F V2 USB console)"
+    },
+    {
+      "id": 14,
+      "name": "BUSY",
+      "description": "an external communication is in progress"
+    }
+  ]
+}

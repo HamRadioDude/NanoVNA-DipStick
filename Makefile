@@ -15,6 +15,18 @@ ifeq ($(SD_ASSETS),)
   SD_ASSETS = 1
 endif
 endif
+ifeq ($(DT_STARTERS),)
+  DT_STARTERS = 1
+endif
+ifneq ($(filter 0 1,$(DT_STARTERS)),$(DT_STARTERS))
+$(error DT_STARTERS must be 0 or 1)
+endif
+ifeq ($(SD_FORMAT),)
+  SD_FORMAT = 1
+endif
+ifneq ($(filter 0 1,$(SD_FORMAT)),$(SD_FORMAT))
+$(error SD_FORMAT must be 0 or 1)
+endif
 ifeq ($(SD_SPI_OVERCLOCK),1)
 ifneq ($(TARGET),F303)
 $(error SD_SPI_OVERCLOCK is only supported for TARGET=F303)
@@ -193,6 +205,11 @@ CSRC = $(STARTUPSRC) \
 
 ifeq ($(DTAPI),1)
  CSRC += vna_modules/dtapi.c vna_modules/dtapi_commands.c
+ifeq ($(TARGET),F303)
+ifeq ($(SD_ASSETS),1)
+ CSRC += vna_modules/dtapi_file.c
+endif
+endif
 endif
 
 ifeq ($(TARGET),F303)
@@ -288,7 +305,7 @@ CPPWARN = -Wall -Wextra -Wundef
 ifeq ($(TARGET),F303)
  UDEFS = -DARM_MATH_CM4 -DVERSION=\"$(VERSION)\" -DNANOVNA_F303
 ifeq ($(SD_ASSETS),1)
- UDEFS += -DSD_ASSETS
+ UDEFS += -DSD_ASSETS -DSD_FORMAT=$(SD_FORMAT)
 ifeq ($(SD_SPI_OVERCLOCK),1)
  UDEFS += -DSD_SPI_OVERCLOCK
 endif
@@ -296,6 +313,7 @@ endif
 else
  UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\" 
 endif
+UDEFS += -DDT_STARTERS=$(DT_STARTERS)
 ifeq ($(TARGET),F303)
 # DipStick 2.0: the H4 firmware is in two parts, with the stock firmware's first calibration
 # slot between them (NANOVNA_STM32_F303/STM32F303xC.ld). Every build gets a number, which both

@@ -2,10 +2,9 @@
 #include "dt_fonts.h"
 #include "sd_manager.h"
 #include <string.h>
-#ifdef DT_SIM_SD_FONT_FILES
+#if defined(DT_SIM_SD_FONT_FILES) || defined(DT_SIM_SD_STARTERS)
 #include <stdio.h>
 #include <stdlib.h>
-unsigned dt_sim_sd_font_reads;
 #endif
 static uint8_t dt_sim_preview_data[512];
 static FSIZE_t dt_sim_preview_size;
@@ -63,7 +62,13 @@ void sd_manager_init(FATFS *volume, FIL *file) {
 }
 
 bool sd_manager_is_mounted(void) { return false; }
-FRESULT sd_manager_mount(void) { return FR_NOT_READY; }
+FRESULT sd_manager_mount(void) {
+#ifdef DT_SIM_SD_STARTERS
+  return FR_OK;
+#else
+  return FR_NOT_READY;
+#endif
+}
 FRESULT sd_manager_unmount(void) { return FR_OK; }
 BYTE sd_manager_format_options(LBA_t sectors) { (void)sectors; return 0; }
 FRESULT sd_manager_format(void) { return FR_NOT_READY; }
@@ -90,6 +95,25 @@ FRESULT sd_manager_read(const TCHAR *path, FSIZE_t offset, void *buffer, UINT ca
                         UINT *read, FSIZE_t *file_size) {
   if (read) *read = 0;
   if (file_size) *file_size = 0;
+#ifdef DT_SIM_SD_STARTERS
+  if (path && !strcmp(path, "DIPSTICK/DATA/STARTERS.DAT") && buffer && read && file_size) {
+    const char *asset_path = getenv("DT_SIM_STARTER_FILE");
+    if (!asset_path) asset_path = "../../sdcard/dipstick/data/STARTERS.DAT";
+    FILE *asset = fopen(asset_path, "rb");
+    if (!asset) return FR_NO_FILE;
+    if (fseek(asset, 0, SEEK_END) != 0) { fclose(asset); return FR_DISK_ERR; }
+    long length = ftell(asset);
+    if (length < 0 || fseek(asset, (long)offset, SEEK_SET) != 0) { fclose(asset); return FR_DISK_ERR; }
+    *file_size = (FSIZE_t)length;
+    if (offset > *file_size) { fclose(asset); return FR_INVALID_PARAMETER; }
+    FSIZE_t remaining = *file_size - offset;
+    UINT count = remaining < capacity ? (UINT)remaining : capacity;
+    *read = (UINT)fread(buffer, 1, count, asset);
+    if (ferror(asset)) { fclose(asset); return FR_DISK_ERR; }
+    fclose(asset);
+    return FR_OK;
+  }
+#endif
   if (path && !strcmp(path, "DT_SIM_PREVIEW.TXT") && buffer && read && file_size) {
     *file_size = dt_sim_preview_size;
     if (offset > dt_sim_preview_size) return FR_INVALID_PARAMETER;

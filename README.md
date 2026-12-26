@@ -156,12 +156,31 @@ confirmation and erases the entire card, including any existing partition
 table. It creates one volume, choosing FAT for cards smaller than 32 GiB and
 exFAT for cards of 32 GiB or larger.
 
+Formatting is included by default in F303 builds with `SD_ASSETS=1`. To omit
+the format action and its FatFs implementation, build with
+`make TARGET=F303 SD_ASSETS=1 SD_FORMAT=0`. The card must then be formatted on a
+computer before use; browsing, file operations and loading fonts from SD remain
+available.
+
+Built-in approximate startup calibrations are included by default. Set
+`DT_STARTERS=0` to omit them from the firmware image. With `SD_ASSETS=1`, copy
+`STARTERS.DAT` from [`sdcard/dipstick/data/`](sdcard/dipstick/data/) to
+`DIPSTICK/DATA/` on the card; the firmware validates and restores any missing
+starter ranges at startup without replacing saved user calibrations. If the card
+or file is missing or invalid, ranges without saved calibrations must be
+calibrated by the user.
+
 With `SD_ASSETS=1`, the large display fonts are left out of firmware.
 Copy `BIG.FNT`, `BODYB.FNT`, `HUGE.FNT` and `TITLE.FNT` from
 [`sdcard/dipstick/fonts/`](sdcard/dipstick/fonts/) to the card's
 `DIPSTICK/FONTS/` folder. Missing or invalid font files fall back to the
 smaller fonts built into the firmware. F072 builds and the 2.8" Lite UI keep
 their existing SD behavior.
+
+Generate the firmware font files and the bitmap-font/theme resources for a
+companion web UI with `python3 tools/generate_companion_assets.py`. The export
+is written to [`sdcard/companion/`](sdcard/companion/); its README documents the
+atlas format and the five LCD theme bundles. The script needs a host C compiler.
 
 F303 builds keep the MCU system clock at 72 MHz and use a 36 MHz APB2 clock
 (shared with SPI1) by default, producing an 18 MHz SPI clock. For an experimental
@@ -257,6 +276,13 @@ scan data. These commands complement scans, tuning, band selection, calibration,
 cable/coax measurements, and saved results.
 For the full command reference, response records, C entry points, and examples,
 see the [DTAPI reference](docs/DTAPI.md).
+The optional SD file-transfer service is available in H4 development builds
+made with `make TARGET=F303 DTAPI=1 SD_ASSETS=1`; it is not included in the
+published DT-2.01 image. In those builds, `dtapi caps` advertises `files` and
+`dtapi file` switches from the text shell to a binary, bidirectional session
+for listing, downloading, and uploading SD-card files. See the
+[file-transfer section of the DTAPI reference](docs/DTAPI.md#sd-file-transfer)
+for the ESP32 wire contract, safety rules, and examples.
 
 To fit the H4's protected part-A flash region, this build omits the overlapping
 legacy shell commands (`scan`, `data`, `frequencies`) and optional diagnostics

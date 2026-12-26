@@ -10,6 +10,7 @@
  */
 #ifdef __DT_UI__
 #include "dt_screens.h"
+#include "dt_starter.h"
 #ifdef SD_ASSETS
 #include "dt_font_assets.h"
 #include "dt_sd_refresh.h"
@@ -467,6 +468,9 @@ static const char *dt_cal_label(int slot, int b) {
 
 static void dt_tune_leave(void);
 static int dt_sd_restore(uint8_t mark);
+#if !defined(DT_V2) && defined(DT_STARTERS) && !DT_STARTERS
+static int dt_sd_restore_starters(void);
+#endif
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
 static void dt_render(void);
@@ -1345,7 +1349,12 @@ static void dt_build_model(void) {
 #endif
 #endif
 #ifdef SD_ASSETS
-           : U.sel == S_SD ? "Browse folders, create or edit text files, rename, delete, remount or format the SD card."
+           : U.sel == S_SD ? "Browse folders, create or edit text files, rename, delete"
+#if FF_USE_MKFS
+             ", remount or format the SD card."
+#else
+             " or remount the SD card."
+#endif
 #endif
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
@@ -1860,7 +1869,7 @@ bool dt_ui_draw(uint16_t redraw) {
 // its preset slot, or in the first free slot when that one is taken. Calibrating
 // the range replaces it.
 //------------------------------------------------------------------------------
-#ifndef DT_V2
+#if !defined(DT_V2) && (!defined(DT_STARTERS) || DT_STARTERS)
 #include "dt_starter.c"
 
 static void dt_install_starters(void) {
@@ -1893,7 +1902,7 @@ static void dt_install_starters(void) {
   }
   if (any) { int sl = dt_any_cal_slot(); if (sl >= 0) load_properties(sl); }
 }
-#endif // !DT_V2
+#endif // !DT_V2 && DT_STARTERS
 
 void dt_ui_enter(void) {
   U.active = true;
@@ -1919,7 +1928,11 @@ void dt_ui_start(void) {
   }
   // Nothing calibrated at all: starter calibrations from the card, if there are any
   if (dt_any_cal_slot() < 0) { int n = dt_sd_restore(DT_CAL_FROM_SD); DT_LOG("sd starter %d", n); (void)n; }
-#ifndef DT_V2
+#if !defined(DT_V2) && defined(DT_STARTERS) && !DT_STARTERS
+  // With the built-in table omitted, try its SD copy without replacing user calibrations.
+  { int n = dt_sd_restore_starters(); DT_LOG("sd starter asset %d", n); (void)n; }
+#endif
+#if !defined(DT_V2) && (!defined(DT_STARTERS) || DT_STARTERS)
   // Ranges still with nothing: the built-in starter calibrations
   dt_install_starters();
 #endif
@@ -2240,7 +2253,7 @@ static void dt_cal_clear(void) {
   if (!U.clr_armed) { U.clr_armed = 1; return; }
   U.clr_armed = 0;
   caldata_clear(sl);
-#ifndef DT_V2                                      // the ports have no starter calibrations
+#if !defined(DT_V2) && (!defined(DT_STARTERS) || DT_STARTERS)
   dt_install_starters();
 #endif
   if (dt_band >= 0) dt_select_band(dt_band);       // what was in use may be the one just removed

@@ -8,6 +8,11 @@
 
 void dtapi_command(int argc, char *argv[]);
 void dtapi_tune_measure(uint32_t frequency, int *slot, float *swr, float *r, float *x);
+#if defined(DTAPI) && defined(SD_ASSETS)
+void shell_write(const void *buf, uint32_t size);
+int shell_read(void *buf, uint32_t size);
+void dtapi_file_run(void);
+#endif
 
 bool dtapi_command_status(int argc, char *argv[]);
 bool dtapi_command_caps(int argc, char *argv[]);

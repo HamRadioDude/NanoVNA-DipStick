@@ -120,6 +120,7 @@ SECTIONS
     {
         __dt_partb_start = .;
         KEEP(*(.dt_partb_head))
+        *(.rodata.dt_mode_hz*)
         *(.rodata.dt_font_huge* .rodata.dt_font_big* .rodata.dt_font_title* .rodata.dt_font_bodyb*)
         *(.text.dtapi_partb*)
         *dt_fonts.o(.rodata.dt_font_huge* .rodata.dt_font_big* .rodata.dt_font_title* .rodata.dt_font_bodyb*)

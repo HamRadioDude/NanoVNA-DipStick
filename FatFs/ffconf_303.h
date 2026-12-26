@@ -30,7 +30,7 @@
 /  f_findnext(). (0:Disable, 1:Enable 2:Enable with matching altname[] too) */
 
 
-#ifdef SD_ASSETS
+#if defined(SD_ASSETS) && (!defined(SD_FORMAT) || SD_FORMAT)
 #define FF_USE_MKFS		1
 #else
 #define FF_USE_MKFS		0

@@ -58,6 +58,119 @@ int main(void) {
         !dtapi_csv_field_valid("bad,band") && !dtapi_csv_field_valid("bad\nband"));
   check("normal choke band name accepted", dtapi_csv_field_valid("20m"));
 
+  dtapi_file_frame_t frame = {0};
+  frame.operation = DTAPI_FILE_OP_PUT_DATA;
+  frame.sequence = 0x1234U;
+  frame.offset = 0x01020304U;
+  frame.payload_length = 6U;
+  const uint8_t sample[] = {0U, 1U, 0xFFU, 0U, 42U, 0x80U};
+  memcpy(frame.payload, sample, sizeof(sample));
+  uint8_t wire[DTAPI_FILE_MAX_WIRE_SIZE];
+  size_t wire_length = 0;
+  dtapi_file_frame_t decoded = {0};
+  check("COBS frame round-trips zero bytes and metadata",
+        dtapi_file_frame_encode(&frame, wire, sizeof(wire), &wire_length) == DTAPI_FILE_CODEC_OK &&
+        dtapi_file_frame_decode(wire, wire_length, &decoded) == DTAPI_FILE_CODEC_OK &&
+        decoded.operation == frame.operation && decoded.sequence == frame.sequence &&
+        decoded.offset == frame.offset && decoded.payload_length == frame.payload_length &&
+        memcmp(decoded.payload, frame.payload, frame.payload_length) == 0);
+
+  frame.payload_length = DTAPI_FILE_MAX_PAYLOAD;
+  for (uint16_t i = 0; i < frame.payload_length; i++) frame.payload[i] = (uint8_t)i;
+  check("maximum payload frame round-trips within wire bound",
+        dtapi_file_frame_encode(&frame, wire, sizeof(wire), &wire_length) == DTAPI_FILE_CODEC_OK &&
+        wire_length <= DTAPI_FILE_MAX_WIRE_SIZE &&
+        dtapi_file_frame_decode(wire, wire_length, &decoded) == DTAPI_FILE_CODEC_OK &&
+        decoded.payload_length == DTAPI_FILE_MAX_PAYLOAD &&
+        memcmp(decoded.payload, frame.payload, frame.payload_length) == 0);
+
+  uint8_t bad_crc_wire[DTAPI_FILE_MAX_WIRE_SIZE];
+  uint8_t raw[DTAPI_FILE_MAX_DECODED_SIZE];
+  size_t raw_length = 0;
+  size_t bad_crc_length = 0;
+  bool bad_crc_ready = dtapi_file_cobs_decode(wire, wire_length - 1U, raw, sizeof(raw),
+                                              &raw_length) == DTAPI_FILE_CODEC_OK;
+  if (bad_crc_ready) {
+    raw[raw_length - 1U] ^= 1U;
+    bad_crc_ready = dtapi_file_cobs_encode(raw, raw_length, bad_crc_wire,
+                                           sizeof(bad_crc_wire) - 1U,
+                                           &bad_crc_length) == DTAPI_FILE_CODEC_OK;
+    if (bad_crc_ready) bad_crc_wire[bad_crc_length++] = 0U;
+  }
+  check("frame with invalid CRC is rejected",
+        bad_crc_ready && dtapi_file_frame_decode(bad_crc_wire, bad_crc_length, &decoded) ==
+                             DTAPI_FILE_CODEC_CRC);
+  check("incomplete frame without delimiter is rejected",
+        dtapi_file_frame_decode(wire, wire_length - 1U, &decoded) == DTAPI_FILE_CODEC_INVALID);
+  uint8_t malformed_wire[] = {0x03U, 0x7AU, 0U};
+  check("malformed COBS frame is rejected",
+        dtapi_file_frame_decode(malformed_wire, sizeof(malformed_wire), &decoded) ==
+            DTAPI_FILE_CODEC_INVALID);
+  uint8_t oversized_wire[DTAPI_FILE_MAX_WIRE_SIZE + 1U] = {0};
+  check("oversized wire frame is rejected",
+        dtapi_file_frame_decode(oversized_wire, sizeof(oversized_wire), &decoded) ==
+            DTAPI_FILE_CODEC_RANGE);
+  frame.payload_length = DTAPI_FILE_MAX_PAYLOAD + 1U;
+  check("payload above protocol maximum is rejected",
+        dtapi_file_frame_encode(&frame, wire, sizeof(wire), &wire_length) ==
+            DTAPI_FILE_CODEC_RANGE);
+  frame.payload_length = 0U;
+  frame.operation = DTAPI_FILE_OP_ABORT;
+  check("empty control frame round-trips",
+        dtapi_file_frame_encode(&frame, wire, sizeof(wire), &wire_length) == DTAPI_FILE_CODEC_OK &&
+        dtapi_file_frame_decode(wire, wire_length, &decoded) == DTAPI_FILE_CODEC_OK &&
+        decoded.operation == DTAPI_FILE_OP_ABORT && decoded.payload_length == 0U);
+  check("insufficient output capacity is reported",
+        dtapi_file_frame_encode(&frame, wire, 1U, &wire_length) ==
+            DTAPI_FILE_CODEC_NO_SPACE);
+
+  dtapi_file_put_state_t put_state;
+  dtapi_file_frame_t block = {0};
+  dtapi_file_put_state_init(&put_state, 5U, 0U);
+  block.operation = DTAPI_FILE_OP_PUT_DATA;
+  block.sequence = 1U;
+  block.offset = 0U;
+  block.payload_length = 3U;
+  block.payload[0] = 1U;
+  block.payload[1] = 0U;
+  block.payload[2] = 3U;
+  check("first upload block is accepted in order",
+        dtapi_file_put_check(&put_state, &block) == DTAPI_FILE_BLOCK_ACCEPT);
+  dtapi_file_put_commit(&put_state, &block);
+  check("identical retransmission is acknowledged as duplicate",
+        dtapi_file_put_check(&put_state, &block) == DTAPI_FILE_BLOCK_DUPLICATE &&
+        put_state.written == 3U);
+  uint8_t saved_block[] = {1U, 0U, 3U};
+  check("duplicate block data is verified against the staged contents",
+        dtapi_file_put_data_matches(&block, saved_block, sizeof(saved_block)));
+  saved_block[2] = 4U;
+  check("duplicate with different staged bytes is rejected",
+        !dtapi_file_put_data_matches(&block, saved_block, sizeof(saved_block)));
+  saved_block[2] = 3U;
+  block.sequence = 3U;
+  block.offset = 3U;
+  check("out-of-order upload block is rejected",
+        dtapi_file_put_check(&put_state, &block) == DTAPI_FILE_BLOCK_ORDER_ERROR);
+  block.sequence = 2U;
+  block.payload_length = 3U;
+  check("block extending beyond declared file size is rejected",
+        dtapi_file_put_check(&put_state, &block) == DTAPI_FILE_BLOCK_SIZE_ERROR);
+  block.sequence = 2U;
+  block.offset = 3U;
+  block.payload_length = 0U;
+  check("empty upload block is rejected",
+        dtapi_file_put_check(&put_state, &block) == DTAPI_FILE_BLOCK_SIZE_ERROR);
+  block.payload_length = DTAPI_FILE_MAX_PAYLOAD + 1U;
+  check("oversized upload block is rejected",
+        dtapi_file_put_check(&put_state, &block) == DTAPI_FILE_BLOCK_SIZE_ERROR);
+  block.sequence = 1U;
+  block.offset = 0U;
+  block.payload_length = 3U;
+  block.payload[2] = 4U;
+  check("duplicate sequence with different data is not acknowledged",
+        dtapi_file_put_check(&put_state, &block) == DTAPI_FILE_BLOCK_DUPLICATE &&
+        !dtapi_file_put_data_matches(&block, saved_block, sizeof(saved_block)));
+
   printf("\n%s: %d failure(s)\n", failures ? "FAILED" : "ALL PASSED", failures);
   return failures != 0;
 }

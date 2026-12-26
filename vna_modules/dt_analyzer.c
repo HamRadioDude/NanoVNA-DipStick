@@ -91,7 +91,8 @@ int8_t dt_itu = DT_ITU_R2;
 // Index 0 = Region 1, 1 = Region 2, 2 = Region 3. 0 Hz = mode not used.
 // Sources: IARU R1/R2/R3 HF plans, ARRL band plan (R2), Considerate Operator guide.
 //------------------------------------------------------------------------------
-static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1] = {
+static const freq_t dt_mode_hz[3][DT_BAND_COUNT][DT_MODE_COUNT - 1]
+    __attribute__((section(".rodata.dt_mode_hz"))) = {
   { /* Region 1 (Europe / Africa) */
     /*            CW         DIGITAL         SSB            AM            FM */
     /* 160m  */ { 1824000UL,  1839000UL,  1921500UL,  1855000UL,         0 },

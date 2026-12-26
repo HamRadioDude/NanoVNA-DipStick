@@ -10,12 +10,7 @@
  *
  * Generated data. GPL v3 or later, like the rest of DipStick.
  */
-#define DT_STARTER_POINTS 51
-typedef struct {
-  freq_t f0, f1;
-  uint8_t slot;                                   // preset slot it goes in
-  float e[3][DT_STARTER_POINTS][2];               // ED, ES, ER (ET = 1, EX = 0)
-} dt_starter_t;
+#include "dt_starter.h"
 
 static const dt_starter_t dt_starters[] = {
   {1500000U, 31000000U, 0, {   // HF all bands

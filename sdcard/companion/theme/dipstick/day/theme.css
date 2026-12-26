@@ -1,0 +1,32 @@
+:root {
+  --dt-bg: #FFFFFF;
+  --dt-panel: #F6EEE6;
+  --dt-text: #181818;
+  --dt-strong: #000000;
+  --dt-muted: #5A5D5A;
+  --dt-para: #292829;
+  --dt-border: #8B898B;
+  --dt-rule: #D5D2C5;
+  --dt-accent: #1044BD;
+  --dt-accent-text: #1044BD;
+  --dt-on-accent: #FFFFFF;
+  --dt-good: #087939;
+  --dt-warn: #BD5000;
+  --dt-trace-color: #1044BD;
+  --dt-band-fill: #E6EAFF;
+  --dt-two-line: #4A996A;
+  --dt-font-renderer: dipstick-bitmap-atlas;
+  --dt-outline-width: 1px;
+  --dt-corner-radius: 0px;
+}
+.dt-lcd { background: var(--dt-bg); color: var(--dt-text); }
+.dt-status-bar { height: 22px; border-bottom: 1px solid var(--dt-border); }
+.dt-status-brand, .dt-primary-key { background: var(--dt-accent); color: var(--dt-on-accent); }
+.dt-panel, .dt-selected-row, .dt-secondary-key { background: var(--dt-panel); }
+.dt-selected-row { border-inline-start: 6px solid var(--dt-accent); }
+.dt-secondary-key { border: 1px solid var(--dt-border); color: var(--dt-accent-text); }
+.dt-rule { border-color: var(--dt-rule); }
+.dt-good { color: var(--dt-good); }
+.dt-warning { color: var(--dt-warn); }
+.dt-trace { color: var(--dt-trace-color); }
+/* Text glyphs are rendered from the matching companion bitmap atlas. */

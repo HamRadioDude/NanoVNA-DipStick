@@ -12,9 +12,11 @@ typedef struct {
 void sd_manager_init(FATFS *volume, FIL *file);
 bool sd_manager_is_mounted(void);
 FRESULT sd_manager_mount(void);
-FRESULT sd_manager_unmount(void);
+#if FF_USE_MKFS
 BYTE sd_manager_format_options(LBA_t sectors);
 FRESULT sd_manager_format(void);
+#endif
+FRESULT sd_manager_unmount(void);
 FRESULT sd_manager_list(const TCHAR *path, uint32_t first, sd_manager_entry_t *entries, UINT capacity, UINT *count);
 FRESULT sd_manager_stat(const TCHAR *path, FILINFO *info);
 FRESULT sd_manager_mkdir(const TCHAR *path);

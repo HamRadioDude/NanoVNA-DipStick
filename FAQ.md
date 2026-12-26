@@ -151,6 +151,18 @@ No. They are kept in the unit's own memory. On an H4 with an SD slot (hardware
 4.3 and later), **Settings → Back up to SD** puts a spare copy on the card, and
 **Restore from SD** brings it back.
 
+## Can I transfer files between an H4 SD card and an ESP32?
+
+Yes, with an H4 development build made using
+`make TARGET=F303 DTAPI=1 SD_ASSETS=1`. This optional feature is not included in
+the published DT-2.01 image. In a compatible build, `dtapi caps` advertises
+`files`; send `dtapi file` over the configured serial connection to enter the
+binary transfer mode. It can list and download files, and upload files through
+a temporary file that is published only after its declared length is verified.
+Overwriting an existing file must be explicitly allowed by the client. See the
+[DTAPI file-transfer reference](docs/DTAPI.md#sd-file-transfer) for the frame
+format, acknowledgments, limits, and examples.
+
 ## My band is not in the lists (4m, 8m, ADS-B, PMR446). How do I measure it?
 
 On the H4, from DT-2.0, with a **Custom range**: a band of your own. In

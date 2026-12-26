@@ -1,6 +1,8 @@
 #include <string.h>
 #include "sd_manager.h"
+#if FF_USE_MKFS
 #include "../FatFs/diskio.h"
+#endif
 
 #define SD_WRITE_CHUNK 128u
 #define SD_EXFAT_THRESHOLD_BYTES (32ULL * 1024ULL * 1024ULL * 1024ULL)
@@ -9,7 +11,9 @@
 static FATFS *sd_volume;
 static FIL *sd_file;
 static bool sd_mounted;
+#if FF_USE_MKFS
 static BYTE sd_format_work[FF_MAX_SS];
+#endif
 
 static FRESULT SD_MANAGER_CODE sd_record_result(FRESULT result) {
   if (result == FR_DISK_ERR || result == FR_INT_ERR || result == FR_NOT_READY || result == FR_NO_FILESYSTEM)
@@ -21,10 +25,12 @@ static FRESULT SD_MANAGER_CODE sd_ensure_mounted(void) {
   return sd_mounted ? FR_OK : sd_manager_mount();
 }
 
+#if FF_USE_MKFS
 BYTE sd_manager_format_options(LBA_t sectors) {
   uint64_t bytes = (uint64_t)sectors * FF_MIN_SS;
   return (BYTE)(FM_SFD | (bytes >= SD_EXFAT_THRESHOLD_BYTES ? FM_EXFAT : FM_FAT | FM_FAT32));
 }
+#endif
 
 void SD_MANAGER_CODE sd_manager_init(FATFS *volume, FIL *file) {
   sd_volume = volume;
@@ -50,6 +56,7 @@ FRESULT sd_manager_unmount(void) {
   return result;
 }
 
+#if FF_USE_MKFS
 FRESULT sd_manager_format(void) {
   FRESULT result = sd_manager_unmount();
   if (result != FR_OK) return result;
@@ -72,6 +79,7 @@ FRESULT sd_manager_format(void) {
   FRESULT mount_result = sd_manager_mount();
   return result == FR_OK ? mount_result : result;
 }
+#endif
 
 FRESULT sd_manager_list(const TCHAR *path, uint32_t first, sd_manager_entry_t *entries, UINT capacity, UINT *count) {
   if (!entries || !count || !capacity) return FR_INVALID_PARAMETER;

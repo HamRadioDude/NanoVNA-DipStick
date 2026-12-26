@@ -14,6 +14,11 @@ rather than floating-point strings; the scale is listed with the corresponding
 record below. Use `dtapi caps` to discover the bands, modes, regions, and
 advanced tools available in the running build.
 
+The binary SD file-transfer service is a separate, optional feature enabled
+only for H4/F303 builds with both `DTAPI=1` and `SD_ASSETS=1`; it is not present
+in every released firmware image. Its complete frame contract and build
+requirements are described in [SD file transfer](#sd-file-transfer).
+
 ## Commands
 
 ### Capabilities
@@ -220,6 +225,148 @@ dtapi results delete 1
 
 An unknown sequence returns `DTAPI/1 ERR NOT_FOUND`. `ERR INTERNAL` is used
 when a cable operation reports an internal failure.
+
+## SD file transfer
+
+The binary file service is available only in the H4 build made with
+`make TARGET=F303 DTAPI=1 SD_ASSETS=1`. In that build, `dtapi caps` adds the
+`files` feature to its `F` record. From the ordinary shell, send `dtapi file`
+and wait for the binary ready frame before sending file-protocol frames. The
+service consumes the serial stream directly: there is no shell echo, prompt,
+or text record while the session is active. The shell prompt returns after a
+valid `ABORT` or 30 seconds without input; a timed-out upload is discarded.
+File operations run on the serialized H4 command/UI thread, so the UI pauses
+while this mode is active and SD access does not overlap UI operations.
+
+### Frame format
+
+Each wire frame is `COBS(decoded-frame) || 0x00`. The decoded frame has these
+fields, all multi-byte integers little-endian:
+
+| Field | Bytes | Meaning |
+|---|---:|---|
+| Operation | 1 | Request or response type from the table below |
+| Sequence | 2 | Request/block identifier; increments modulo 65,536 where specified |
+| Offset | 4 | File byte offset, directory entry index, or operation-specific size |
+| Payload length | 2 | Number of payload bytes that follow |
+| Payload | 0–128 | Operation-specific bytes; may contain zeroes |
+| CRC16 | 2 | CRC over the operation through the last payload byte; transmitted low byte first |
+
+CRC is CRC-16/CCITT-FALSE (`init=0xFFFF`, `poly=0x1021`, no reflection,
+`xorout=0`). COBS applies to the header, payload, and CRC together; the final
+zero is the frame delimiter and is not included in the CRC. The payload limit
+is 128 bytes, the largest encoded frame is 140 bytes before the delimiter
+(141 bytes on the wire), and the receiver rejects longer frames.
+
+| Value | Operation |
+|---:|---|
+| `0x01` | `LIST` |
+| `0x02` | `STAT` |
+| `0x03` | `GET` |
+| `0x04` | `PUT_BEGIN` |
+| `0x05` | `PUT_DATA` |
+| `0x06` | `PUT_END` |
+| `0x07` | `ABORT` |
+| `0x80` | `ACK` |
+| `0x81` | `NAK` |
+| `0x82` | `DATA` |
+
+Entering `dtapi file` produces `ACK`, sequence 0, offset 0, empty payload. A
+successful control-operation `ACK` has an empty payload unless the operation
+below defines metadata. A `NAK` has one payload byte containing the error code:
+
+| Code | Meaning |
+|---:|---|
+| 0 | `OK` (used in the `GET` metadata payload) |
+| 1 | Invalid argument or frame |
+| 2 | CRC failure |
+| 3 | Invalid size or out-of-range offset |
+| 4 | Wrong sequence or offset |
+| 5 | Invalid or missing path |
+| 6 | Target exists and overwrite was not allowed |
+| 7 | Busy or staging-name collision |
+| 8 | SD I/O or finalization failure |
+| 9 | No active upload/session state |
+| 10 | Timeout |
+| 11 | Value exceeds a protocol/filesystem limit |
+
+For `DATA` replies, the receiver must acknowledge each block with an `ACK`
+whose sequence and offset exactly match that `DATA` frame and whose payload is
+empty. A matching `NAK` requests retransmission. The sender transmits a block
+up to three times, waiting two seconds for each acknowledgment. An invalid
+CRC is never processed as file data; the receiver returns `NAK` with code 2.
+An invalid COBS frame, oversized frame, bad path, wrong order, or size mismatch
+also returns a defined `NAK`. A request with an untrusted/corrupt header uses
+sequence and offset zero in its error reply. Sequence numbers wrap at 16 bits;
+offsets are authoritative for file data. The protocol checks each frame and
+the final uploaded length; it does not calculate a whole-file checksum.
+
+### Paths and operations
+
+Paths are relative to the SD root and are sent as raw FatFs `TCHAR` bytes
+(ASCII paths are the portable choice; this build does not promise UTF-8 path
+conversion). A path is at most 126 bytes. Absolute paths, empty path
+components, `.`/`..` components, backslashes, colons, control bytes, and the
+reserved root names `DTAPhhhh.TMP` / `DTAPhhhh.BAK` are rejected. The configured
+FatFs long-name limit is 22 characters. For `LIST`, an empty payload selects
+the root directory.
+
+| Request | Request fields | Response |
+|---|---|---|
+| `LIST` | Payload is a directory path (empty for root); offset is the first entry index; sequence may be any value. | One `DATA` per entry: offset is the entry index; payload is attributes (1 byte), size (4-byte LE), then the entry name. Acknowledge each entry. Completion is an empty `ACK` with the request sequence and offset equal to the next entry index. |
+| `STAT` | Payload is a non-empty path; offset must be zero. | `ACK` with request sequence, offset zero, and payload `[attributes:1][size:u32le]`. |
+| `GET` | Payload is a file path; offset is the first byte to read. | Initial `ACK` has request sequence, offset equal to total file size, and payload `[0]`. Then `DATA` frames contain at most 128 file bytes, with offset equal to the first byte in that block and sequence starting at request sequence + 1. After the last block is acknowledged, completion is an empty `ACK` at EOF with the next sequence. Starting at EOF returns metadata and an empty completion ACK without data. |
+| `PUT_BEGIN` | Sequence must be zero; offset is the expected total file length; payload is `[overwrite:1][path bytes]`, where overwrite is 0 or 1. | Empty `ACK` with sequence zero and offset equal to the expected length. Repeating the same begin request for the active upload returns the same `ACK`. Existing targets are rejected unless overwrite is explicitly 1. |
+| `PUT_DATA` | Sequence starts at 1 and must be consecutive; offset must equal bytes already written; payload contains 1–128 file bytes. | Empty `ACK` echoes the block sequence and starting offset after a successful write. An exact retransmission of the immediately previous block is acknowledged without writing it again. |
+| `PUT_END` | Empty payload; sequence is the next expected upload sequence; offset and actual staged-file length must both equal the declared total length. | Empty `ACK` after the staged file is published at the target path. A repeated matching `PUT_END` is acknowledged again. A bad order/length, SD error, or failed finalization does not report completion and discards the staging file when safe. |
+| `ABORT` | Empty payload; sequence and offset are echoed. It may also interrupt a `LIST`/`GET` while the server is waiting for a block acknowledgment. | Empty `ACK`, any active upload staging file is discarded, and the binary session exits. |
+
+Uploads are written to generated root-level `DTAPhhhh.TMP` staging files and
+are not visible at the destination until `PUT_END` validates their length.
+When overwrite is allowed, the existing target is moved to a reserved
+`DTAPhhhh.BAK` name before publishing the new file; the old target is restored
+if the publish rename fails. The service never silently overwrites a target.
+An interrupted session or timeout removes the active staging file; a reset or
+power loss can leave a reserved temporary file, which clients should ignore.
+Only one upload may be active, and other file operations receive `BUSY` until
+it ends or is aborted.
+
+For example, the following fields are shown before COBS encoding and CRC
+calculation; each arrow is one complete zero-delimited wire frame:
+
+```text
+ESP32 -> STM32: shell line "dtapi file"
+STM32 -> ESP32: ACK(seq=0, offset=0, payload=empty)       ; ready
+ESP32 -> STM32: PUT_BEGIN(seq=0, offset=3, payload=00 || "demo.txt")
+STM32 -> ESP32: ACK(seq=0, offset=3, payload=empty)
+ESP32 -> STM32: PUT_DATA(seq=1, offset=0, payload=61 62 63)
+STM32 -> ESP32: ACK(seq=1, offset=0, payload=empty)
+ESP32 -> STM32: PUT_END(seq=2, offset=3, payload=empty)
+STM32 -> ESP32: ACK(seq=2, offset=3, payload=empty)
+ESP32 -> STM32: ABORT(seq=3, offset=0, payload=empty)
+STM32 -> ESP32: ACK(seq=3, offset=0, payload=empty)       ; returns to shell
+```
+
+This example creates `demo.txt` containing the three bytes `abc`, without
+overwrite permission. The initial `ACK` confirms entry into binary mode; it is
+not a text reply to the shell command.
+
+### Build footprint
+
+For the H4 `DTAPI=1 SD_ASSETS=1` image, `arm-none-eabi-size` reports 161,724
+bytes of `text`, 792 bytes of `data`, and 48,604 bytes of `bss`; the pre-transfer
+reference image reports 158,064 / 792 / 48,604 bytes. The transfer adds 3,660
+bytes of linked text/rodata: 2,812 bytes in part B and 848 bytes in part A.
+Linker sections show `.bss` growing by 420 bytes while the `.heap` reservation
+falls by 420 bytes. `.data`, `.bss`, and the two reserved stacks use 32,468 bytes
+of the 32-KB H4 RAM guarantee, leaving 300 bytes of linker headroom; the
+separate 8-KB RAM4 allocation is unchanged. The resulting image fits both
+protected flash regions. No compression is used.
+
+The H4 `DTAPI=1 SD_ASSETS=0` source build does not include `dtapi_file.c`, but
+the tested full link still fails because part A exceeds its protected flash
+region by 1,548 bytes. The F303 build without DTAPI and with SD assets links
+successfully; this separate no-SD DTAPI footprint issue is not changed here.
 
 ## C interface
 

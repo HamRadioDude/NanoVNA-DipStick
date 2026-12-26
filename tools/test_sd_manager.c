@@ -9,7 +9,9 @@
 
 #define TEST_SECTORS 131072u
 #define TEST_BYTES ((size_t)TEST_SECTORS * FF_MIN_SS)
+#if FF_USE_MKFS
 #define EXFAT_SECTORS (32ULL * 1024ULL * 1024ULL * 1024ULL / FF_MIN_SS)
+#endif
 
 static BYTE *disk_image;
 static FILE *sparse_disk;
@@ -36,11 +38,11 @@ DRESULT disk_read(BYTE drive, BYTE *buffer, LBA_t sector, UINT count) {
   if (drive != 0 || !disk_present || (uint64_t)sector + count > disk_sectors) return RES_NOTRDY;
   size_t bytes = (size_t)count * FF_MIN_SS;
   if (disk_image) memcpy(buffer, disk_image + (size_t)sector * FF_MIN_SS, bytes);
-  else {
+  else if (sparse_disk) {
     ssize_t got = pread(fileno(sparse_disk), buffer, bytes, (off_t)((uint64_t)sector * FF_MIN_SS));
     if (got < 0) return RES_ERROR;
     if ((size_t)got < bytes) memset(buffer + got, 0, bytes - (size_t)got);
-  }
+  } else return RES_ERROR;
   return RES_OK;
 }
 
@@ -49,7 +51,8 @@ DRESULT disk_write(BYTE drive, const BYTE *buffer, LBA_t sector, UINT count) {
   if (!disk_writable) return RES_WRPRT;
   size_t bytes = (size_t)count * FF_MIN_SS;
   if (disk_image) memcpy(disk_image + (size_t)sector * FF_MIN_SS, buffer, bytes);
-  else if (pwrite(fileno(sparse_disk), buffer, bytes, (off_t)((uint64_t)sector * FF_MIN_SS)) != (ssize_t)bytes) return RES_ERROR;
+  else if (!sparse_disk || pwrite(fileno(sparse_disk), buffer, bytes,
+                                  (off_t)((uint64_t)sector * FF_MIN_SS)) != (ssize_t)bytes) return RES_ERROR;
   return RES_OK;
 }
 
@@ -70,6 +73,7 @@ static void expect(const char *name, int ok) {
 }
 
 int main(void) {
+#if FF_USE_MKFS
   static const BYTE content[] = "first line\n";
   static const BYTE more[] = "second line\n";
   BYTE readback[64] = {0};
@@ -77,11 +81,13 @@ int main(void) {
   FSIZE_t file_size = 0;
   FILINFO info;
   sd_manager_entry_t entries[8];
+#endif
 
   disk_image = calloc(1, TEST_BYTES);
   if (!disk_image) return 2;
   sd_manager_init(&test_volume, &test_file);
 
+#if FF_USE_MKFS
   printf("1. Format and mount\n");
   expect("small cards select FAT", sd_manager_format_options((LBA_t)(32ULL * 1024ULL * 1024ULL * 1024ULL / FF_MIN_SS - 1)) == (FM_SFD | FM_FAT | FM_FAT32));
   expect("large cards select exFAT", sd_manager_format_options((LBA_t)(32ULL * 1024ULL * 1024ULL * 1024ULL / FF_MIN_SS)) == (FM_SFD | FM_EXFAT));
@@ -130,6 +136,11 @@ int main(void) {
     expect("browse the formatted exFAT root", sd_manager_list("", 0, entries, 8, &count) == FR_OK && count == 0);
     fclose(sparse_disk);
   }
+#else
+  printf("1. Mount without formatting support\n");
+  expect("an unformatted card is rejected", sd_manager_mount() == FR_NO_FILESYSTEM && !sd_manager_is_mounted());
+#endif
+  free(disk_image);
   printf("\n%s: %d failure(s)\n", failures ? "FAILED" : "ALL PASSED", failures);
   return failures != 0;
 }

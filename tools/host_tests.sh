@@ -20,7 +20,12 @@ run si5351 -Itools/sim/stub -I. -Ivna_modules
 run fv2_revc_sampling -DDT_FV2_REVC -INANOVNA_F_V2 -Ivna_modules
 gcc $CFLAGS -DNANOVNA_F303 -DSD_ASSETS -I. -o "$T/sd_manager" tools/test_sd_manager.c vna_modules/sd_manager.c FatFs/ff.c FatFs/ffunicode.c -lm
 echo "== test_sd_manager"; "$T/sd_manager"
+gcc $CFLAGS -DNANOVNA_F303 -DSD_ASSETS -DSD_FORMAT=0 -I. -o "$T/sd_manager_no_format" tools/test_sd_manager.c vna_modules/sd_manager.c FatFs/ff.c FatFs/ffunicode.c -lm
+echo "== test_sd_manager_no_format"; "$T/sd_manager_no_format"
 gcc $CFLAGS -DSD_ASSETS -DDTAPI -I. -Ivna_modules -o "$T/dt_gfx_cache" tools/test_dt_gfx_cache.c vna_modules/dt_gfx.c vna_modules/dt_font_cache.c vna_modules/dt_fonts.c
 echo "== test_dt_gfx_cache"; "$T/dt_gfx_cache"
 python3 tools/check_argf.py
 python3 tools/check_argf.py SMITH=1
+python3 tools/test_generate_companion_assets.py
+python3 tools/test_dt_starter_asset.py
+python3 tools/sim/test_sd_starter_recovery.py

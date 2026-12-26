@@ -38,7 +38,11 @@ static void dtapi_caps(void) {
                dt_band, dt_itu, dt_mode, (uint32_t)dt_target_freq,
                dtapi_cal_state(), cal_status,
                (uint32_t)cal_frequency0, (uint32_t)cal_frequency1);
+#ifdef SD_ASSETS
+  shell_printf("F,scan,tune,calibration,cable,coax,results,config,chart,advanced,loss,filter,choke,files");
+#else
   shell_printf("F,scan,tune,calibration,cable,coax,results,config,chart,advanced,loss,filter,choke");
+#endif
   shell_printf("\r\n");
   for (int b = 0; b < DT_BAND_COUNT; b++)
     shell_printf("B,%d,%U,%U,%d,%s\r\n", b,

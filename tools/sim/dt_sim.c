@@ -531,6 +531,9 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Real firmware sources
 #include "../../vna_modules/dt_analyzer.c"
 #include "../../vna_modules/dt_ui.c"
+#if defined(DT_STARTERS) && !DT_STARTERS
+#define dt_install_starters dt_sd_restore_starters
+#endif
 #undef main
 #ifdef SD_ASSETS
 int dt_sd_refresh_buffer_pixels(void) {
@@ -1541,6 +1544,28 @@ int main(int argc, char **argv) {
   }
 #else
   expect("regular builds retain the original 70px numeric font", dt_font_huge.height == 88);
+#endif
+#ifdef DT_SIM_SD_STARTERS
+  dt_ui_start();
+  if (getenv("DT_SIM_EXPECT_BAD_STARTERS")) {
+    bool empty = true;
+    for (int id = 0; id < SAVEAREA_MAX; id++) if (slot_used[id]) empty = false;
+    expect("missing or corrupt starter asset leaves calibration slots empty", empty);
+  } else {
+    expect("startup restores the three SD starter ranges",
+           slot_used[0] && slot_used[1] && slot_used[2] &&
+           slots[0]._reserved == DT_CAL_STARTER && slots[1]._cal_frequency0 == 45000000 &&
+           slots[2]._cal_sweep_points == DT_STARTER_POINTS);
+    properties_t user_cal = slots[0];
+    slots[0]._reserved = 0;
+    slots[0]._cal_data[CAL_SHORT][0][0] = -0.75f;
+    int restored = dt_sd_restore_starters();
+    expect("repeat recovery does not replace a saved user calibration",
+           restored == 0 && slots[0]._reserved == 0 && slots[0]._cal_data[CAL_SHORT][0][0] == -0.75f);
+    slots[0] = user_cal;
+  }
+  printf("%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
+  return fails != 0;
 #endif
 #if defined(DT_FV2)
   return dt_sim_fv2();

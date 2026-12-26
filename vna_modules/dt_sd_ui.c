@@ -7,7 +7,11 @@ static void dt_set_keys(const char *a, const char *b, const char *c, const char 
 #define DT_SD_PATH_MAX 127
 #define DT_SD_INPUT_MAX 127
 enum { DT_SD_READ, DT_SD_OVERWRITE, DT_SD_APPEND, DT_SD_RENAME, DT_SD_DELETE,
-       DT_SD_NEW_FILE, DT_SD_NEW_DIR, DT_SD_MOUNT, DT_SD_FORMAT, DT_SD_PARENT };
+       DT_SD_NEW_FILE, DT_SD_NEW_DIR, DT_SD_MOUNT,
+#if FF_USE_MKFS
+       DT_SD_FORMAT,
+#endif
+       DT_SD_PARENT };
 enum { DT_SD_INPUT_FILE, DT_SD_INPUT_DIR, DT_SD_INPUT_RENAME, DT_SD_INPUT_OVERWRITE, DT_SD_INPUT_APPEND };
 static sd_manager_entry_t dt_sd_entries[DT_SD_ROWS];
 static char dt_sd_path[DT_SD_PATH_MAX + 1];
@@ -90,7 +94,9 @@ static void DT_SD_CODE dt_sd_build_actions(void) {
   dt_sd_add_action(DT_SD_NEW_FILE);
   dt_sd_add_action(DT_SD_NEW_DIR);
   dt_sd_add_action(DT_SD_MOUNT);
+#if FF_USE_MKFS
   dt_sd_add_action(DT_SD_FORMAT);
+#endif
   if (dt_sd_path[0]) dt_sd_add_action(DT_SD_PARENT);
   U.sel = 0;
   dt_sd_armed = 0;
@@ -106,7 +112,9 @@ static const char *DT_SD_CODE dt_sd_action_name(uint8_t action) {
     case DT_SD_NEW_FILE: return "Create file";
     case DT_SD_NEW_DIR: return "Create folder";
     case DT_SD_MOUNT: return sd_manager_is_mounted() ? "Unmount / remount" : "Mount / refresh";
+#if FF_USE_MKFS
     case DT_SD_FORMAT: return "Format card";
+#endif
     case DT_SD_PARENT: return "Parent folder";
     default: return "";
   }
@@ -238,11 +246,19 @@ static void DT_SD_CODE dt_sd_execute_action(void) {
   if (action == DT_SD_RENAME) { dt_sd_begin_input(DT_SD_INPUT_RENAME); return; }
   if (action == DT_SD_NEW_FILE) { dt_sd_begin_input(DT_SD_INPUT_FILE); return; }
   if (action == DT_SD_NEW_DIR) { dt_sd_begin_input(DT_SD_INPUT_DIR); return; }
-  if (action == DT_SD_DELETE || action == DT_SD_FORMAT) {
+  if (action == DT_SD_DELETE
+#if FF_USE_MKFS
+      || action == DT_SD_FORMAT
+#endif
+      ) {
     if (!dt_sd_armed) { dt_sd_armed = 1; dt_sd_armed_sel = U.sel; U.dirty = true; return; }
     dt_sd_armed = 0;
+#if FF_USE_MKFS
     if (action == DT_SD_FORMAT) result = sd_manager_format();
     else if (dt_sd_selected_path(dt_sd_path_buf)) result = sd_manager_delete(dt_sd_path_buf);
+#else
+    if (dt_sd_selected_path(dt_sd_path_buf)) result = sd_manager_delete(dt_sd_path_buf);
+#endif
     else result = FR_INVALID_NAME;
   } else if (action == DT_SD_MOUNT) {
     if (sd_manager_is_mounted()) {
@@ -257,7 +273,11 @@ static void DT_SD_CODE dt_sd_execute_action(void) {
   }
 
   dt_sd_refresh();
-  dt_sd_set_result(action == DT_SD_FORMAT ? "Format" : action == DT_SD_MOUNT ? "Mount" : "Delete", result);
+  dt_sd_set_result(
+#if FF_USE_MKFS
+                   action == DT_SD_FORMAT ? "Format" :
+#endif
+                   action == DT_SD_MOUNT ? "Mount" : "Delete", result);
   U.sel = dt_sd_browser_sel;
   dt_go(V_SD, U.sel);
 }

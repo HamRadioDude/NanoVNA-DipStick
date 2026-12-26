@@ -576,8 +576,13 @@ int shell_printf(const char *fmt, ...)
   return formatted_bytes;
 }
 
+#if defined(DTAPI) && defined(SD_ASSETS)
+void shell_write(const void *buf, uint32_t size) {streamWrite(shell_stream, buf, size);}
+int shell_read(void *buf, uint32_t size)         {return streamRead(shell_stream, buf, size);}
+#else
 static void shell_write(const void *buf, uint32_t size) {streamWrite(shell_stream, buf, size);}
-static int  shell_read(void *buf, uint32_t size)        {return streamRead(shell_stream, buf, size);}
+static int shell_read(void *buf, uint32_t size)          {return streamRead(shell_stream, buf, size);}
+#endif
 //static void shell_put(uint8_t c)                      {streamPut(shell_stream, c);}
 //static uint8_t shell_getc(void)                       {return streamGet(shell_stream);}
 
