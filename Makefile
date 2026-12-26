@@ -288,6 +288,23 @@ ifneq ($(DT_SINGLE_PART),1)
  BIN = $(CP) -O binary -R .dt_partb
 endif
 endif
+# DTAPI is the H4 serial API build; it uses USART1 and has a dedicated settings row.
+ifeq ($(DTAPI),1)
+ifneq ($(TARGET),F303)
+$(error DTAPI requires TARGET=F303 (NanoVNA-H4))
+endif
+# Keep DTAPI within the H4's protected part-A limit. The linker keeps the large fonts in part B.
+ USE_LTO = yes
+ UDEFS += -DDTAPI
+endif
+# H4: a "PC link" row in Settings, USB or the serial port, as Lite has (#252), and a "Serial speed"
+# row. Off until the next H4 version turns it on: make TARGET=F303 PCLINK=1
+# Ignored for Lite, which always has the row: there it would move the saved PC link flag.
+ifeq ($(TARGET),F303)
+ifeq ($(PCLINK),1)
+ UDEFS+= -DDT_H4_PCLINK
+endif
+endif
 # DipStick Lite with a Smith chart and no SD card support: make TARGET=F072 SMITH=1
 ifeq ($(SMITH),1)
  UDEFS+= -DDT_LITE_SMITH

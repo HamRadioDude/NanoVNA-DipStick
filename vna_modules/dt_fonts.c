@@ -1215,6 +1215,7 @@ static const uint8_t dt_font_body_b[2903] = {
 };
 const dt_font_t dt_font_body = {dt_font_body_g, dt_font_body_b, 0x20, 0x83, 17, 13, 0};
 
+#ifndef DTAPI
 static const dt_glyph_t dt_font_bodyb_g[] = {
   {    0,  0,  0,  0,  0,  4}, // 0x20
   {    0,  0,  0,  0,  0,  0}, // !
@@ -1394,6 +1395,9 @@ static const uint8_t dt_font_bodyb_b[1818] = {
   0x00,0x00,0xaf,0xff,0xff,0xf0,0x8d,0xdd,0xdd,0xd0,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
 };
 const dt_font_t dt_font_bodyb = {dt_font_bodyb_g, dt_font_bodyb_b, 0x20, 0x81, 17, 13, 0};
+#else
+const dt_font_t dt_font_bodyb = {dt_font_body_g, dt_font_body_b, 0x20, 0x83, 17, 13, 0};
+#endif
 
 static const dt_glyph_t dt_font_small_g[] = {
   {    0,  0,  0,  0,  0,  3}, // 0x20

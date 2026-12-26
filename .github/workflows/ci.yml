@@ -28,6 +28,22 @@ jobs:
       - name: Build NanoVNA-H4 firmware
         run: make -j"$(nproc)" TARGET=F303
 
+      - name: Build NanoVNA-H4 with DTAPI and PC link
+        run: |
+          make -j"$(nproc)" TARGET=F303 DTAPI=1 PCLINK=1 BUILDDIR=build_dtapi
+          arm-none-eabi-size build_dtapi/H4.elf
+          python3 tools/check_h4_parts.py build_dtapi > parts_dtapi.txt || { cat parts_dtapi.txt; exit 1; }
+          cat parts_dtapi.txt
+          sed -n 's/^Part /- DTAPI part /p' parts_dtapi.txt >> "$GITHUB_STEP_SUMMARY"
+          heap=$(grep -oP '0x[0-9a-f]+(?=\s+__heap_base__ = )' build_dtapi/H4.map | head -1)
+          [ -n "$heap" ] || { echo "DTAPI fixed-RAM marker not found"; exit 1; }
+          ram=$(( heap - 0x20000000 ))
+          [ "$ram" -le 32768 ] || { echo "DTAPI fixed RAM is $ram bytes, over 32768"; exit 1; }
+          echo "- DTAPI fixed RAM: $ram bytes (limit 32768)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check DTAPI formatter regression
+        run: python3 tools/test_dtapi_formats.py
+
       - name: Size report
         run: |
           arm-none-eabi-size build/H4.elf
@@ -83,6 +99,17 @@ jobs:
           mkdir -p out
           ./dt_sim --check h4_golden.txt | tee sim.log
           grep -q "ALL PASSED" sim.log
+
+      - name: Run the H4 DTAPI and PC-link simulator tests
+        working-directory: tools/sim
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+        run: |
+          gcc -O1 -g -w -fsanitize=address,undefined -fno-sanitize=object-size -fno-sanitize-recover=undefined -DDTAPI -DDT_H4_PCLINK -I../.. -I../../vna_modules -o dt_sim_dtapi dt_sim.c \
+              ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
+          mkdir -p out
+          ./dt_sim_dtapi | tee sim_dtapi.log
+          grep -q "ALL PASSED" sim_dtapi.log
 
       - name: Run the simulator tests for the NanoVNA V2_2 port (DT_V2)
         working-directory: tools/sim

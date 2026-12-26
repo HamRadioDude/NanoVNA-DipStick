@@ -121,7 +121,8 @@ SECTIONS
     {
         __dt_partb_start = .;
         KEEP(*(.dt_partb_head))
-        *dt_fonts.o(.rodata.dt_font_huge* .rodata.dt_font_big* .rodata.dt_font_title* .rodata.dt_font_bodyb*)
+        *(.rodata.dt_font_huge* .rodata.dt_font_big* .rodata.dt_font_title* .rodata.dt_font_bodyb*)
+        *(.text.dtapi_partb*)
         . = ALIGN(4);
         KEEP(*(.dt_partb_tail))
         __dt_partb_end = .;

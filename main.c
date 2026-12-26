@@ -27,13 +27,18 @@
 
 #include <chprintf.h>
 #include <string.h>
+#ifdef DTAPI
+#include "vna_modules/dtapi_protocol.h"
+#define DTAPI_PARTB_CODE __attribute__((section(".text.dtapi_partb"), noinline))
+#endif
 
 /*
  *  Shell settings
  */
-// If need run shell as thread (use more amount of memory fore stack), after
-// enable this need reduce spi_buffer size, by default shell run in main thread
-// #define VNA_SHELL_THREAD
+// Run the H4 serial shell in its own thread so it can service the DTAPI link.
+#ifdef DTAPI
+#define VNA_SHELL_THREAD
+#endif
 
 static BaseSequentialStream *shell_stream = 0;
 threads_queue_t shell_thread;
@@ -43,9 +48,13 @@ threads_queue_t shell_thread;
 // Shell command promt
 #define VNA_SHELL_PROMPT_STR     "ch> "
 // Shell max arguments
+#ifdef DTAPI
+#define VNA_SHELL_MAX_ARGUMENTS  10
+#define VNA_SHELL_MAX_LENGTH    192
+#else
 #define VNA_SHELL_MAX_ARGUMENTS   4
-// Shell max command line size
 #define VNA_SHELL_MAX_LENGTH     64
+#endif
 // Shell frequency printf format
 //#define VNA_FREQ_FMT_STR         "%lu"
 #define VNA_FREQ_FMT_STR         "%u"
@@ -63,20 +72,30 @@ static volatile vna_shellcmd_t  shell_function = 0;
 #ifdef __DT_ANALYZER__
 // A console command is waiting for the sweep thread. DipStick's wait for a touch to lift ends on
 // this: a remote `touch` is lifted only by `release`, which can be queued behind that command.
-bool dt_console_waiting(void) { return shell_function != 0; }
+bool dt_console_waiting(void) {
+  return shell_function != 0;
+}
 #endif
 
+#ifndef DTAPI
 #define ENABLED_DUMP_COMMAND
+#endif
 // Allow get threads debug info
 //#define ENABLE_THREADS_COMMAND
 // Enable vbat_offset command, allow change battery voltage correction in config
 #define ENABLE_VBAT_OFFSET_COMMAND
 // Info about NanoVNA, need fore soft
+#ifndef DTAPI
 #define ENABLE_INFO_COMMAND
+#endif
 // Enable color command, allow change config color for traces, grid, menu
+#ifndef DTAPI
 #define ENABLE_COLOR_COMMAND
+#endif
 // Enable transform command
+#ifndef DTAPI
 #define ENABLE_TRANSFORM_COMMAND
+#endif
 // Enable sample command
 //#define ENABLE_SAMPLE_COMMAND
 // Enable I2C command for send data to AIC3204, used for debug
@@ -100,7 +119,9 @@ bool dt_console_waiting(void) { return shell_function != 0; }
 // Enable band setting command, used for debug
 //#define ENABLE_BAND_COMMAND
 // Enable scan_bin command (need use ex scan in future)
+#ifndef DTAPI
 #define ENABLE_SCANBIN_COMMAND
+#endif
 // Enable debug for console command
 //#define DEBUG_CONSOLE_SHOW
 // Enable usart command
@@ -288,8 +309,15 @@ static THD_FUNCTION(Thread1, arg)
     // Run Shell command in sweep thread
     while (shell_function) {
       shell_function(shell_nargs - 1, &shell_args[1]);
+#ifdef DTAPI
+      osalSysLock();
+#endif
       shell_function = 0;
       osalThreadDequeueNextI(&shell_thread, MSG_OK);
+#ifdef DTAPI
+      osalOsRescheduleS();
+      osalSysUnlock();
+#endif
     }
 #if defined(__DT_UI__) && defined(NANOVNA_F303)
     // A PC program's `scan` leaves sweeping paused on its own frequencies, and only `resume`
@@ -616,7 +644,7 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #ifdef __USE_SMOOTH__
     "|avg"
 #endif
-#ifdef __USE_SERIAL_CONSOLE__
+#if defined(__USE_SERIAL_CONSOLE__) && !defined(DT_H4_PCLINK) && !defined(DTAPI)
     "|connection"
 #endif
     "|mode"
@@ -634,9 +662,15 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #ifdef __SD_CARD_DUMP_TIFF__
     "|tif"
 #endif
+#if defined(DT_H4_PCLINK) || defined(DTAPI)
+    "|connection"        // last: its bit does not follow the others
+#endif
   ;
   int idx;
   if (argc == 2 && (idx = get_str_index(argv[0], cmd_mode_list)) >= 0) {
+#if defined(DT_H4_PCLINK) || defined(DTAPI)
+    if (idx > VNA_MODE_SEPARATOR) idx = VNA_MODE_CONNECTION;
+#endif
     apply_VNA_mode(idx, my_atoui(argv[1]));
   }
   else
@@ -801,6 +835,7 @@ VNA_SHELL_FUNCTION(cmd_clearconfig)
                "Do reset manually to take effect. Then do touch cal and save." VNA_SHELL_NEWLINE_STR);
 }
 
+#ifndef DTAPI
 VNA_SHELL_FUNCTION(cmd_data)
 {
   int i;
@@ -819,6 +854,7 @@ VNA_SHELL_FUNCTION(cmd_data)
 usage:
   shell_printf("usage: data [array]" VNA_SHELL_NEWLINE_STR);
 }
+#endif
 
 #ifdef __CAPTURE_RLE8__
 void capture_rle8(void) {
@@ -927,7 +963,11 @@ config_t config = {
   ._harmonic_freq_threshold = FREQUENCY_THRESHOLD,
   ._IF_freq    = FREQUENCY_OFFSET,
   ._touch_cal  = DEFAULT_TOUCH_CONFIG,
+#ifdef DTAPI
+  ._vna_mode   = (1 << VNA_MODE_CONNECTION), // Use USART1 for the DTAPI coprocessor
+#else
   ._vna_mode   = 0, // USB mode, search max
+#endif
   ._brightness = DEFAULT_BRIGHTNESS,
   ._dac_value   = 1922,
   ._vbat_offset = 420,
@@ -1446,6 +1486,7 @@ static bool needInterpolate(freq_t start, freq_t stop, uint16_t points){
 #define SCAN_MASK_NO_S21OFFS     0b00100000
 #define SCAN_MASK_BINARY         0b10000000
 
+#ifndef DTAPI
 VNA_SHELL_FUNCTION(cmd_scan)
 {
   freq_t start, stop;
@@ -1519,6 +1560,7 @@ VNA_SHELL_FUNCTION(cmd_scan)
     }
   }
 }
+#endif
 
 #ifdef ENABLE_SCANBIN_COMMAND
 VNA_SHELL_FUNCTION(cmd_scan_bin)
@@ -1588,6 +1630,7 @@ update_marker_index(freq_t fstart, freq_t fstop, uint16_t points)
 // True from a completed sweep until what is swept changes. update_frequencies() also asks for
 // REDRAW_PLOT, so the DT screens use this to tell a new sweep from a frequency change.
 bool dt_sweep_fresh;
+static bool dt_sweep_allow_short_points;
 #endif
 
 static void
@@ -1600,7 +1643,7 @@ update_frequencies(void)
   freq_t stop  = get_sweep_frequency(ST_STOP);
   // Settings restored from backup registers or flash may come from a build with more points
   if (sweep_points > SWEEP_POINTS_MAX) { DT_LOG("clamp pts %d", sweep_points); sweep_points = SWEEP_POINTS_MAX; }
-  if (sweep_points < SWEEP_POINTS_MIN) sweep_points = SWEEP_POINTS_MIN;
+  if (sweep_points < SWEEP_POINTS_MIN && !dt_sweep_allow_short_points) sweep_points = SWEEP_POINTS_MIN;
 
   set_frequencies(start, stop, sweep_points);
 
@@ -2005,11 +2048,17 @@ cal_collect(uint16_t type)
 #ifdef __DT_UI__
 // Sweep [lo, hi] right now (blocking), calibrated if a calibration is loaded.
 // Results are left in measured[]. Used by the multi-band scan.
-void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
-  set_sweep_points(points);
+bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
+  if (points < 2 || points > SWEEP_POINTS_MAX || lo < FREQUENCY_MIN ||
+      hi > FREQUENCY_MAX || hi <= lo)
+    return false;
+  bool was_allow_short_points = dt_sweep_allow_short_points;
+  dt_sweep_allow_short_points = true;
+  sweep_points = points;
   set_sweep_frequency(ST_START, lo);
   set_sweep_frequency(ST_STOP, hi);
-  sweep(false, get_sweep_mask());
+  dt_sweep_allow_short_points = was_allow_short_points;
+  return sweep(false, get_sweep_mask());
 }
 #endif
 
@@ -2446,6 +2495,7 @@ VNA_SHELL_FUNCTION(cmd_touchtest)
   ui_touch_draw_test();
 }
 
+#ifndef DTAPI
 VNA_SHELL_FUNCTION(cmd_frequencies)
 {
   int i;
@@ -2455,6 +2505,7 @@ VNA_SHELL_FUNCTION(cmd_frequencies)
     shell_printf(VNA_FREQ_FMT_STR VNA_SHELL_NEWLINE_STR, getFrequency(i));
   }
 }
+#endif
 
 #ifdef ENABLE_TRANSFORM_COMMAND
 static void
@@ -2987,6 +3038,413 @@ VNA_SHELL_FUNCTION(cmd_msg)
 //=============================================================================
 VNA_SHELL_FUNCTION(cmd_help);
 
+#ifdef DTAPI
+static bool dtapi_uint(const char *text, uint32_t *value) {
+  return dtapi_parse_uint32(text, value) == DTAPI_UINT_OK;
+}
+
+static int32_t dtapi_fixed(float value, float scale) {
+  if (!(value == value)) return -2147483647L;
+  float scaled = value * scale;
+  if (scaled >= 2147483000.0f) return 2147483000L;
+  if (scaled <= -2147483000.0f) return -2147483000L;
+  return (int32_t)(scaled >= 0 ? scaled + 0.5f : scaled - 0.5f);
+}
+
+static uint32_t dtapi_swr(float value) {
+  if (!(value == value) || value >= 655.35f) return 65535;
+  return (uint32_t)(value * 100.0f + 0.5f);
+}
+
+static int dtapi_cal_state(void) {
+  if (!(cal_status & CALSTAT_APPLY)) return 0;
+  return current_props._reserved == DT_CAL_STARTER ? 2 : 1;
+}
+
+static void dtapi_cal_print(void) {
+  dt_api_calibration_t state;
+  dt_api_cal_status(&state);
+  shell_printf("DTAPI/1 CAL\r\nS,%u,%u,%u,%u,%u,%u,%U,%U\r\nEND\r\n",
+               state.flags, state.range, state.step, state.warning, state.complete, state.active,
+               (uint32_t)state.start, (uint32_t)state.stop);
+}
+
+static void dtapi_caps(void) {
+  static const char *const regions[] = {"", "R1", "R2", "R3"};
+  shell_printf("DTAPI/1 CAPS\r\nN,DipStick\r\nS,%d,%d,%d,%U,%d,%u,%U,%U\r\n",
+               dt_band, dt_itu, dt_mode, (uint32_t)dt_target_freq,
+               dtapi_cal_state(), cal_status,
+               (uint32_t)cal_frequency0, (uint32_t)cal_frequency1);
+  shell_printf("F,scan,tune,calibration,cable,coax,results,config,chart,advanced,loss,filter,choke");
+  shell_printf("\r\n");
+  for (int b = 0; b < DT_BAND_COUNT; b++)
+    shell_printf("B,%d,%U,%U,%d,%s\r\n", b,
+                 (uint32_t)dt_band_lo(b), (uint32_t)dt_band_hi(b),
+                 dt_band_cal_slot(b), dt_bands[b].name);
+  for (int mode = 0; mode < DT_MODE_COUNT; mode++)
+    shell_printf("M,%d,%s\r\n", mode, dt_mode_name(mode));
+  for (int region = DT_ITU_R1; region <= DT_ITU_R3; region++)
+    shell_printf("R,%d,%s\r\n", region, regions[region]);
+  shell_printf("A,swr,SWR Chart\r\nA,smith,Smith chart\r\nA,rx,R + jX chart\r\nA,coax,Coax Test\r\n"
+               "A,loss,Loss / Gain\r\nA,filter,Filter Check\r\nA,choke,Choke Check\r\n");
+  shell_printf("END\r\n");
+}
+
+static const char *const dtapi_config_fields[] = {
+  "theme", "brightness", "screen", "jog", "reference", "region", "generator", "connection", "serial_speed"
+};
+
+static void dtapi_config_print(void) {
+  shell_printf("DTAPI/1 CONFIG\r\n");
+  for (int i = 0; i < DT_API_CFG_COUNT; i++) {
+    int32_t value = dt_api_config(i, 0, false);
+    if (value >= 0) shell_printf("C,%s,%D\r\n", dtapi_config_fields[i], value);
+  }
+  shell_printf("END\r\n");
+}
+
+static int dtapi_s21_prepare(uint32_t start, uint32_t stop, uint32_t points) {
+  int slot = dt_s21_slot(start, stop, start, stop, 1);
+  if (slot < 0) return -1;
+  if (load_properties(slot) != 0) return -1;
+  if (!dt_sweep_now(start, stop, (uint16_t)points)) return -2;
+  return 0;
+}
+
+static bool dtapi_sweep_matches(uint32_t start, uint32_t stop, uint32_t points, bool s21) {
+  if (sweep_points != points) return false;
+  freq_t previous = 0;
+  for (uint32_t i = 0; i < points; i++) {
+    freq_t frequency = getFrequency((uint16_t)i);
+    if (frequency < start || frequency > stop || (i && frequency <= previous)) return false;
+    if (i == 0 && frequency != start) return false;
+    if (i == points - 1U && frequency != stop) return false;
+    if (s21 && dtapi_fixed(dt_s21_db((int)i), 100) == -2147483647L) return false;
+    previous = frequency;
+  }
+  return true;
+}
+
+static void dtapi_scan(uint32_t start, uint32_t stop, uint32_t points, int chart) {
+  static const char *const charts[] = {"swr", "smith", "rx", "loss"};
+  if (chart == 3) {
+    int status = dtapi_s21_prepare(start, stop, points);
+    if (status < 0) {
+      shell_printf(status == -1 ? "DTAPI/1 ERR STATE\r\n" : "DTAPI/1 ERR NO_RESULT\r\n");
+      return;
+    }
+  } else {
+    int slot = dt_cal_slot_for(start, stop);
+    if (slot >= 0) {
+      if (load_properties(slot) != 0) {
+        shell_printf("DTAPI/1 ERR STATE\r\n");
+        return;
+      }
+    } else cal_status &= (uint16_t)~CALSTAT_APPLY;
+    if (!dt_sweep_now(start, stop, (uint16_t)points)) {
+      shell_printf("DTAPI/1 ERR NO_RESULT\r\n");
+      return;
+    }
+  }
+  if (!dtapi_sweep_matches(start, stop, points, chart == 3)) {
+    shell_printf("DTAPI/1 ERR NO_RESULT\r\n");
+    return;
+  }
+  if (chart == 3) {
+    shell_printf("DTAPI/1 LOSS\r\nT,loss\r\n");
+    for (int i = 0; i < sweep_points; i++)
+      shell_printf("P,%d,%U,%D\r\n", i, (uint32_t)getFrequency(i), dtapi_fixed(dt_s21_db(i), 100));
+    shell_printf("END\r\n");
+    return;
+  }
+  dt_result_t result;
+  dt_analyze(&result);
+  shell_printf(chart < 0 ? "DTAPI/1 SCAN\r\n" : "DTAPI/1 CHART\r\nT,%s\r\n",
+               charts[chart < 0 ? 0 : chart]);
+  shell_printf("S,%u,%d,%d,%u,%U,%U\r\n",
+               sweep_points, dt_cal_slot_for(start, stop), dtapi_cal_state(), result.flags,
+               start, stop);
+  shell_printf("A,%u,%u,%U,%U,%U,%D,%D\r\n", result.flags,
+               dtapi_swr(result.swr), (uint32_t)result.f_dip,
+               (uint32_t)result.bw_lo, (uint32_t)result.bw_hi,
+               dtapi_fixed(result.r, 10), dtapi_fixed(result.x, 10));
+  for (int i = 0; i < sweep_points; i++) {
+    float gr, gi, r, x;
+    dt_point(i, &gr, &gi, &r, &x);
+    shell_printf("P,%d,%U,%u,%D,%D,%D,%D\r\n", i,
+                 (uint32_t)getFrequency(i), dtapi_swr(dt_swr_point(i)),
+                 dtapi_fixed(gr, 10000), dtapi_fixed(gi, 10000),
+                 dtapi_fixed(r, 10), dtapi_fixed(x, 10));
+  }
+  shell_printf("END\r\n");
+}
+
+static void DTAPI_PARTB_CODE dtapi_filter(uint32_t start, uint32_t stop, uint32_t points) {
+  int status = dtapi_s21_prepare(start, stop, points);
+  if (status < 0) {
+    shell_printf(status == -1 ? "DTAPI/1 ERR STATE\r\n" : "DTAPI/1 ERR NO_RESULT\r\n");
+    return;
+  }
+  if (!dtapi_sweep_matches(start, stop, points, true)) {
+    shell_printf("DTAPI/1 ERR NO_RESULT\r\n");
+    return;
+  }
+  dt_filter_t result = {0};
+  dt_filter_analyze(&result, -200.0f);
+  if (result.type < DT_FILT_NOSIG || result.type > DT_FILT_NOTCH ||
+      dtapi_fixed(result.peak_db, 100) == -2147483647L ||
+      result.f_peak < start || result.f_peak > stop ||
+      result.f_notch < start || result.f_notch > stop ||
+      result.f_lo < start || result.f_hi > stop || result.f_hi < result.f_lo) {
+    shell_printf("DTAPI/1 ERR NO_RESULT\r\n");
+    return;
+  }
+  shell_printf("DTAPI/1 FILTER\r\nF,%u,%D,%U,%U,%U,%U\r\n", (unsigned)result.type,
+               dtapi_fixed(result.peak_db, 100), (uint32_t)result.f_peak,
+               (uint32_t)result.f_notch, (uint32_t)result.f_lo, (uint32_t)result.f_hi);
+  for (int i = 0; i < sweep_points; i++)
+    shell_printf("P,%d,%U,%D\r\n", i, (uint32_t)getFrequency(i), dtapi_fixed(dt_s21_db(i), 100));
+  shell_printf("END\r\n");
+}
+
+static void DTAPI_PARTB_CODE dtapi_choke(void) {
+  dt_api_choke_result_t result[12];
+  int count = dt_api_choke(result);
+  if (count < 0 || count > 12) { shell_printf("DTAPI/1 ERR STATE\r\n"); return; }
+  if (count == 0) { shell_printf("DTAPI/1 ERR NO_RESULT\r\n"); return; }
+  for (int i = 0; i < count; i++) {
+    if (result[i].band >= DT_BANDS_ALL || result[i].valid > 1 ||
+        !dtapi_csv_field_valid(dt_bands[result[i].band].name)) {
+      shell_printf("DTAPI/1 ERR NO_RESULT\r\n");
+      return;
+    }
+  }
+  shell_printf("DTAPI/1 CHOKE\r\n");
+  for (int i = 0; i < count; i++)
+    shell_printf("P,%d,%s,%u,%D,%U\r\n", i, dt_bands[result[i].band].name,
+                 (unsigned)result[i].valid, result[i].valid ? result[i].loss100 : 0,
+                 result[i].valid ? result[i].impedance : 0U);
+  shell_printf("END\r\n");
+}
+
+static int DTAPI_PARTB_CODE dtapi_parse_scan_args(int argc, char *argv[], int first,
+                                                  uint32_t *start, uint32_t *stop,
+                                                  uint32_t *points, uint32_t min_hz) {
+  if (argc != first + 3) return -1;
+  dtapi_uint_status_t a = dtapi_parse_uint32(argv[first], start);
+  dtapi_uint_status_t b = dtapi_parse_uint32(argv[first + 1], stop);
+  dtapi_uint_status_t c = dtapi_parse_uint32(argv[first + 2], points);
+  if (a == DTAPI_UINT_INVALID || b == DTAPI_UINT_INVALID || c == DTAPI_UINT_INVALID) return -1;
+  if (a == DTAPI_UINT_RANGE || b == DTAPI_UINT_RANGE || c == DTAPI_UINT_RANGE) return -2;
+  return dtapi_scan_range_valid(*start, *stop, *points, min_hz, FREQUENCY_MAX) ? 0 : -2;
+}
+
+static void dtapi_tune(uint32_t frequency) {
+  int slot = dt_tune_set(frequency);
+  if (slot < 0) cal_status &= (uint16_t)~CALSTAT_APPLY;
+  sweep(false, get_sweep_mask());
+  float swr, r, x;
+  dt_tune_read(&swr, &r, &x);
+  shell_printf("DTAPI/1 TUNE\r\nT,%U,%d,%d,%u,%D,%D\r\nEND\r\n",
+               frequency, slot, dtapi_cal_state(), dtapi_swr(swr),
+               dtapi_fixed(r, 10), dtapi_fixed(x, 10));
+}
+
+static void DTAPI_PARTB_CODE dtapi_busy_begin(void) {
+  dt_busy_begin(VNA_MODE(VNA_MODE_CONNECTION) ? "Serial" : "USB");
+}
+
+static void dtapi_saved_print(int index, bool curve) {
+  dt_api_saved_result_t result;
+  if (dt_api_saved_read(index, &result) != 0) {
+    shell_printf("DTAPI/1 ERR NOT_FOUND\r\n");
+    return;
+  }
+  shell_printf("DTAPI/1 RESULTS\r\nS,%d,%u,%u,%u,%U,%U,%U,%u\r\n", index,
+               result.seq, result.band, result.swr100,
+               (uint32_t)result.f_dip, (uint32_t)result.f0,
+               (uint32_t)result.f1, result.curve_n);
+  if (curve) {
+    for (int i = 0; i < result.curve_n; i++) {
+      uint16_t swr100;
+      if (dt_api_saved_curve(index, i, &swr100) == 0)
+        shell_printf("C,%d,%u\r\n", i, swr100);
+    }
+  }
+  shell_printf("END\r\n");
+}
+
+VNA_SHELL_FUNCTION(cmd_dtapi) {
+  uint32_t a, b, c;
+  if (argc > 0 && strcmp(argv[0], "status") == 0) {
+    if (dt_api_status_store(argc, argv) < 0) shell_printf("DTAPI/1 ERR ARG\r\n");
+    return;
+  }
+  if (argc == 1 && strcmp(argv[0], "caps") == 0) {
+    dtapi_caps();
+    return;
+  }
+  if (argc == 1 && strcmp(argv[0], "config") == 0) { dtapi_config_print(); return; }
+  if (argc == 4 && strcmp(argv[0], "config") == 0 && strcmp(argv[1], "set") == 0 && dtapi_uint(argv[3], &a)) {
+    int field = -1;
+    for (int i = 0; i < DT_API_CFG_COUNT; i++) if (strcmp(argv[2], dtapi_config_fields[i]) == 0) field = i;
+    int32_t value = field < 0 ? -1 : dt_api_config((uint8_t)field, a, true);
+    if (value < 0) shell_printf("DTAPI/1 ERR RANGE\r\n");
+    else shell_printf("DTAPI/1 CONFIG\r\nC,%s,%D\r\nEND\r\n", dtapi_config_fields[field], value);
+    return;
+  }
+  if (argc > 0 && strcmp(argv[0], "chart") == 0) {
+    if (argc < 2) { shell_printf("DTAPI/1 ERR ARG\r\n"); return; }
+    int kind = strcmp(argv[1], "swr") == 0 ? 0 : strcmp(argv[1], "smith") == 0 ? 1 :
+               strcmp(argv[1], "rx") == 0 ? 2 : strcmp(argv[1], "loss") == 0 ? 3 : -1;
+    if (kind < 0) { shell_printf("DTAPI/1 ERR ARG\r\n"); return; }
+    int parsed = dtapi_parse_scan_args(argc, argv, 2, &a, &b, &c,
+                                       kind == 3 ? 50000U : FREQUENCY_MIN);
+    if (parsed < 0) shell_printf(parsed == -1 ? "DTAPI/1 ERR ARG\r\n" : "DTAPI/1 ERR RANGE\r\n");
+    else { dtapi_busy_begin(); dtapi_scan(a, b, c, kind); dt_busy_end(); }
+    return;
+  }
+  if (argc > 0 && strcmp(argv[0], "filter") == 0) {
+    int parsed = dtapi_parse_scan_args(argc, argv, 1, &a, &b, &c, 50000U);
+    if (parsed < 0) shell_printf(parsed == -1 ? "DTAPI/1 ERR ARG\r\n" : "DTAPI/1 ERR RANGE\r\n");
+    else { dtapi_busy_begin(); dtapi_filter(a, b, c); dt_busy_end(); }
+    return;
+  }
+  if (argc == 1 && strcmp(argv[0], "choke") == 0) {
+    dtapi_busy_begin(); dtapi_choke(); dt_busy_end(); return;
+  }
+  if (argc > 0 && strcmp(argv[0], "scan") == 0) {
+    int parsed = dtapi_parse_scan_args(argc, argv, 1, &a, &b, &c, FREQUENCY_MIN);
+    if (parsed < 0) shell_printf(parsed == -1 ? "DTAPI/1 ERR ARG\r\n" : "DTAPI/1 ERR RANGE\r\n");
+    else { dtapi_busy_begin(); dtapi_scan(a, b, c, -1); dt_busy_end(); }
+    return;
+  }
+  if (argc == 2 && strcmp(argv[0], "tune") == 0 && dtapi_uint(argv[1], &a) &&
+      a >= FREQUENCY_MIN && a <= FREQUENCY_MAX) {
+    dtapi_tune(a);
+    return;
+  }
+  if (argc == 4 && strcmp(argv[0], "select") == 0 &&
+      dtapi_uint(argv[1], &a) && a < DT_BAND_COUNT &&
+      dtapi_uint(argv[2], &b) && b >= DT_ITU_R1 && b <= DT_ITU_R3 &&
+      dtapi_uint(argv[3], &c) && c < DT_MODE_COUNT) {
+    int slot = dt_api_select_band((int)a, (int)b, (int)c);
+    if (slot == -2) shell_printf("DTAPI/1 ERR RANGE\r\n");
+    else shell_printf("DTAPI/1 SELECT\r\nS,%d,%d,%d,%U,%d\r\nEND\r\n",
+                      dt_band, dt_itu, dt_mode, (uint32_t)dt_target_freq, slot);
+    return;
+  }
+  if (argc >= 2 && strcmp(argv[0], "cal") == 0) {
+    if (argc == 2 && strcmp(argv[1], "status") == 0) {
+      dtapi_cal_print();
+      return;
+    }
+    if (argc == 3 && strcmp(argv[1], "begin") == 0 &&
+        dtapi_uint(argv[2], &a) && a < DT_API_CAL_RANGE_COUNT) {
+      if (dt_api_cal_begin((int)a) < 0) shell_printf("DTAPI/1 ERR RANGE\r\n");
+      else dtapi_cal_print();
+      return;
+    }
+    if (argc == 2 && strcmp(argv[1], "abort") == 0) {
+      dt_api_cal_abort();
+      dtapi_cal_print();
+      return;
+    }
+    if (argc == 2) {
+      int step = strcmp(argv[1], "open") == 0 ? 0 :
+                 strcmp(argv[1], "short") == 0 ? 1 :
+                 strcmp(argv[1], "load") == 0 ? 2 : -1;
+      if (step >= 0) {
+        dt_api_calibration_t state;
+        dtapi_busy_begin();
+        int status = dt_api_cal_collect(step, &state);
+        if (status < 0) { shell_printf("DTAPI/1 ERR STATE\r\n"); dt_busy_end(); return; }
+        dtapi_cal_print();
+        dt_busy_end();
+        return;
+      }
+    }
+  }
+  if (argc == 1 && strcmp(argv[0], "cable") == 0) {
+    dt_cable_t result;
+    freq_t frequencies[DT_API_CABLE_POINTS];
+    float losses[DT_API_CABLE_POINTS];
+    dtapi_busy_begin();
+    int count = dt_api_cable_measure(&result, frequencies, losses);
+    if (count < 0) { shell_printf("DTAPI/1 ERR INTERNAL\r\n"); dt_busy_end(); return; }
+    shell_printf("DTAPI/1 CABLE\r\nC,%u,%D,%U,%U,%D,%D\r\n", result.flags,
+                 dtapi_fixed(result.delay, 1000000000000UL),
+                 (uint32_t)result.f_lo, (uint32_t)result.f_hi,
+                 dtapi_fixed(result.loss_lo, 100), dtapi_fixed(result.loss_hi, 100));
+    for (int i = 0; i < count; i++)
+      shell_printf("L,%U,%D\r\n", (uint32_t)frequencies[i],
+                   losses[i] < 0 ? (int32_t)-2147483647 : dtapi_fixed(losses[i], 100));
+    shell_printf("END\r\n");
+    dt_busy_end();
+    return;
+  }
+  if (argc == 2 && strcmp(argv[0], "coax") == 0) {
+    dt_cable_t result = {0};
+    if (strcmp(argv[1], "open") == 0) {
+      dtapi_busy_begin();
+      int status = dt_api_coax_open(&result);
+      shell_printf("DTAPI/1 COAX\r\nX,%d,%u,%D,%U,%U,%D,%D\r\nEND\r\n", status,
+                   result.flags, dtapi_fixed(result.delay, 1000000000000UL),
+                   (uint32_t)result.f_lo, (uint32_t)result.f_hi,
+                   dtapi_fixed(result.loss_lo, 100), dtapi_fixed(result.loss_hi, 100));
+      dt_busy_end();
+      return;
+    }
+    if (strcmp(argv[1], "short") == 0) {
+      dtapi_busy_begin();
+      float z0 = dt_api_coax_short(&result);
+      if (z0 < 0) { shell_printf("DTAPI/1 ERR STATE\r\n"); dt_busy_end(); return; }
+      shell_printf("DTAPI/1 COAX\r\nX,%D,%u,%D,%U,%U\r\nEND\r\n",
+                   dtapi_fixed(z0, 100), result.flags,
+                   dtapi_fixed(result.delay, 1000000000000UL),
+                   (uint32_t)result.f_lo, (uint32_t)result.f_hi);
+      dt_busy_end();
+      return;
+    }
+  }
+  if (argc == 2 && strcmp(argv[0], "results") == 0 && strcmp(argv[1], "list") == 0) {
+    shell_printf("DTAPI/1 RESULTS\r\n");
+    for (int i = 0; i < dt_api_saved_count(); i++) {
+      dt_api_saved_result_t result;
+      if (dt_api_saved_read(i, &result) == 0)
+        shell_printf("S,%d,%u,%u,%u,%U,%U,%U,%u\r\n", i,
+                     result.seq, result.band, result.swr100,
+                     (uint32_t)result.f_dip, (uint32_t)result.f0,
+                     (uint32_t)result.f1, result.curve_n);
+    }
+    shell_printf("END\r\n");
+    return;
+  }
+  if (argc == 2 && strcmp(argv[0], "results") == 0 && strcmp(argv[1], "save") == 0) {
+    uint16_t seq;
+    int index = dt_api_saved_add(&seq);
+    if (index < 0) shell_printf("DTAPI/1 ERR NO_RESULT\r\n");
+    else { shell_printf("DTAPI/1 RESULTS\r\nSAVED,%d,%u\r\nEND\r\n", index, seq); }
+    return;
+  }
+  if (argc == 3 && strcmp(argv[0], "results") == 0 &&
+      strcmp(argv[1], "get") == 0 &&
+      dtapi_uint(argv[2], &a) && a > 0 && a <= 65535) {
+    int index = dt_api_saved_find((uint16_t)a);
+    if (index < 0) shell_printf("DTAPI/1 ERR NOT_FOUND\r\n");
+    else dtapi_saved_print(index, true);
+    return;
+  }
+  if (argc == 3 && strcmp(argv[0], "results") == 0 && strcmp(argv[1], "delete") == 0 &&
+      dtapi_uint(argv[2], &a) && a > 0 && a <= 65535) {
+    if (dt_api_saved_delete((uint16_t)a) < 0) shell_printf("DTAPI/1 ERR NOT_FOUND\r\n");
+    else shell_printf("DTAPI/1 RESULTS\r\nDELETED,%u\r\nEND\r\n", (unsigned)a);
+    return;
+  }
+  shell_printf("DTAPI/1 ERR ARG\r\n");
+}
+#endif
+
 #pragma pack(push, 2)
 typedef struct {
   const char           *sc_name;
@@ -3018,17 +3476,24 @@ VNA_SHELL_FUNCTION(cmd_dtstack);
 #endif
 static const VNAShellCommand commands[] =
 {
+#ifdef DTAPI
+    {"dtapi"       , cmd_dtapi       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+#endif
 #ifdef DT_DEBUG
     {"dtlog"       , cmd_dtlog       , 0},
     {"dtcal"       , cmd_dtcal       , 0},
     {"dtstack"     , cmd_dtstack     , 0},
 #endif
+#ifndef DTAPI
     {"scan"        , cmd_scan        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+#endif
 #ifdef ENABLE_SCANBIN_COMMAND
     {"scan_bin"    , cmd_scan_bin    , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
+#ifndef DTAPI
     {"data"        , cmd_data        , 0},
     {"frequencies" , cmd_frequencies , 0},
+#endif
     {"freq"        , cmd_freq        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
     {"sweep"       , cmd_sweep       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
     {"power"       , cmd_power       , CMD_RUN_IN_LOAD},
@@ -3174,8 +3639,11 @@ VNA_SHELL_FUNCTION(cmd_help)
 // Update Serial connection speed and settings
 void shell_update_speed(uint32_t speed){
   config._serial_speed = speed;
-  // Update Serial speed settings
+  // Update Serial speed settings. Locked: this rewrites CR1, where the port's interrupt
+  // switches its own transmit interrupt on and off
+  osalSysLock();
   sdSetBaudrate(&SD1, speed);
+  osalSysUnlock();
 }
 
 // Check USB connection status
@@ -3185,6 +3653,7 @@ static bool usb_IsActive(void){
 
 // Reset shell I/O queue
 void shell_reset_console(void){
+  osalSysLock();
   // Reset I/O queue over USB (for USB need also connect/disconnect)
   if (usb_IsActive()){
     if (VNA_MODE(VNA_MODE_CONNECTION))
@@ -3195,8 +3664,10 @@ void shell_reset_console(void){
   // Reset I/O queue over Serial
   qResetI(&SD1.oqueue);
   qResetI(&SD1.iqueue);
-  // Prepare I/O for shell_stream
+  // Prepare I/O for shell_stream, before the shell woken by the resets can run
   PREPARE_STREAM;
+  osalOsRescheduleS();
+  osalSysUnlock();
 }
 
 // Check active connection for Shell
@@ -3297,6 +3768,9 @@ static int VNAShell_readLine(char *line, int max_size)
   // send backspace, space for erase, backspace again
   uint8_t c;
   uint16_t j = 0;
+#ifdef DTAPI
+  bool overflow = false;
+#endif
   // Return 0 only if stream not active
   while (shell_read(&c, 1)) {
     // Backspace or Delete
@@ -3307,11 +3781,22 @@ static int VNAShell_readLine(char *line, int max_size)
     // New line (Enter)
     if (c == '\r') {
       shell_printf(VNA_SHELL_NEWLINE_STR);
+#ifdef DTAPI
+      if (overflow) {
+        shell_printf("line too long" VNA_SHELL_NEWLINE_STR);
+        return -1;
+      }
+#endif
       line[j] = 0;
       return 1;
     }
     // Others (skip) or too long - skip
+#ifdef DTAPI
+    if (c < ' ') continue;
+    if (j >= max_size - 1) { overflow = true; continue; }
+#else
     if (c < ' ' || j >= max_size - 1) continue;
+#endif
     shell_write(&c, 1); // Echo
     line[j++] = (char)c;
   }
@@ -3341,9 +3826,15 @@ static void VNAShell_executeLine(char *line)
     if (scp->flags & CMD_BREAK_SWEEP) operation_requested|=OP_CONSOLE;
     // Add function for run on sweep end or on break sweep
     if (cmd_flag & CMD_WAIT_MUTEX) {
+#ifdef DTAPI
+      osalSysLock();
+#endif
       shell_function = scp->sc_function;
       // Wait execute command in sweep thread
       osalThreadEnqueueTimeoutS(&shell_thread, TIME_INFINITE);
+#ifdef DTAPI
+      osalSysUnlock();
+#endif
 //      do {
 //        chThdSleepMilliseconds(10);
 //      } while (shell_function);
@@ -3411,16 +3902,17 @@ bool sd_card_load_config(void){
 #endif
 
 #ifdef VNA_SHELL_THREAD
-static THD_WORKING_AREA(waThread2, /* cmd_* max stack size + alpha */442);
+static THD_WORKING_AREA(waThread2, /* shell command stack */1536);
 THD_FUNCTION(myshellThread, p)
 {
   (void)p;
   chRegSetThreadName("shell");
   while (true) {
     shell_printf(VNA_SHELL_PROMPT_STR);
-    if (VNAShell_readLine(shell_line, VNA_SHELL_MAX_LENGTH))
+    int line_status = VNAShell_readLine(shell_line, VNA_SHELL_MAX_LENGTH);
+    if (line_status == 1)
       VNAShell_executeLine(shell_line);
-    else // Putting a delay in order to avoid an endless loop trying to read an unavailable stream.
+    else if (line_status == 0) // Putting a delay in order to avoid an endless loop trying to read an unavailable stream.
       chThdSleepMilliseconds(100);
   }
 }
@@ -3527,6 +4019,15 @@ int main(void)
  */
   chThdCreateStatic(waThread1, sizeof(waThread1), NORMALPRIO-1, Thread1, NULL);
 
+#ifdef DTAPI
+  while (!shell_check_connect())
+    chThdSleepMilliseconds(100);
+  shell_printf(VNA_SHELL_NEWLINE_STR "NanoVNA Shell" VNA_SHELL_NEWLINE_STR);
+  chThdCreateStatic(waThread2, sizeof(waThread2), NORMALPRIO + 1,
+                    myshellThread, NULL);
+  while (1)
+    chThdSleepMilliseconds(1000);
+#else
   while (1) {
     if (shell_check_connect()) {
       shell_printf(VNA_SHELL_NEWLINE_STR "NanoVNA Shell" VNA_SHELL_NEWLINE_STR);
@@ -3550,6 +4051,7 @@ int main(void)
     }
     chThdSleepMilliseconds(1000);
   }
+#endif
 }
 
 #ifdef DT_DEBUG

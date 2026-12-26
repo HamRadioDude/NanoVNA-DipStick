@@ -114,6 +114,8 @@ def emit(fonts, cpath, hpath, scale=1.0):
     for f in fonts:
         n = f['name']
         h.append(f'extern const dt_font_t {n};   // {f["weight"]} {f["size"]}px, line {f["height"]}')
+        if n == 'dt_font_bodyb':
+            c.append('#ifndef DTAPI')
         c.append(f'static const dt_glyph_t {n}_g[] = {{')
         for i, (off, w, hh, xo, yo, adv) in enumerate(f['glyphs']):
             code = f['first'] + i
@@ -127,6 +129,10 @@ def emit(fonts, cpath, hpath, scale=1.0):
         c.append('};')
         c.append(f'const dt_font_t {n} = {{{n}_g, {n}_b, 0x{f["first"]:02x}, 0x{f["last"]:02x}, {f["height"]}, {f["ascent"]}, {1 if f["rle"] else 0}}};')
         c.append('')
+        if n == 'dt_font_bodyb':
+            c.extend(['#else',
+                      'const dt_font_t dt_font_bodyb = {dt_font_body_g, dt_font_body_b, 0x20, 0x83, 17, 13, 0};',
+                      '#endif', ''])
         size = len(d) + 7 * len(f['glyphs'])
         total += size
         print(f'{n:14s} {"rle" if f["rle"] else "raw"} {f["weight"]} {f["size"]:3d}px  glyphs {len(f["glyphs"]):3d}  {size/1024:6.1f} KB', file=sys.stderr)

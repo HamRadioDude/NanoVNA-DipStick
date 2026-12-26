@@ -50,7 +50,8 @@ void lcd_set_flip(bool flip);
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV,
        V_CUSTOM,     // V_CUSTOM: BANDS > Custom range (only with DT_CUSTOM_RANGE)
        V_FILTER, V_CHOKE,   // Filter Check and Choke Check on PORT 2 (only with DT_S21)
-       V_PC };       // V_PC: a program on the computer is using the unit (the F V2 USB console)
+       V_PC,         // V_PC: a program on the computer is using the unit (the F V2 USB console)
+       V_BUSY };     // V_BUSY: an external communication is in progress
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -166,8 +167,16 @@ enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COU
 // sit past S_COUNT, so they are never listed (their code stays as is). They
 // start at S_COUNT's own number so the last one stays inside M.items[].
 enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
+#elif defined(DT_H4_PCLINK)
+// H4 with the PC link row: USB or the board's serial pads, the stock CONNECTION setting, as on Lite,
+// and the stock SERIAL SPEED
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_LINK, S_SPEED, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 #else
-enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU,
+#ifdef DTAPI
+       S_LINK,
+#endif
+       S_ABOUT, S_COUNT };
 #endif
 
 // ITU region code: FLAGS 0x04 = bit 0, BAND 0x80 = bit 1.
@@ -436,13 +445,36 @@ static void dt_tune_leave(void);
 static int dt_sd_restore(uint8_t mark);
 static float dt_cx_len_m(void);
 static bool dt_cx_vf_ok(void);
+static void dt_render(void);
+static struct { bool active; uint8_t view, sel; const char *source; } dt_busy;
+
+void dt_busy_begin(const char *source) {
+  if (!dt_busy.active) {
+    dt_busy.active = true;
+    dt_busy.view = U.view; dt_busy.sel = U.sel;
+    U.view = V_BUSY;
+  }
+  dt_busy.source = source ? source : "Unknown";
+  operation_requested = 0;
+  U.dirty = true;
+  if (U.active) dt_render();
+}
+
+void dt_busy_end(void) {
+  if (!dt_busy.active) return;
+  dt_busy.active = false;
+  if (U.view == V_BUSY) { U.view = dt_busy.view; U.sel = dt_busy.sel; }
+  operation_requested = 0;
+  U.dirty = true;
+  if (U.active) dt_render();
+}
+
 #if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1) && (!defined(DT_DEEPVNA) || defined(DT_FV2_USB))   // the boards with the USB console
 #define DT_PC_MODE
 // PC CONNECTED (the F V2's USB console): a command from the computer takes the screen, and DipStick's own
 // sweeping stops (dipstick.c). Keys and touch do nothing meanwhile: the computer ends it. 3 s after its
 // last command finished, or once the USB link is down (a bus reset), the screen comes back as it was.
 #define DT_PC_QUIET_MS 3000u
-static void dt_render(void);
 static struct { bool active; uint8_t view, sel; systime_t last; uint16_t sweeps; char cmd[25]; } dt_pc;
 bool dt_pc_active(void) { return dt_pc.active; }
 // A scan that measures counts as a sweep: no mask (stock style, then data), or one asking for S11 or S21.
@@ -515,6 +547,17 @@ static void dt_go(uint8_t view, uint8_t sel) {
 }
 
 static void dt_save_config(void) { config_save(); }
+
+#ifdef DT_H4_PCLINK
+// The next speed up, then round to the slowest. A speed not listed (the console's usart_cfg takes
+// any) goes to the next one above it. Stock's faster ones are left out: they gain nothing here.
+static uint32_t dt_next_speed(uint32_t now) {
+  static const uint32_t speeds[] = {38400, 57600, 115200, 230400, 460800, 921600};
+  for (unsigned i = 0; i < sizeof speeds / sizeof speeds[0]; i++)
+    if (speeds[i] > now) return speeds[i];
+  return speeds[0];
+}
+#endif
 
 static void dt_set_keys(const char *a, const char *b, const char *c, const char *d) {
   M.keys[0] = a; M.keys[1] = b; M.keys[2] = c; M.keys[3] = d; M.keys[4] = NULL;
@@ -821,6 +864,9 @@ static const char *dt_help_text(uint8_t view) {
 #ifndef DT_V2
                           "#SD CARD\nBack up to SD copies every calibration to the card's DIPSTICK folder."
 #endif
+#ifdef DT_H4_PCLINK
+                          "\n#PC LINK\nOn Serial port, USB programs get no answer."
+#endif
                           ;
   }
   return NULL;
@@ -859,6 +905,17 @@ static void dt_build_model(void) {
   M.theme = DT_THEME_IDX;
   M.battery = dt_battery_pct();
   M.cal = -1;
+#ifdef DTAPI
+  dt_api_esp32_status_t esp32_status;
+  M.wifi_state = DT_WIFI_HIDDEN;
+  if (dt_api_status_get(&esp32_status) == 0) {
+    M.wifi_state = DT_WIFI_DISCONNECTED;
+    M.wifi_rssi = esp32_status.rssi_percent;
+    if (esp32_status.ssid_length) M.wifi_state = DT_WIFI_CONNECTED;
+    else if (esp32_status.wifi_mode == DT_API_WIFI_AP || esp32_status.wifi_mode == DT_API_WIFI_AP_STA)
+      M.wifi_state = DT_WIFI_AP;
+  }
+#endif
   M.sel = U.sel;
   M.z75 = (DT_CFG_FLAGS & DT_FLAG_Z75) != 0;
   M.help = dt_help_text(U.view) != NULL;
@@ -1220,14 +1277,34 @@ static void dt_build_model(void) {
     M.items[S_ITU].label = "ITU region";            M.items[S_ITU].value = dt_itu_name(dt_itu);
     { static const char *const gen[3] = {"Si5351", "MS5351", "SWC5351"};
       M.items[S_GEN].label = "Generator chip";      M.items[S_GEN].value = gen[config._band_mode < 3 ? config._band_mode : 0]; }
+#ifdef DT_H4_PCLINK
+    M.items[S_LINK].label = "PC link";              M.items[S_LINK].value = VNA_MODE(VNA_MODE_CONNECTION) ? "Serial port" : "USB";
+    { static char speed[12];
+      dt_fmt_uint(speed, config._serial_speed);
+      M.items[S_SPEED].label = "Serial speed";      M.items[S_SPEED].value = speed; }
+#endif
     M.items[S_DFU].label = "Firmware update";       M.items[S_DFU].value = U.dfu_armed ? "press again" : "DFU mode";
     M.items[S_DFU].value_warn = U.dfu_armed;
+#if defined(DTAPI) && !defined(DT_H4_PCLINK)
+    M.items[S_LINK].label = "Serial";
+    M.items[S_LINK].value = VNA_MODE(VNA_MODE_CONNECTION) ? "Serial" : "USB";
+#endif
     M.items[S_ABOUT].label = "About";
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
+#ifdef DT_H4_PCLINK
+#ifdef DTAPI
+           : U.sel == S_LINK ? "DTAPI uses USART1 at this serial speed. USB selects the H4 USB console."
+#else
+           : U.sel == S_LINK ? "Where PC programs talk to the H4. On Serial port, USB programs get no answer: set it back to USB here."
+#endif
+#endif
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
+#if defined(DTAPI) && !defined(DT_H4_PCLINK)
+           : U.sel == S_LINK ? "DTAPI uses Serial on USART1 at 38400 baud. USB selects the H4 USB console."
+#endif
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
            : U.sel == S_ITU ? "IARU Region 1 Europe/Africa, 2 Americas, 3 Asia-Pacific. Sets Antenna Check MODE targets and band edges."
            : U.sel == S_TOUCH ? "Use the stylus or a fingernail, not a fingertip. A fingertip gives a rough calibration, and taps then land a little off."
@@ -1255,6 +1332,10 @@ static void dt_build_model(void) {
     dt_set_keys(NULL, NULL, NULL, NULL);
     break;
 #endif
+  case V_BUSY:
+    M.screen = DT_SCR_BUSY; M.title = "REMOTE EXECUTION"; M.note = dt_busy.source;
+    dt_set_keys(NULL, NULL, NULL, NULL);
+    break;
   case V_ABOUT:
     M.screen = DT_SCR_ABOUT; M.title = "ABOUT";
     M.stamp = U.about_taps >= 5;                     // easter egg: tap the About screen 5 times
@@ -1657,7 +1738,15 @@ static void dt_render(void) {
   dt_gfx_set_memory(dt_gfx_mem, sizeof dt_gfx_mem);
   dt_build_model();
   DT_STEP(" model ok scr%d stars%d", M.screen, M.stars);
-  dt_screen_build(&M);
+  if (U.view == V_BUSY && dt_busy.active) {
+    const char *source = M.note;
+    uint8_t view = U.view, sel = U.sel;
+    U.view = dt_busy.view; U.sel = dt_busy.sel;
+    dt_build_model();
+    dt_screen_build(&M);
+    U.view = view; U.sel = sel;
+    dt_screen_busy_overlay(source);
+  } else dt_screen_build(&M);
   DT_STEP(" built %d prims ovf%d", dt_gfx_prim_count(), dt_gfx_overflow());
   dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
   DT_STEP(" rendered");
@@ -1668,7 +1757,14 @@ static void dt_render(void) {
   U.dirty = false;
 }
 
+#ifdef DTAPI
+static bool dt_api_status_expire(void);
+#endif
+
 bool dt_ui_draw(uint16_t redraw) {
+#ifdef DTAPI
+  dt_api_status_expire();
+#endif
 #ifdef DT_DEBUG
   { static systime_t last; systime_t now = chVTGetSystemTimeX();
     if (redraw & REDRAW_PLOT) dt_dbg_sweeps++;
@@ -3204,7 +3300,12 @@ static void dt_custom_use(void) {
 
 // Wait until nothing touches the screen
 static void dt_touch_wait_up(void) {
+#ifdef DTAPI
+  while (touch_check() != EVT_TOUCH_NONE && !dt_console_waiting())
+    chThdSleepMilliseconds(10);
+#else
   while (touch_check() != EVT_TOUCH_NONE) chThdSleepMilliseconds(10);
+#endif
 }
 // After a tap has been handled. A console command waiting for this thread ends the wait: with a
 // touch sent over USB, the `release` that lifts it may be queued behind that command (issue #93).
@@ -3320,12 +3421,21 @@ static void dt_select(void) {
       }
       case S_GEN:    if (++config._band_mode >= 3) config._band_mode = 0;
                      si5351_set_band_mode(config._band_mode); break;
+#ifdef DT_H4_PCLINK
+      case S_LINK:   apply_VNA_mode(VNA_MODE_CONNECTION, VNA_MODE_TOGGLE); break;   // also moves the console over
+      case S_SPEED:  shell_update_speed(dt_next_speed(config._serial_speed)); break;
+#endif
       case S_DFU:
         if (!U.dfu_armed) { U.dfu_armed = 1; U.dirty = true; return; }   // first press asks
 #ifdef __DFU_SOFTWARE_MODE__
         ui_enter_dfu();
 #endif
         return;
+#if defined(DTAPI) && !defined(DT_H4_PCLINK)
+      case S_LINK:
+        apply_VNA_mode(VNA_MODE_CONNECTION, VNA_MODE_TOGGLE);
+        break;
+#endif
       case S_BACKUP:  U.sd_armed = 0; dt_sd_result(dt_sd_backup(), " saved"); U.dirty = true; return;
       case S_RESTORE:
         if (!U.sd_armed) { U.sd_armed = 1; U.sd_msg = NULL; U.dirty = true; return; }   // first press asks
@@ -3775,7 +3885,11 @@ static void dt_jog_hold(int d) {
   systime_t t0 = chVTGetSystemTimeX(), last = t0;
   int n = 0;
   if (U.dirty) dt_render();
+#ifdef DTAPI
+  while ((get_buttons() & (BUTTON_UP | BUTTON_DOWN)) && !dt_console_waiting()) {
+#else
   while (get_buttons() & (BUTTON_UP | BUTTON_DOWN)) {
+#endif
     chThdSleepMilliseconds(10);
     systime_t now = chVTGetSystemTimeX();
     if (now - t0 < DT_HOLD_DELAY) continue;
@@ -3791,6 +3905,15 @@ static void dt_jog_hold(int d) {
 }
 
 static void dt_ui_input(void) {
+  if (U.view == V_BUSY) {
+    if (operation_requested & OP_LEVER) {
+      uint16_t status = btn_check();
+      if (status & EVT_BUTTON_SINGLE_CLICK) btn_wait_release();
+    }
+    if ((operation_requested & OP_TOUCH) && touch_check() == EVT_TOUCH_PRESSED) dt_touch_wait_up_or_cmd();
+    if (U.dirty && U.active) dt_render();
+    return;
+  }
 #ifdef DT_PC_MODE
   if (U.view == V_PC) {                            // keys and touch are taken and do nothing: the computer ends this screen
     if (operation_requested & OP_LEVER) {
@@ -3838,4 +3961,377 @@ static void dt_ui_input(void) {
   }
   if (U.dirty && U.active) dt_render();
 }
+
+#ifdef DTAPI
+static dt_api_esp32_status_t dt_esp32_status;
+static systime_t dt_esp32_status_time;
+
+static bool dt_api_status_expire(void) {
+  bool expired = false;
+  osalSysLock();
+  if (dt_esp32_status.valid &&
+      chVTGetSystemTimeX() - dt_esp32_status_time >= MS2ST(20000)) {
+    memset(&dt_esp32_status, 0, sizeof dt_esp32_status);
+    dt_esp32_status_time = 0;
+    U.dirty = true;
+    expired = true;
+  }
+  osalSysUnlock();
+  return expired;
+}
+
+static int dt_api_status_hex(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  return -1;
+}
+
+static int dt_api_status_wifi(const char *mode) {
+  if (strcmp(mode, "OFF") == 0) return DT_API_WIFI_OFF;
+  if (strcmp(mode, "STA") == 0) return DT_API_WIFI_STA;
+  if (strcmp(mode, "AP") == 0) return DT_API_WIFI_AP;
+  if (strcmp(mode, "AP+STA") == 0) return DT_API_WIFI_AP_STA;
+  if (strcmp(mode, "unknown") == 0) return DT_API_WIFI_UNKNOWN;
+  return -1;
+}
+
+static int dt_api_status_rssi(const char *text, uint8_t *rssi) {
+  unsigned value = 0;
+  size_t length = strlen(text);
+  if (length == 0 || length > 3) return -1;
+  for (; *text; text++) {
+    if (*text < '0' || *text > '9') return -1;
+    value = value * 10 + (unsigned)(*text - '0');
+    if (value > 100) return -1;
+  }
+  if (value % 20 != 0) return -1;
+  *rssi = (uint8_t)value;
+  return 0;
+}
+
+static int dt_api_status_ip(const char *text, char ip[DT_API_IP_MAX_LENGTH + 1]) {
+  size_t length = strlen(text);
+  bool separator = false;
+  if (length == 1 && text[0] == '-') {
+    ip[0] = '-'; ip[1] = 0;
+    return 0;
+  }
+  if (length == 0 || length > DT_API_IP_MAX_LENGTH) return -1;
+  for (size_t i = 0; i < length; i++) {
+    char c = text[i];
+    if (c == '.' || c == ':') separator = true;
+    else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return -1;
+  }
+  if (!separator) return -1;
+  memcpy(ip, text, length + 1);
+  return 0;
+}
+
+int dt_api_status_store(int argc, char *argv[]) {
+  dt_api_esp32_status_t next = {0};
+  size_t ssid_hex_length;
+  if (argc != 10 || argv == NULL) return -1;
+  for (int i = 0; i < argc; i++) if (argv[i] == NULL) return -1;
+  if (strcmp(argv[0], "status") != 0 || strcmp(argv[1], "connected") != 0) return -1;
+
+  int wifi_mode = dt_api_status_wifi(argv[2]);
+  if (wifi_mode < 0 || dt_api_status_rssi(argv[4], &next.rssi_percent) < 0 ||
+      strcmp(argv[5], "disabled") != 0 || strcmp(argv[6], "not_initialized") != 0 ||
+      dt_api_status_ip(argv[9], next.webgui_ip) < 0)
+    return -1;
+  next.wifi_mode = (uint8_t)wifi_mode;
+  next.bt_status = DT_API_BT_DISABLED;
+  next.bt_state = DT_API_BT_NOT_INITIALIZED;
+
+  if (strcmp(argv[7], "idle") == 0) {
+    if (strcmp(argv[8], "none") != 0) return -1;
+    next.serial_state = DT_API_SERIAL_IDLE;
+    next.serial_source = DT_API_SOURCE_NONE;
+  } else if (strcmp(argv[7], "busy") == 0) {
+    next.serial_state = DT_API_SERIAL_BUSY;
+    if (strcmp(argv[8], "webgui") == 0) next.serial_source = DT_API_SOURCE_WEBGUI;
+    else if (strcmp(argv[8], "tcp") == 0) next.serial_source = DT_API_SOURCE_TCP;
+    else if (strcmp(argv[8], "usb") == 0) next.serial_source = DT_API_SOURCE_USB;
+    else return -1;
+  } else return -1;
+
+  if (strcmp(argv[3], "-") != 0) {
+    ssid_hex_length = strlen(argv[3]);
+    if (ssid_hex_length == 0 || ssid_hex_length > DT_API_SSID_MAX_BYTES * 2 || (ssid_hex_length & 1)) return -1;
+    if (next.wifi_mode == DT_API_WIFI_OFF || next.wifi_mode == DT_API_WIFI_AP) return -1;
+    next.ssid_length = (uint8_t)(ssid_hex_length / 2);
+    for (size_t i = 0; i < ssid_hex_length; i += 2) {
+      int high = dt_api_status_hex(argv[3][i]);
+      int low = dt_api_status_hex(argv[3][i + 1]);
+      if (high < 0 || low < 0) return -1;
+      next.ssid[i / 2] = (uint8_t)((high << 4) | low);
+    }
+  } else if (next.rssi_percent != 0) return -1;
+
+  next.valid = 1;
+  osalSysLock();
+  bool redraw = !dt_esp32_status.valid || dt_esp32_status.wifi_mode != next.wifi_mode ||
+                dt_esp32_status.rssi_percent != next.rssi_percent ||
+                dt_esp32_status.ssid_length != next.ssid_length;
+  dt_esp32_status = next;
+  dt_esp32_status_time = chVTGetSystemTimeX();
+  if (redraw) U.dirty = true;
+  osalSysUnlock();
+  return 0;
+}
+
+int dt_api_status_get(dt_api_esp32_status_t *status) {
+  if (status == NULL) return -1;
+  dt_api_status_expire();
+  osalSysLock();
+  if (!dt_esp32_status.valid) {
+    osalSysUnlock();
+    return -1;
+  }
+  *status = dt_esp32_status;
+  osalSysUnlock();
+  return 0;
+}
+
+int32_t dt_api_config(uint8_t field, uint32_t value, bool write) {
+  uint32_t current;
+  switch (field) {
+    case DT_API_CFG_THEME: current = DT_THEME_IDX; break;
+    case DT_API_CFG_BRIGHTNESS:
+#ifdef __LCD_BRIGHTNESS__
+      current = config._brightness;
+#else
+      return -1;
+#endif
+      break;
+    case DT_API_CFG_SCREEN: current = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) != 0; break;
+    case DT_API_CFG_JOG: current = (DT_CFG_FLAGS & DT_FLAG_JOG_REV) != 0; break;
+    case DT_API_CFG_REFERENCE: current = (DT_CFG_FLAGS & DT_FLAG_Z75) ? 75 : 50; break;
+    case DT_API_CFG_REGION: current = dt_itu; break;
+    case DT_API_CFG_GENERATOR: current = config._band_mode; break;
+    case DT_API_CFG_CONNECTION: current = VNA_MODE(VNA_MODE_CONNECTION); break;
+    case DT_API_CFG_SERIAL_SPEED:
+#ifdef DT_H4_PCLINK
+      current = config._serial_speed;
+#else
+      return -1;
+#endif
+      break;
+    default: return -1;
+  }
+  if (!write) return (int32_t)current;
+  switch (field) {
+    case DT_API_CFG_THEME:
+      if (value >= DT_THEME_COUNT) return -1;
+      DT_CFG_THEME = (DT_CFG_THEME & 0xF0) | value; break;
+    case DT_API_CFG_BRIGHTNESS:
+#ifdef __LCD_BRIGHTNESS__
+      if (value > 100) return -1;
+      config._brightness = value;
+      lcd_setBrightness(value);
+#else
+      return -1;
+#endif
+      break;
+    case DT_API_CFG_SCREEN:
+      if (value > 1) return -1;
+      if (value) DT_CFG_FLAGS |= DT_FLAG_ROT_ALT; else DT_CFG_FLAGS &= (uint8_t)~DT_FLAG_ROT_ALT;
+      dt_apply_rotation(); break;
+    case DT_API_CFG_JOG:
+      if (value > 1) return -1;
+      if (value) DT_CFG_FLAGS |= DT_FLAG_JOG_REV; else DT_CFG_FLAGS &= (uint8_t)~DT_FLAG_JOG_REV;
+      break;
+    case DT_API_CFG_REFERENCE:
+      if (value != 50 && value != 75) return -1;
+      if (value == 75) DT_CFG_FLAGS |= DT_FLAG_Z75; else DT_CFG_FLAGS &= (uint8_t)~DT_FLAG_Z75;
+      break;
+    case DT_API_CFG_REGION:
+      if (value < DT_ITU_R1 || value > DT_ITU_R3) return -1;
+      dt_itu_store(value); dt_itu_apply(value);
+      if (dt_band >= 0) dt_select_band(dt_band);
+      break;
+    case DT_API_CFG_GENERATOR:
+      if (value > 1) return -1;
+      config._band_mode = value; si5351_set_band_mode(value); break;
+    case DT_API_CFG_CONNECTION:
+      if (value > 1) return -1;
+      apply_VNA_mode(VNA_MODE_CONNECTION, value ? VNA_MODE_SET : VNA_MODE_CLR); break;
+    case DT_API_CFG_SERIAL_SPEED:
+#ifdef DT_H4_PCLINK
+      if (value != 38400 && value != 57600 && value != 115200 && value != 230400 &&
+          value != 460800 && value != 921600) return -1;
+      shell_update_speed(value);
+#else
+      return -1;
+#endif
+      break;
+  }
+  dt_save_config();
+  U.dirty = true;
+  return dt_api_config(field, 0, false);
+}
+
+static void dt_api_cal_copy(dt_api_calibration_t *state) {
+  if (state == NULL) return;
+  state->flags = cal_status;
+  state->range = U.cal_range;
+  state->step = U.cal_step;
+  state->warning = U.cal_warn;
+  state->complete = U.view == V_CAL_DONE;
+  state->active = U.view == V_CAL_STEP;
+  state->start = cal_frequency0;
+  state->stop = cal_frequency1;
+}
+
+int dt_api_select_band(int band, int region, int mode) {
+  if (band < 0 || band >= DT_BAND_COUNT || region < DT_ITU_R1 || region > DT_ITU_R3 ||
+      mode < DT_MODE_BAND || mode >= DT_MODE_COUNT)
+    return -2;
+  int old_region = dt_itu;
+  dt_itu_apply(region);
+  if (mode != DT_MODE_BAND && dt_mode_target(band, mode) == 0) {
+    dt_itu_apply(old_region);
+    return -2;
+  }
+  dt_itu_store(region);
+  dt_mode = mode;
+  int slot = dt_select_band(band);
+  U.have = false;
+  U.cmp_seq = 0;
+  U.band_save = 0;
+  DT_SET_BAND(band + 1);
+  dt_save_config();
+  U.dirty = true;
+  return slot;
+}
+
+int dt_api_cal_begin(int range) {
+  if (range < 0 || range > DT_CAL_PRESETS || (range == DT_CAL_PRESETS && dt_band < 0))
+    return -1;
+  dt_cal_begin((uint8_t)range);
+  return 0;
+}
+
+void dt_api_cal_status(dt_api_calibration_t *state) {
+  dt_api_cal_copy(state);
+}
+
+int dt_api_cal_collect(int step, dt_api_calibration_t *state) {
+  if (step < 0 || step > 2 || step != U.cal_step || U.view != V_CAL_STEP || U.cal_busy)
+    return -1;
+  dt_cal_measure();
+  dt_api_cal_copy(state);
+  return U.cal_warn ? 1 : U.view == V_CAL_DONE ? 2 : 0;
+}
+
+void dt_api_cal_abort(void) {
+  cal_status = 0;
+  U.cal_step = U.cal_done = U.cal_warn = U.cal_busy = 0;
+  U.cal_save_bad = 0;
+  if (dt_band >= 0) dt_select_band(dt_band);
+  else { int slot = dt_any_cal_slot(); if (slot >= 0) load_properties(slot); }
+  dt_go(V_MENU, M_CAL);
+}
+
+int dt_api_cable_measure(dt_cable_t *result, freq_t frequencies[DT_API_CABLE_POINTS],
+                         float losses[DT_API_CABLE_POINTS]) {
+  if (result == NULL || frequencies == NULL || losses == NULL) return -1;
+  dt_cable_measure();
+  *result = U.cab_nocal ? (dt_cable_t){0} : U.cab;
+  int n = DT_LOSS_TBL < DT_API_CABLE_POINTS ? DT_LOSS_TBL : DT_API_CABLE_POINTS;
+  for (int i = 0; i < n; i++) {
+    frequencies[i] = dt_loss_tbl[i].f;
+    losses[i] = U.cab_tbl[i];
+  }
+  return n;
+}
+
+int dt_api_coax_open(dt_cable_t *result) {
+  if (result == NULL) return -1;
+  U.cx_step = 1;
+  U.cx_err = 0;
+  dt_cx_open();
+  *result = U.cx;
+  return U.cx_err ? -1 : 0;
+}
+
+float dt_api_coax_short(dt_cable_t *result) {
+  if (result == NULL) return -1.0f;
+  if (U.cx_step != 2) { *result = (dt_cable_t){0}; return -1.0f; }
+  dt_cx_short();
+  *result = U.cx;
+  return U.cx_err ? -1.0f : U.cx_z0;
+}
+
+int dt_api_saved_count(void) {
+  return dt_saved_count();
+}
+
+int dt_api_saved_read(int index, dt_api_saved_result_t *result) {
+  if (result == NULL || index < 0 || index >= dt_saved_count()) return -1;
+  const dt_saved_t *saved = &DT_SAVED_AREA[index];
+  result->seq = saved->seq;
+  result->swr100 = saved->swr100;
+  result->band = saved->band;
+  result->curve_n = saved->curve_n;
+  result->f_dip = saved->f_dip;
+  result->f0 = saved->f0;
+  result->f1 = saved->f1;
+  return 0;
+}
+
+int dt_api_saved_find(uint16_t seq) {
+  for (int i = 0; i < dt_saved_count(); i++)
+    if (DT_SAVED_AREA[i].seq == seq) return i;
+  return -1;
+}
+
+int dt_api_saved_curve(int index, int point, uint16_t *swr100) {
+  if (swr100 == NULL || index < 0 || index >= dt_saved_count()) return -1;
+  const dt_saved_t *saved = &DT_SAVED_AREA[index];
+  if (point < 0 || point >= saved->curve_n) return -1;
+  *swr100 = saved->curve[point];
+  return 0;
+}
+
+int dt_api_saved_add(uint16_t *seq) {
+  if (dt_band < 0 || dt_band >= DT_BAND_COUNT || sweep_points < 2) return -1;
+  dt_result_t result;
+  dt_analyze(&result);
+  if (!(result.flags & DTM_VALID) || (result.flags & DTM_OPEN)) return -1;
+  U.res = result;
+  U.have = true;
+  int index = dt_saved_add();
+  if (index < 0) return -1;
+  if (seq != NULL) *seq = DT_SAVED_AREA[index].seq;
+  U.dirty = true;
+  return index;
+}
+
+int dt_api_saved_delete(uint16_t seq) {
+  int index = dt_api_saved_find(seq);
+  if (index < 0) return -1;
+  dt_saved_delete(index);
+  U.del_armed = 0;
+  U.cmp_seq = U.cmp_seq == seq ? 0 : U.cmp_seq;
+  U.dirty = true;
+  return 0;
+}
+#ifdef DT_S21
+int dt_api_choke(dt_api_choke_result_t result[12]) {
+  if (result == NULL) return -1;
+  dt_choke_measure(0);
+  if (U.multi_n > 12) return -1;
+  for (int i = 0; i < U.multi_n; i++) {
+    result[i].band = DT_CHOKE_FIRST + i;
+    result[i].valid = U.multi_state[i] == 1;
+    result[i].loss100 = result[i].valid ? (int32_t)(U.multi_swr[i] * 100.0f + (U.multi_swr[i] < 0 ? -0.5f : 0.5f)) : 0;
+    result[i].impedance = result[i].valid ? (uint32_t)U.multi_f[i] : 0;
+  }
+  return U.multi_n;
+}
+#else
+int dt_api_choke(dt_api_choke_result_t result[12]) { (void)result; return -1; }
+#endif
+#endif
 #endif // __DT_UI__
