@@ -799,7 +799,11 @@ static const char *dt_help_text(uint8_t view) {
                    return "#LOSS / GAIN\nWhat gets from PORT 1 to PORT 2, in dB: 0 is everything, " MINUS "20 is a hundredth of the power. Above 0 is gain. For filters, attenuators, cable loss and chokes.\n"
                           "Roll the jog to move the marker or tap the chart. WIDE shows from a third of the band's frequency to three times it, BAND the band itself. FILTER reads the curve for you.\n"
                           "#THRU\nThe ports must be calibrated together once: join PORT 1 to PORT 2 with the cables you will use, and nothing between. THRU asks for it.\n"
+#ifdef DT_V2
+                          "The screen stops at " MINUS "60 dB: a weaker signal reads 'over 60 dB'.";
+#else
                           "The H4 cannot tell less than about " MINUS "60 dB from nothing (less above 300 MHz).";
+#endif
 #endif
                    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
                           "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
