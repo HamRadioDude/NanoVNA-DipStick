@@ -62,7 +62,7 @@ const dt_band_t dt_bands[DT_BANDS_ALL] = {
   {2300000000U, 2450000000U, "13cm"},
   {3300000000U, 3500000000U, "9cm"},
   {5650000000ULL, 5850000000ULL, "6cm"},
-  {5725000000ULL, 5875000000ULL, "5.8G WLAN/FPV"},
+  {5725000000ULL, 5875000000ULL, "5.8G WLAN"},
 #endif
 #ifdef DT_CUSTOM_RANGE
   // The range the user typed (DT_BAND_CUSTOM). Its edges are dt_custom_lo and dt_custom_hi.
