@@ -26,12 +26,18 @@ void console_line(char *line)
     if (streq(line, "help")) {
         con_puts("version     what is running\r\n"
                  "capture     the screen as text (AetherVNA's host/screenshot.py makes a PNG)\r\n"
+                 "shot        the screen as a BMP on the microSD card (SCREENS folder)\r\n"
                  "erase       forget every DipStick setting and calibration\r\n"
                  "bootloader  restart ready for a firmware file\r\n"
                  "reset       restart\r\n");
     }
     else if (streq(line, "version")) con_puts("DipStick for LiteVNA 64 " DT_BUILD " " __DATE__ " " __TIME__ " (hardware layer: AetherVNA)\r\n");
     else if (streq(line, "capture")) dipstick_screenshot();
+    else if (streq(line, "shot")) {
+        char n[16]; int r = dipstick_screenshot_sd(n);
+        if (r == 1) { con_puts("saved SCREENS/"); con_puts(n); con_puts("\r\n"); }
+        else con_puts(r == -1 ? "error: no card\r\n" : r == -2 ? "error: the menu is not showing\r\n" : "error: could not write the file\r\n");
+    }
     else if (streq(line, "erase")) { dipstick_erase_all(); con_puts("erased; restart to begin afresh\r\n"); }
     else if (streq(line, "bootloader") || streq(line, "reset")) {
         if (jog_pressed()) { con_puts("error: the jog is pressed; a reset now would start the ROM bootloader\r\n"); return; }

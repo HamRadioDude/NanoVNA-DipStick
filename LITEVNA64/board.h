@@ -41,6 +41,8 @@ void lv_fill(int x, int y, int w, int h, uint16_t c);
 void lv_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int scale);
 int  lv_text_width(const char *s, int scale);
 void lv_capture(int on);               /* copy everything drawn to the USB console (a screenshot) */
+void lv_capture_sink(void (*win)(int, int, int, int), void (*run)(uint16_t, uint32_t));   /* the same into functions, the panel left alone; (0, 0) ends */
+int  shot_save(void (*render)(void), char *name);    /* shot.c: the screen as a BMP on the card: 1 saved, 0 error, -1 no card */
 void lv_backlight(int percent);
 
 #define LV_KEY_LEFT  1
@@ -58,4 +60,5 @@ void lv_bootloader(void);              /* restart in Zeenko's bootloader, ready 
 /* dipstick.c */
 void dipstick_poll(void);              /* one turn of DipStick: draw, sweep, read the inputs */
 void dipstick_screenshot(void);
+int  dipstick_screenshot_sd(char *name);           /* now: 1 saved, 0 error, -1 no card, -2 not ready */
 void dipstick_erase_all(void);
