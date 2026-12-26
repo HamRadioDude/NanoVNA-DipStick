@@ -140,6 +140,36 @@ with annotated pictures of every screen.
 **Quick answers:** the [FAQ](FAQ.md) covers which unit takes which file, going
 back to stock, calibrations, and the questions asked most often.
 
+### SD card files on the H4
+
+F303/H4 builds in this branch include an SD file manager on the LCD. `SD_ASSETS=1`
+is enabled by default for `TARGET=F303`; pass `SD_ASSETS=0` to opt out. Open
+**Settings → SD card** to browse folders, preview files, create files and
+folders, overwrite or append short text, rename or move entries, and delete
+files or empty folders. Use **OPTIONS** for actions on the selected entry or
+the card. The text editor accepts up to 127 characters per operation; use a
+computer for larger or binary file contents.
+
+The **Mount / refresh** action mounts the card, or unmounts and mounts it again
+without restarting the instrument. **Format card** requires a second
+confirmation and erases the entire card, including any existing partition
+table. It creates one volume, choosing FAT for cards smaller than 32 GiB and
+exFAT for cards of 32 GiB or larger.
+
+With `SD_ASSETS=1`, the large display fonts are left out of firmware.
+Copy `BIG.FNT`, `BODYB.FNT`, `HUGE.FNT` and `TITLE.FNT` from
+[`sdcard/dipstick/fonts/`](sdcard/dipstick/fonts/) to the card's
+`DIPSTICK/FONTS/` folder. Missing or invalid font files fall back to the
+smaller fonts built into the firmware. F072 builds and the 2.8" Lite UI keep
+their existing SD behavior.
+
+F303 builds keep the MCU system clock at 72 MHz and use a 36 MHz APB2 clock
+(shared with SPI1) by default, producing an 18 MHz SPI clock. For an experimental
+faster SD transfer build, use `make TARGET=F303 SD_ASSETS=1 SD_SPI_OVERCLOCK=1`.
+This enables the 72 MHz APB2 clock only for this build; SD SPI runs at 36 MHz.
+That rate is above the standard 25 MHz mode and may be unreliable with some
+cards or boards. `SD_SPI_OVERCLOCK=1` requires `TARGET=F303` and `SD_ASSETS=1`.
+
 | Main menu | Calibrate | Antenna Check | Multi-band scan |
 |---|---|---|---|
 | ![Main menu](doc/dt/main-menu.png) | ![Calibrate](doc/dt/calibrate-open.png) | ![Antenna Check](doc/dt/antenna-check.png) | ![Multi-band scan](doc/dt/multi-band-scan.png) |

@@ -26,7 +26,7 @@
 #define SPI_WAIT_TIMEOUT_MS 10U
 #define DMA_WAIT_TIMEOUT_MS 100U
 #if defined(__DT_PART_B__) && defined(__USE_SD_CARD__)
-#define LCD_SD_PARTB __attribute__((section(".text.dtapi_partb"), noinline))
+#define LCD_SD_PARTB __attribute__((section(".text.sd_partb"), noinline))
 #else
 #define LCD_SD_PARTB
 #endif
@@ -1249,16 +1249,23 @@ void ili9341_test(int mode) {
 #define SD_SPI              SPI1
 #define SD_DMA_RX           DMA1_Channel2    // DMA1 channel 2 use for SPI1 rx
 #define SD_DMA_TX           DMA1_Channel3    // DMA1 channel 3 use for SPI1 tx
-// Define SD SPI speed on work
+// Define SD SPI speed on work. F303 SPI1 uses APB2 / 2:
+// APB2 is 36MHz normally and 72MHz with SD_SPI_OVERCLOCK.
+#if defined(NANOVNA_F303)
+#define SD_SPI_SPEED        SPI_BR_DIV2
+#define SD_SPI_RX_SPEED     SPI_BR_DIV2
+#else
 #define SD_SPI_SPEED        SPI_BR_DIV4
 // div4 give less error and high speed for Rx
 #define SD_SPI_RX_SPEED     SPI_BR_DIV4
+#endif
 
 // Define SD SPI speed on initialization (100-400kHz need)
 #define SD_INIT_SPI_SPEED   SPI_BR_DIV256
 
 // Local values for SD card state
 static uint8_t CardStatus  = 0;      // Status: power on, write protect and Type 0:MMC, 1:SDC, 2:Block addressing
+static LBA_t CardSectors = 0;
 
 // Debug functions, 0 to disable
 #define DEBUG    0
@@ -1529,14 +1536,12 @@ static uint8_t SD_SendCmd(uint8_t cmd, uint32_t arg) {
   return r1;
 }
 
-#if 0
 // Transmit command to SD and receive data
 static uint8_t SD_SendCmdData(uint8_t cmd, uint32_t arg, void *buff, int size) {
   uint8_t sts = SD_SendCmd(cmd, arg);
   if (sts) return sts;
   return SD_RxDataBlock((uint8_t*)buff, size, SD_TOKEN_START_BLOCK) ? 0 : 1;
 }
-#endif
 
 //*******************************************************
 //       diskio.c functions for file system library
@@ -1562,6 +1567,7 @@ DSTATUS LCD_SD_PARTB disk_initialize(BYTE pdrv) {
   if (pdrv != 0) return disk_status(pdrv);
   // Start init SD card
   CardStatus = 0;
+  CardSectors = 0;
   uint8_t type = 0;
   uint32_t cnt = 100;
   spi_io_error = false;
@@ -1626,7 +1632,7 @@ DSTATUS LCD_SD_PARTB disk_initialize(BYTE pdrv) {
       for (int i = 0; i < 16*4; i++) {DEBUG_PRINT(" %02x", buff[i]); if ((i&0xF) == 0xF) DEBUG_PRINT("\r\n");}
     }
 #endif
-#if 0
+#if 1
     uint8_t csd[16];
     if (SD_SendCmdData(CMD9, 0, csd, 16) == 0) {
       // Read CSD, and detect card sectors count
@@ -1634,14 +1640,16 @@ DSTATUS LCD_SD_PARTB disk_initialize(BYTE pdrv) {
       for (int i = 0; i < 16; i++) {DEBUG_PRINT(" %02x", csd[i]);} DEBUG_PRINT("\r\n");
       uint32_t n, csize;
       if ((csd[0] >> 6) == 1)  {                                                           // SDHC or SDEC V2 format
-        csize = ((uint32_t)csd[7]<<16)|((uint32_t)csd[8]<< 8)|((uint32_t)csd[9]<< 0);      //  C_SIZE [69:48] (on V2 additional 6 bits reserved and = 0)
+        csize = ((uint32_t)(csd[7] & 0x3f)<<16)|((uint32_t)csd[8]<< 8)|((uint32_t)csd[9]<< 0); // C_SIZE [69:48]
         n = 10;                                                                            //  Mult = 1<<10
       }
       else {                                                                               // MMC or SDC V1
         csize = ((uint32_t)(csd[6]&0x3)<<10)|((uint32_t)csd[7]<<2)|((uint32_t)csd[8]>>6);  //  C_SIZE [73:62]
         n = (csd[5]&0x0F) + (((csd[9]&0x3)<<1)|(csd[10]>>7)) + 2 - 9;                      //  Mult = 1<<(READ_BL_LEN[83:80] + C_SIZE_MULT[49:47] + 2 - 9)
       }
-      CardSectors = (csize+1)<<n;
+      uint64_t sectors = ((uint64_t)csize + 1u) << n;
+      LBA_t max_sectors = (LBA_t)~(LBA_t)0;
+      CardSectors = sectors > max_sectors ? max_sectors : (LBA_t)sectors;
     }
 #endif
   }
@@ -1653,7 +1661,7 @@ DSTATUS LCD_SD_PARTB disk_initialize(BYTE pdrv) {
 }
 
 // diskio.c - Return disk status
-DSTATUS disk_status(BYTE pdrv) {
+DSTATUS LCD_SD_PARTB disk_status(BYTE pdrv) {
   if (pdrv != 0) return STA_NOINIT;
   return CardStatus == 0 ? STA_NOINIT : 0;
 }
@@ -1753,7 +1761,7 @@ DRESULT LCD_SD_PARTB disk_write(BYTE pdrv, const BYTE* buff, DWORD sector, UINT 
 
 // The disk_ioctl function is called to control device specific features and miscellaneous functions other than generic read/write.
 // Implement only five device independent commands used by FatFS module
-DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
+DRESULT LCD_SD_PARTB disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
   (void)buff;
   DRESULT res = RES_PARERR;
   // No disk or not ready
@@ -1797,17 +1805,20 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
     // This command is used by only f_mkfs function and it attempts to align data area on the erase block boundary.
     // It is required when FF_USE_MKFS == 1.
     case GET_BLOCK_SIZE:
-   	 *(uint16_t*) buff = ;//SD_SECTOR_SIZE;
+      *(DWORD*)buff = 1;
       res = RES_OK;
-    break;
+      break;
     // Retrieves number of available sectors, the largest allowable LBA + 1, on the drive into the LBA_t variable pointed by buff.
     // This command is used by f_mkfs and f_fdisk function to determine the size of volume/partition to be created.
     // It is required when FF_USE_MKFS == 1.
     case GET_SECTOR_COUNT:
-      *(uint32_t*)buff = CardSectors;
-      res = RES_OK;
-    }
-    break;
+      if (CardSectors) {
+        *(LBA_t*)buff = CardSectors;
+        res = RES_OK;
+      } else {
+        res = RES_ERROR;
+      }
+      break;
 #endif
   }
   if (!SD_Unselect_SPI()) res = RES_ERROR;

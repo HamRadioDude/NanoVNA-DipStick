@@ -10,6 +10,10 @@
  */
 #ifdef __DT_UI__
 #include "dt_screens.h"
+#ifdef SD_ASSETS
+#include "dt_font_assets.h"
+#include "dt_sd_refresh.h"
+#endif
 #ifndef DT_BANDS_ALL
 #define DT_BANDS_ALL DT_BAND_COUNT   // a build without the custom range (the ports define only DT_BAND_COUNT)
 #endif
@@ -50,7 +54,11 @@ void lcd_set_flip(bool flip);
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV,
        V_CUSTOM,     // V_CUSTOM: BANDS > Custom range (only with DT_CUSTOM_RANGE)
        V_FILTER, V_CHOKE,   // Filter Check and Choke Check on PORT 2 (only with DT_S21)
-       V_PC };       // V_PC: a program on the computer is using the unit (the F V2 USB console)
+       V_PC          // V_PC: a program on the computer is using the unit (the F V2 USB console)
+#ifdef SD_ASSETS
+       , V_SD, V_SD_ACTION, V_SD_INPUT, V_SD_VIEW
+#endif
+       };
 
 // Main menu entries
 // Cable Check coax types: velocity factor (typical; foam and solid versions differ)
@@ -167,7 +175,11 @@ enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COU
 // start at S_COUNT's own number so the last one stays inside M.items[].
 enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
 #else
+#ifdef SD_ASSETS
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_SD, S_DFU, S_ABOUT, S_COUNT };
+#else
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
+#endif
 #endif
 
 // ITU region code: FLAGS 0x04 = bit 0, BAND 0x80 = bit 1.
@@ -343,6 +355,9 @@ static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
 #define DT_TUNE_STEPS (int)(sizeof dt_tune_steps / sizeof dt_tune_steps[0])
 
 static dt_model_t M;
+#ifdef SD_ASSETS
+#include "dt_sd_ui.c"
+#endif
 static char dt_cal_name[12];
 static char dt_multi_txt[DT_MULTI_MAX][20];
 #ifdef DT_CAL_MANAGE
@@ -430,6 +445,12 @@ static const char *dt_cal_label(int slot, int b) {
 }
 #else
 #define dt_cal_label(slot, b) dt_slot_name(slot)
+#endif
+
+#ifdef SD_ASSETS
+#define DT_REFRESH_BUFFER_PIXELS dt_sd_refresh_buffer_pixels()
+#else
+#define DT_REFRESH_BUFFER_PIXELS SPI_BUFFER_SIZE
 #endif
 
 static void dt_tune_leave(void);
@@ -521,10 +542,16 @@ static void dt_set_keys(const char *a, const char *b, const char *c, const char 
 }
 
 static void dt_apply_rotation(void) {
+#ifdef SD_ASSETS
+  dt_sd_refresh_invalidate();
+#endif
   lcd_set_rotation((DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? DT_ROT_PORTRAIT_ALT : DT_ROT_PORTRAIT);
 }
 
 static void dt_restore_landscape(void) {
+#ifdef SD_ASSETS
+  dt_sd_refresh_invalidate();
+#endif
 #ifdef __FLIP_DISPLAY__
   lcd_set_flip(VNA_MODE(VNA_MODE_FLIP_DISPLAY));
 #else
@@ -542,7 +569,12 @@ void dt_ui_landscape(bool on) {
   U.dirty = true;
 }
 // The message box is drawn over the portrait screen: redraw it afterwards
-void dt_ui_redraw(void) { U.dirty = true; }
+void dt_ui_redraw(void) {
+#ifdef SD_ASSETS
+  dt_sd_refresh_invalidate();
+#endif
+  U.dirty = true;
+}
 
 //------------------------------------------------------------------------------
 // Saved results: up to DT_SAVED_MAX records in one flash page, oldest first.
@@ -862,6 +894,9 @@ static void dt_build_model(void) {
   M.sel = U.sel;
   M.z75 = (DT_CFG_FLAGS & DT_FLAG_Z75) != 0;
   M.help = dt_help_text(U.view) != NULL;
+#ifdef SD_ASSETS
+  if (U.view >= V_SD && U.view <= V_SD_VIEW) { dt_sd_build_model(); return; }
+#endif
   switch (U.view) {
   case V_HELP:
     M.screen = DT_SCR_HELP; M.title = "HELP";
@@ -1223,9 +1258,15 @@ static void dt_build_model(void) {
     M.items[S_DFU].label = "Firmware update";       M.items[S_DFU].value = U.dfu_armed ? "press again" : "DFU mode";
     M.items[S_DFU].value_warn = U.dfu_armed;
     M.items[S_ABOUT].label = "About";
+#ifdef SD_ASSETS
+    M.items[S_SD].label = "SD card";                M.items[S_SD].value = "Browse and manage files";
+#endif
     M.n_items = S_COUNT;
     M.note = U.sel == S_BACKUP || U.sel == S_RESTORE
            ? "Calibrations go to the card's DIPSTICK folder, one file per slot. Restore puts them back."
+#ifdef SD_ASSETS
+           : U.sel == S_SD ? "Browse folders, create or edit text files, rename, delete, remount or format the SD card."
+#endif
            : U.sel == S_GEN ? "Must match the H4's oscillator chip (most new ones are MS5351). Wrong = bad readings above 300 MHz."
            : U.sel == S_DFU ? "Press twice: the screen goes dark, ready for a new firmware over USB. Switch off and on to cancel."
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
@@ -1631,6 +1672,9 @@ static uint16_t dt_dbg_renders, dt_dbg_flushes, dt_dbg_sweeps, dt_dbg_trace = 3;
 #endif
 
 static void dt_flush(int y, int h, const uint16_t *buf) {
+#ifdef SD_ASSETS
+  if (!dt_sd_refresh_should_flush(y, h, buf)) return;
+#endif
   (void)buf;                       // buf is spi_buffer, which lcd_bulk sends
 #ifdef DT_DEBUG
   if (dt_dbg_trace && y == 0) DT_LOG(" flush y0 h%d", h);
@@ -1659,7 +1703,10 @@ static void dt_render(void) {
   DT_STEP(" model ok scr%d stars%d", M.screen, M.stars);
   dt_screen_build(&M);
   DT_STEP(" built %d prims ovf%d", dt_gfx_prim_count(), dt_gfx_overflow());
-  dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+  dt_gfx_render(0, DT_H, spi_buffer, DT_REFRESH_BUFFER_PIXELS, dt_flush);
+#ifdef SD_ASSETS
+  dt_sd_refresh_complete();
+#endif
   DT_STEP(" rendered");
 #ifdef DT_DEBUG
   dt_dbg_renders++;
@@ -1754,6 +1801,9 @@ void dt_ui_enter(void) {
 
 void dt_ui_start(void) {
   DT_LOG("dt start flags %x band %d", DT_CFG_FLAGS, DT_CFG_BAND);
+#ifdef SD_ASSETS
+  dt_font_assets_init();
+#endif
   U.cab_loss_hf = U.cab_loss_vhf = U.cab_loss_band = -1; U.cab_band = -1;   // Cable Check: nothing measured yet (0 is 160m)
   dt_itu_apply(dt_itu_load());                     // band edges + MODE table for the saved region
 #ifdef DT_CUSTOM_RANGE
@@ -2725,6 +2775,11 @@ static int dt_list_len(void) {
     case V_CAL_SETUP: return dt_band >= 0 ? DT_CAL_PRESETS + 1 : DT_CAL_PRESETS;
     case V_SETTINGS:  return S_COUNT;
     case V_SAVED:     return dt_saved_count();
+#ifdef SD_ASSETS
+    case V_SD:        return dt_sd_entry_count;
+    case V_SD_ACTION: return dt_sd_action_count;
+    case V_SD_INPUT:  return 1;
+#endif
   }
   return 0;
 }
@@ -2825,6 +2880,23 @@ static void dt_back(void) {
       break;
     case V_CAL_DONE:  dt_go(V_MENU, M_CHECK); break;
     case V_SETTINGS:  dt_go(V_MENU, M_SETTINGS); break;
+#ifdef SD_ASSETS
+    case V_SD:
+      if (dt_sd_path[0]) dt_sd_parent();
+      else dt_go(V_SETTINGS, S_SD);
+      break;
+    case V_SD_ACTION:
+      dt_go(V_SD, dt_sd_browser_sel);
+      break;
+    case V_SD_INPUT:
+      U.sel = dt_sd_action_sel;
+      dt_go(V_SD_ACTION, dt_sd_action_sel);
+      break;
+    case V_SD_VIEW:
+      U.sel = dt_sd_action_sel;
+      dt_go(dt_sd_return_view, dt_sd_action_sel);
+      break;
+#endif
     case V_ABOUT:     dt_go(V_SETTINGS, S_ABOUT); break;
     case V_SAVED:     dt_go(V_MENU, M_SAVED); break;
     case V_TUNE:      dt_go(V_MENU, M_TUNE); break;
@@ -2945,65 +3017,7 @@ static void dt_saved_compare(int i) {
   if (U.view == V_CHECK) U.cmp_seq = r->seq;      // not when the band still needs calibrating
 }
 
-//------------------------------------------------------------------------------
-// SD card: every calibration slot as DIPSTICK/SLOTn.CAL (the same format as the
-// NanoVNA-D's SAVE CAL, so stock firmware can load them too). The card's file
-// buffers live in spi_buffer, so nothing is drawn while a file is open.
-//------------------------------------------------------------------------------
-#ifdef __USE_SD_CARD__
-static void dt_sd_name(char *n, int id) { strcpy(n, "DIPSTICK/SLOT0.CAL"); n[13] = '0' + id; }
-
-// Returns the number of slots written, or -1 with no card
-static int dt_sd_backup(void) {
-  char name[20];
-  if (f_mount(fs_volume, "", 1) != FR_OK) return -1;
-  f_mkdir("DIPSTICK");                             // fine if it is already there
-  int n = 0;
-  for (int id = 0; id < SAVEAREA_MAX; id++) {
-    const properties_t *p = get_properties(id);
-    dt_sd_name(name, id);
-    if (!p) { f_unlink(name); continue; }          // empty slot: no stale file
-    UINT w = 0;
-    if (f_open(fs_file, name, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) continue;
-    f_write(fs_file, p, sizeof(properties_t), &w);
-    if (f_close(fs_file) == FR_OK && w == sizeof(properties_t)) n++;
-  }
-  DT_LOG("sd backup %d", n);
-  return n;
-}
-
-// Each valid DIPSTICK/SLOTn.CAL goes back into slot n; mark != 0 labels them.
-// Returns the number restored, or -1 with no card
-static int dt_sd_restore(uint8_t mark) {
-  char name[20];
-  if (f_mount(fs_volume, "", 1) != FR_OK) return -1;
-  int n = 0;
-  for (int id = 0; id < SAVEAREA_MAX; id++) {
-    UINT r = 0;
-    dt_sd_name(name, id);
-    if (f_open(fs_file, name, FA_READ) != FR_OK) continue;
-    bool ok = f_size(fs_file) == sizeof(properties_t) &&
-              f_read(fs_file, &current_props, sizeof(properties_t), &r) == FR_OK && r == sizeof(properties_t);
-    f_close(fs_file);
-    ok = ok && current_props.magic == PROPERTIES_MAGIC &&
-         dt_old_checksum((const uint32_t *)&current_props, sizeof(properties_t) - 4) == current_props.checksum &&
-         (current_props._cal_status & CALSTAT_APPLY) && current_props._cal_sweep_points >= 2 &&
-         current_props._cal_sweep_points <= SWEEP_POINTS_MAX;
-    DT_LOG("sd restore %d: %s", id, ok ? "ok" : "skip");
-    if (!ok) continue;
-    if (mark) current_props._reserved = mark;
-    caldata_save(id);
-    n++;
-  }
-  // Back to a calibration that matches what is on screen
-  if (dt_band >= 0) dt_select_band(dt_band);
-  else { int sl = dt_any_cal_slot(); if (sl >= 0) load_properties(sl); }
-  return n;
-}
-#else
-static int dt_sd_backup(void) { return -1; }
-static int dt_sd_restore(uint8_t mark) { (void)mark; return -1; }
-#endif
+#include "dt_sd_cal.c"
 
 static void dt_sd_result(int n, const char *what) {
   static char msg[16];
@@ -3330,6 +3344,9 @@ static void dt_select(void) {
       case S_RESTORE:
         if (!U.sd_armed) { U.sd_armed = 1; U.sd_msg = NULL; U.dirty = true; return; }   // first press asks
         U.sd_armed = 0; dt_sd_result(dt_sd_restore(0), " restored"); U.dirty = true; return;
+#ifdef SD_ASSETS
+      case S_SD:      dt_sd_open_browser(); return;
+#endif
       case S_ABOUT:  dt_go(V_ABOUT, 0); return;
     }
     dt_save_config();
@@ -3337,6 +3354,12 @@ static void dt_select(void) {
     break;
   case V_ABOUT: dt_back(); break;
   case V_SAVED: dt_saved_compare(U.sel); break;
+#ifdef SD_ASSETS
+  case V_SD: dt_sd_open_selected(); break;
+  case V_SD_ACTION: dt_sd_execute_action(); break;
+  case V_SD_INPUT: dt_sd_add_char(); break;
+  case V_SD_VIEW: dt_back(); break;
+#endif
   case V_TUNE:  U.tune_step = (U.tune_step + 1) % DT_TUNE_STEPS; U.dirty = true; break;   // jog push: next step
   case V_CHART:
 #ifdef DT_S21
@@ -3377,6 +3400,9 @@ static bool dt_jog_sets_value(void) {
 }
 
 static void dt_move(int dir) {
+#ifdef SD_ASSETS
+  if (U.view == V_SD_INPUT) { dt_sd_change_char(dir); return; }
+#endif
   if (U.view == V_TUNE) { dt_tune_move(dir); return; }
   if (U.view == V_COAXT) {                         // jog sets the real length
     if (U.cx_step != 0) return;
@@ -3439,6 +3465,42 @@ static void dt_move(int dir) {
 // Soft key k pressed on the current view
 static void dt_key(int k) {
   switch (U.view) {
+#ifdef SD_ASSETS
+  case V_SD:
+    if (k == 0) dt_back();
+    else if (k == 1) {
+      if (dt_sd_first >= DT_SD_ROWS) dt_sd_first -= DT_SD_ROWS;
+      dt_sd_refresh(); U.sel = 0; U.dirty = true;
+    } else if (k == 2 && dt_sd_entry_count == DT_SD_ROWS) {
+      dt_sd_first += DT_SD_ROWS;
+      dt_sd_refresh();
+      if (!dt_sd_entry_count) { dt_sd_first -= DT_SD_ROWS; dt_sd_refresh(); }
+      U.sel = 0; U.dirty = true;
+    } else if (k == 3) dt_sd_open_selected();
+    else if (k == 4) { dt_sd_build_actions(); dt_go(V_SD_ACTION, 0); }
+    break;
+  case V_SD_ACTION:
+    if (k == 0) dt_back();
+    else if (k == 1) dt_move(-1);
+    else if (k == 2) dt_move(1);
+    else if (k == 3) dt_sd_execute_action();
+    break;
+  case V_SD_INPUT:
+    if (k == 0) {
+      size_t len = strlen(dt_sd_input);
+      if (len) dt_sd_input[len - 1] = 0;
+      else dt_back();
+      U.dirty = true;
+    } else if (k == 1) dt_sd_change_char(-1);
+    else if (k == 2) dt_sd_change_char(1);
+    else if (k == 3) dt_sd_add_char();
+    else if (k == 4) dt_sd_finish_input();
+    break;
+  case V_SD_VIEW:
+    if (k == 0) dt_back();
+    else if (k == 1 && dt_sd_view_more) { dt_sd_read_preview(dt_sd_view_next); U.dirty = true; }
+    break;
+#endif
   case V_CHECK:                                    // MENU, down, BAND or CLEAR, up, SAVE or CAL
 #ifdef DT_DEEPVNA
     if (U.save_err) { U.save_err = 0; U.dirty = true; }   // the next key clears NOT SAVED
