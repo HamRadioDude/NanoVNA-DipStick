@@ -97,10 +97,10 @@
 97_cal_thru_step 0cebf84c5e3ebce3
 98_cal_thru_no_signal ef1622d99576c2b5
 99_cal_done_thru c3eed0bc48b143c4
-100_filter_needs_thru d8e02aaa333a1a7a
+100_filter_needs_thru fcd425af3630a052
 101_thru_from_port2 bed04c5b29f3189f
 102_thru_from_port2_nothing 1222675fb0ba7b9d
-103_loss_needs_thru cc73162f99517f75
+103_loss_needs_thru 2e11a1656567a227
 104_loss_band 8c1dc476385ce27e
 105_loss_wide 0ba10a73f14b7484
 106_help_loss 53d7d41592fd818a
