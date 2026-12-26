@@ -97,7 +97,7 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 
 // Bands, modes and results: as in nanovna.h
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
-#define DT_BAND_COUNT     30   // with ADS-B 978 and 1090, then 13cm, 9cm, 6cm and 5.8 GHz WLAN/FPV
+#define DT_BAND_COUNT     37   // with ADS-B 978 and 1090, then 13cm, 9cm, 6cm and 5.8 GHz WLAN/FPV, then the RC / FPV group
 // DipStick 2.0 (compile.sh, FEATURES): "Custom range" is a band whose edges the user types
 #define DT_BAND_CUSTOM    DT_BAND_COUNT
 #define DT_BANDS_ALL      (DT_BAND_COUNT + 1)
@@ -106,6 +106,7 @@ typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #define DT_BAND_LORA_FIRST 16
 #define DT_BAND_SVC_FIRST  19
 #define DT_BAND_MW_FIRST   26                // microwave bands, after ADS-B: saved results are kept by band index
+#define DT_BAND_RC_FIRST   30                // RC / FPV group: 433, 868, 915, 1.3 GHz, 2.4 GHz, 5.8 GHz video
 enum { DT_MODE_BAND = 0, DT_MODE_CW, DT_MODE_DIGI, DT_MODE_SSB, DT_MODE_AM, DT_MODE_FM, DT_MODE_COUNT };
 enum { DT_ITU_R1 = 1, DT_ITU_R2 = 2, DT_ITU_R3 = 3 };
 typedef struct { uint8_t flags, stamp; float swr, r, x; freq_t f_dip, bw_lo, bw_hi; } dt_result_t;

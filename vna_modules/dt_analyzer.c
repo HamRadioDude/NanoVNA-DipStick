@@ -64,6 +64,17 @@ const dt_band_t dt_bands[DT_BANDS_ALL] = {
   {5650000000ULL, 5850000000ULL, "6cm"},
   {5725000000ULL, 5875000000ULL, "5.8G WLAN/FPV"},
 #endif
+#ifdef DT_BAND_RC_FIRST
+  // RC / FPV group (LiteVNA 64 only): remote control and video links, one list for choosing antennas.
+  // 433 to 915 MHz repeat the LoRa edges, so they use the same calibrations. Last again.
+  {  433050000,   434790000, "RC 433"},
+  {  863000000,   870000000, "RC 868"},
+  {  902000000,   928000000, "RC 915"},
+  {1010000000U,  1360000000U, "FPV 1.3G"},
+  {2400000000U,  2483500000U, "FPV 2.4G"},
+  {5475000000ULL, 5985000000ULL, "FPV 5.8G"},
+  {5725000000ULL, 5875000000ULL, "FPV 5.8G EU"},   // the channels that are legal in Germany and the EU
+#endif
 #ifdef DT_CUSTOM_RANGE
   // The range the user typed (DT_BAND_CUSTOM). Its edges are dt_custom_lo and dt_custom_hi.
   {0, 0, "Custom"},
@@ -1024,6 +1035,13 @@ int dt_select_band(int b) {
 #else
   if (slot >= 0) load_properties(slot);
   else cal_status &= ~CALSTAT_APPLY;                 // a calibration for another range would be wrong here: show NO CAL
+#endif
+#ifdef DT_FREQ64
+  // FPV 1.3G reaches below the 1 to 3 GHz calibration with half a band each side: stop the view at its edge
+  if (slot >= 0 && b != DT_BAND_CUSTOM) {
+    if (start < cal_frequency0) start = cal_frequency0;
+    if (stop > cal_frequency1) stop = cal_frequency1;
+  }
 #endif
   set_sweep_frequency(ST_START, start);
   set_sweep_frequency(ST_STOP,  stop);
