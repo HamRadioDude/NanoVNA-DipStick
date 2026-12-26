@@ -85,7 +85,15 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define BUTTON_UP   1
 #define BUTTON_DOWN 2
 #define BUTTON_PUSH 4
+#ifdef DT_H4_PCLINK             // the H4 with PCLINK=1: the stock USB / SERIAL flag and its toggle
+enum { VNA_MODE_CONNECTION = 11 };
+enum { VNA_MODE_CLR = 0, VNA_MODE_SET, VNA_MODE_TOGGLE };
+static int sim_serial, sim_console_resets;
+#define VNA_MODE(x) ((x) == VNA_MODE_CONNECTION ? sim_serial : 0)
+static void apply_VNA_mode(int idx, int op) { if (idx == VNA_MODE_CONNECTION && op == VNA_MODE_TOGGLE) { sim_serial ^= 1; sim_console_resets++; } }
+#else
 #define VNA_MODE(x) 0
+#endif
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #ifdef DT_V2
@@ -156,7 +164,11 @@ static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } cu
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
 
-static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 70, 0};
+static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; uint32_t _serial_speed; } config = {{0}, 70, 0, 38400};
+#ifdef DT_H4_PCLINK
+static uint32_t sim_uart_speed;
+static void shell_update_speed(uint32_t v) { config._serial_speed = sim_uart_speed = v; }
+#endif
 static int band_mode_set = -1;
 static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
@@ -1821,6 +1833,27 @@ int main(int argc, char **argv) {
   jog(1); expect_view(V_SETTINGS, S_GEN); dt_build_model(); expect("generator chip shown", !strcmp(M.items[S_GEN].value, "Si5351"));
   push(); dt_build_model(); expect("generator chip MS5351, applied", config._band_mode == 1 && band_mode_set == 1 && !strcmp(M.items[S_GEN].value, "MS5351"));
   push(); push(); expect("cycles back to Si5351", config._band_mode == 0 && band_mode_set == 0);
+#ifdef DT_H4_PCLINK
+  jog(1); expect_view(V_SETTINGS, S_LINK); dt_build_model();
+  expect("PC link shown as USB", !strcmp(M.items[S_LINK].label, "PC link") && !strcmp(M.items[S_LINK].value, "USB"));
+  { int sv = config_saves; push(); dt_build_model();
+    expect("PC link -> serial port, console moved, saved", sim_serial == 1 && sim_console_resets == 1 && config_saves > sv && !strcmp(M.items[S_LINK].value, "Serial port")); }
+  shot("settings_link_serial");
+  push(); dt_build_model(); expect("PC link back to USB", sim_serial == 0 && sim_console_resets == 2 && !strcmp(M.items[S_LINK].value, "USB"));
+  jog(1); expect_view(V_SETTINGS, S_SPEED); dt_build_model();
+  expect("serial speed starts at the stock 38400", !strcmp(M.items[S_SPEED].label, "Serial speed") && !strcmp(M.items[S_SPEED].value, "38400"));
+  { static const uint32_t want[] = {57600, 115200, 230400, 460800, 921600, 38400}; int bad = 0, sv = config_saves;
+    for (int i = 0; i < 6; i++) { push(); if (config._serial_speed != want[i] || sim_uart_speed != want[i]) bad++; }
+    expect("serial speed steps to 921600 and round, applied and saved each time", !bad && config_saves == sv + 6); }
+  config._serial_speed = 100000; push(); expect("a speed set by usart_cfg goes to the next one listed", config._serial_speed == 115200);
+  config._serial_speed = 3000000; push(); expect("and one above the list goes round to the slowest", config._serial_speed == 38400);
+  { int rh = list_row_h(); row(S_SPEED, rh);
+    expect("a tap lands on Serial speed", U.sel == S_SPEED && config._serial_speed == 57600 && sim_serial == 0);
+    row(S_LINK, rh); expect("a tap lands on PC link", U.sel == S_LINK && sim_serial == 1); push();
+    config._serial_speed = 921600; dt_go(V_SETTINGS, S_SPEED); dt_render(); shot("settings_speed"); config._serial_speed = 38400; }
+  dt_build_model();
+  expect("14 rows still leave room for the big text", M.n_items == S_COUNT && S_COUNT == DT_LIST_MAX && list_row_h() >= dt_font_big.height);
+#endif
   jog(1); expect_view(V_SETTINGS, S_BACKUP); push();
   dt_build_model(); expect("Back up with no card says so", !strcmp(M.items[S_BACKUP].value, "no card"));
   jog(1); expect("moving on clears the message", U.sel == S_RESTORE && !U.sd_msg);
@@ -1875,7 +1908,9 @@ int main(int argc, char **argv) {
   keyl("MENU"); expect("MENU from a chart opened on the main menu goes back there, even after CHART moved to R + jX", U.view == V_MENU && U.sel == M_SWR);
   push(); long_push(); expect_view(V_MENU, M_SWR);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-#ifdef DT_S21
+#ifdef DT_H4_PCLINK
+  expect("no Classic Mode in the menu; Settings has PC link and Serial speed", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 14);
+#elif defined(DT_S21)
   expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 12);
 #else
   expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 12);

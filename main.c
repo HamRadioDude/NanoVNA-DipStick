@@ -288,8 +288,11 @@ static THD_FUNCTION(Thread1, arg)
     // Run Shell command in sweep thread
     while (shell_function) {
       shell_function(shell_nargs - 1, &shell_args[1]);
+      osalSysLock();
       shell_function = 0;
       osalThreadDequeueNextI(&shell_thread, MSG_OK);
+      osalOsRescheduleS();
+      osalSysUnlock();
     }
 #if defined(__DT_UI__) && defined(NANOVNA_F303)
     // A PC program's `scan` leaves sweeping paused on its own frequencies, and only `resume`
@@ -616,7 +619,7 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #ifdef __USE_SMOOTH__
     "|avg"
 #endif
-#ifdef __USE_SERIAL_CONSOLE__
+#if defined(__USE_SERIAL_CONSOLE__) && !defined(DT_H4_PCLINK)
     "|connection"
 #endif
     "|mode"
@@ -634,9 +637,15 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #ifdef __SD_CARD_DUMP_TIFF__
     "|tif"
 #endif
+#ifdef DT_H4_PCLINK
+    "|connection"        // last: its bit does not follow the others
+#endif
   ;
   int idx;
   if (argc == 2 && (idx = get_str_index(argv[0], cmd_mode_list)) >= 0) {
+#ifdef DT_H4_PCLINK
+    if (idx > VNA_MODE_SEPARATOR) idx = VNA_MODE_CONNECTION;
+#endif
     apply_VNA_mode(idx, my_atoui(argv[1]));
   }
   else
@@ -3174,8 +3183,11 @@ VNA_SHELL_FUNCTION(cmd_help)
 // Update Serial connection speed and settings
 void shell_update_speed(uint32_t speed){
   config._serial_speed = speed;
-  // Update Serial speed settings
+  // Update Serial speed settings. Locked: this rewrites CR1, where the port's interrupt
+  // switches its own transmit interrupt on and off
+  osalSysLock();
   sdSetBaudrate(&SD1, speed);
+  osalSysUnlock();
 }
 
 // Check USB connection status
@@ -3185,6 +3197,7 @@ static bool usb_IsActive(void){
 
 // Reset shell I/O queue
 void shell_reset_console(void){
+  osalSysLock();
   // Reset I/O queue over USB (for USB need also connect/disconnect)
   if (usb_IsActive()){
     if (VNA_MODE(VNA_MODE_CONNECTION))
@@ -3195,8 +3208,10 @@ void shell_reset_console(void){
   // Reset I/O queue over Serial
   qResetI(&SD1.oqueue);
   qResetI(&SD1.iqueue);
-  // Prepare I/O for shell_stream
+  // Prepare I/O for shell_stream, before the shell woken by the resets can run
   PREPARE_STREAM;
+  osalOsRescheduleS();
+  osalSysUnlock();
 }
 
 // Check active connection for Shell
@@ -3341,9 +3356,11 @@ static void VNAShell_executeLine(char *line)
     if (scp->flags & CMD_BREAK_SWEEP) operation_requested|=OP_CONSOLE;
     // Add function for run on sweep end or on break sweep
     if (cmd_flag & CMD_WAIT_MUTEX) {
+      osalSysLock();
       shell_function = scp->sc_function;
       // Wait execute command in sweep thread
       osalThreadEnqueueTimeoutS(&shell_thread, TIME_INFINITE);
+      osalSysUnlock();
 //      do {
 //        chThdSleepMilliseconds(10);
 //      } while (shell_function);
