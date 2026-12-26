@@ -403,7 +403,7 @@ static bool sweep(bool break_on_operation) {
     measured[0][i][0] = d[0]; measured[0][i][1] = d[1];
     if (break_on_operation) {
       input_poll();
-      if (operation_requested) return false;
+      if (operation_requested || lv_usb_rx_pending()) return false;
     }
   }
   return true;
@@ -848,7 +848,9 @@ void dipstick_poll(void) {
     return;
   }
   if (lv_usb_busy()) return;
+  if (lv_pc_active()) return;
   bool completed = sweep(true);
+  if (lv_usb_rx_pending() || lv_pc_active()) return;
   if (completed) dt_sweep_fresh = true;  // before dt_ui_input(), which may change what is swept
   input_poll();
   dt_ui_input();
@@ -868,3 +870,64 @@ void dipstick_screenshot(void) {
 
 // The console's `erase`: everything DipStick keeps in flash (before going back to another firmware)
 void dipstick_erase_all(void) { lv_flash_erase(LV_FLASH_BASE, STORE_SIZE); }
+
+//------------------------------------------------------------------------------
+// PC link calibration helper: pick the narrowest valid DipStick calibration
+// slot covering hz and apply its S11 (and S21 THRU if present) error terms.
+//------------------------------------------------------------------------------
+static const properties_t *pc_slots[SAVEAREA_MAX + 1];
+static int pc_slot_count;
+
+void dipstick_pc_sweep_begin(void) {
+  pc_slot_count = 0;
+  if ((current_props._cal_status & CALSTAT_APPLY) && current_props._cal_sweep_points >= 2)
+    pc_slots[pc_slot_count++] = &current_props;
+  for (int id = 0; id < SAVEAREA_MAX; id++) {
+    const properties_t *p = get_properties(id);
+    if (p && (p->_cal_status & CALSTAT_APPLY) && p->_cal_sweep_points >= 2)
+      pc_slots[pc_slot_count++] = p;
+  }
+}
+
+int dipstick_pc_apply_cal(uint64_t hz, float s11[2], float s21[2]) {
+  const properties_t *best = NULL;
+  uint64_t best_span = UINT64_MAX;
+  for (int s = 0; s < pc_slot_count; s++) {
+    const properties_t *p = pc_slots[s];
+    if (hz < p->_cal_frequency0 || hz > p->_cal_frequency1) continue;
+    uint64_t span = p->_cal_frequency1 - p->_cal_frequency0;
+    if (!best || span < best_span || (span == best_span && (p->_cal_status & CALSTAT_ET) && !(best->_cal_status & CALSTAT_ET))) {
+      best = p;
+      best_span = span;
+    }
+  }
+  if (!best) return 0;
+  int n = best->_cal_sweep_points, i = 0;
+  float t = 0.0f;
+  if (n < 2 || hz <= best->_cal_frequency0) {
+    i = 0;
+  } else if (hz >= best->_cal_frequency1) {
+    i = n - 2; t = 1.0f;
+  } else {
+    uint64_t span = best->_cal_frequency1 - best->_cal_frequency0;
+    uint64_t pos = (hz - best->_cal_frequency0) * (uint64_t)(n - 1);
+    i = (int)(pos / span);
+    t = (float)(pos % span) / (float)span;
+    if (i > n - 2) { i = n - 2; t = 1.0f; }
+  }
+  float c[3][2];
+  for (int k = 0; k < 3; k++)
+    for (int j = 0; j < 2; j++) {
+      float a = best->_cal_data[k][i][j], b = best->_cal_data[k][i + 1][j];
+      c[k][j] = a + (b - a) * t;
+    }
+  apply_error_term(s11, c);
+  if (best->_cal_status & CALSTAT_ET) {
+    float er = best->_cal_data[ETERM_ET][i][0] + (best->_cal_data[ETERM_ET][i + 1][0] - best->_cal_data[ETERM_ET][i][0]) * t;
+    float ei = best->_cal_data[ETERM_ET][i][1] + (best->_cal_data[ETERM_ET][i + 1][1] - best->_cal_data[ETERM_ET][i][1]) * t;
+    float re = s21[0] * er - s21[1] * ei;
+    s21[1] = s21[0] * ei + s21[1] * er;
+    s21[0] = re;
+  }
+  return 1;
+}

@@ -125,6 +125,11 @@ void usb_report(void);
 void usb_reconnect(void);
 int  usb_enumerating(void);
 void usb_take_line(void);
+int  usb_rx_avail(void);
+int  usb_rx_peek(void);
+int  usb_rx_get(void);
+void usb_tx_bytes(const uint8_t *data, int n);
 
 /* console.c */
 void console_line(char *line);
+void console_poll(void);

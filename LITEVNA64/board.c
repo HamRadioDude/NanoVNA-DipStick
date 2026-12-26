@@ -32,6 +32,7 @@ void lv_sleep_ms(uint32_t ms)
     while (lv_ms() - t0 < ms) ;
 }
 int lv_usb_busy(void) { return usb_enumerating(); }
+int lv_usb_rx_pending(void) { return usb_rx_avail() > 0; }
 
 /* ---------- start ---------- */
 #define MADCTL_UPRIGHT 0x48            /* MX + BGR: AetherVNA's landscape (0x28) turned a quarter turn */
@@ -56,6 +57,7 @@ int lv_init(void)
 _Static_assert(LV_WARN_CLIP == PF_CLIP && LV_WARN_WEAKREF == PF_LOWREF && LV_WARN_LOST == PF_MISSED, "board.h names the flags of aether/vna.h");
 void lv_sweep_begin(void) { vna_adc_init(); }
 void lv_set_averaging(int n) { sweep_cfg.avg = (uint8_t)n; }
+void lv_set_txpower(int p) { vna_set_txpower(p); }
 
 /* The sign of the imaginary part. AetherVNA tunes its local oscillator one IF above the stimulus,
  * for both signal sources (aether/vna.c: "exactly IF_HZ above"), so the phase of what it samples
