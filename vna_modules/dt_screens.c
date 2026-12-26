@@ -615,8 +615,13 @@ static void build_check(const dt_model_t *m) {
     else if (ts <= 2.0f)       { tag = "OK";   tc = T->text; }
     else                       { tag = "HIGH"; tc = T->warn; }
     dt_text(DT_W - 14, y + 26, &dt_font_big, tc, DT_RIGHT, tag);
+#ifdef DT_LITEVNA
+    dt_text(DT_W - 14, y + 56, &dt_font_small, T->text, DT_RIGHT, DT_ROUGH(m) ? "rough reading" : m->ref_label ? m->ref_label :   // text, not muted: muted is only 2:1 on the panel in NIGHT
+            ts <= 1.5f ? "under 1.5 : 1" : ts <= 2.0f ? "under 2 : 1" : "over 2 : 1");
+#else
     dt_text(DT_W - 14, y + 56, &dt_font_small, T->muted, DT_RIGHT, DT_ROUGH(m) ? "rough reading" : m->ref_label ? m->ref_label :
             ts <= 1.5f ? "under 1.5 : 1" : ts <= 2.0f ? "under 2 : 1" : "over 2 : 1");
+#endif
     if (m->stars && !(m->flags & DTM_FLAT)) rating(DT_W - 14, y + 75, 14, m->stars);
   }
   y += h;
