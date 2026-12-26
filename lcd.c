@@ -71,20 +71,32 @@ static bool spi_wait_sr(SPI_TypeDef *spi, uint32_t mask, uint32_t expected) {
 #endif
 
 // Custom display definition
+#if defined(NANOVNA_F303) && defined(SD_SPI_OVERCLOCK)
+// SPI1 is shared by the H4 LCD and SD card. APB2 doubles in this build for the SD card,
+// so double the LCD prescalers to keep its bus at the normal rate.
+#define LCD_SPI_DIV2            SPI_BR_DIV4
+#define LCD_SPI_DIV4            SPI_BR_DIV8
+#define LCD_SPI_DIV8            SPI_BR_DIV16
+#else
+#define LCD_SPI_DIV2            SPI_BR_DIV2
+#define LCD_SPI_DIV4            SPI_BR_DIV4
+#define LCD_SPI_DIV8            SPI_BR_DIV8
+#endif
+
 #if defined(LCD_DRIVER_ILI9341) || defined(LCD_DRIVER_ST7789)
  // Set SPI bus speed for LCD
- #define LCD_SPI_SPEED            SPI_BR_DIV2
+ #define LCD_SPI_SPEED            LCD_SPI_DIV2
  // Read speed, need more slow, not define if need use some as Tx speed
- #define ILI9341_SPI_RX_SPEED     SPI_BR_DIV2
+ #define ILI9341_SPI_RX_SPEED     LCD_SPI_DIV2
  // Read speed, need more slow, not define if need use some as Tx speed
- #define ST7789V_SPI_RX_SPEED     SPI_BR_DIV8
+ #define ST7789V_SPI_RX_SPEED     LCD_SPI_DIV8
  // Allow enable DMA for read display data (can not stable on full speed, on less speed slower)
  #define __USE_DISPLAY_DMA_RX__
 #elif defined(LCD_DRIVER_ST7796S)
  // Set SPI bus speed for LCD
- #define LCD_SPI_SPEED    SPI_BR_DIV2
+ #define LCD_SPI_SPEED    LCD_SPI_DIV2
  // Read speed, need more slow, not define if need use some as Tx speed
- #define LCD_SPI_RX_SPEED SPI_BR_DIV4
+ #define LCD_SPI_RX_SPEED LCD_SPI_DIV4
  // Allow enable DMA for read display data
  #define __USE_DISPLAY_DMA_RX__
 #endif
