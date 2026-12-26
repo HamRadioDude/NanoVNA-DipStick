@@ -321,7 +321,11 @@ static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
 
 static dt_model_t M;
 static char dt_cal_name[12];
+#ifdef DT_LITEVNA
+static char dt_multi_txt[DT_MULTI_MAX][24];     // Filter Check's "LoRa 868  870.00 MHz" is 21 bytes with its end; "ADS-B 1090  1.090 GHz" 22
+#else
 static char dt_multi_txt[DT_MULTI_MAX][20];
+#endif
 #ifdef DT_CAL_EVERYTHING
 static int dt_cal_row_slot(int i);
 #endif
