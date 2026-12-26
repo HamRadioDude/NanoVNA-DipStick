@@ -268,6 +268,10 @@ static THD_FUNCTION(Thread1, arg)
 #ifdef __DT_PART_B__
   dt_partb_check();               // H4: nothing of DipStick is drawn unless part B of the firmware is there
 #endif
+#ifdef __USE_SD_CARD__
+  // The first screen is drawn before SD initialization can block.
+  disk_initialize(0);
+#endif
 #ifdef __DT_UI__
   dt_ui_start();
 #endif
@@ -3508,14 +3512,6 @@ int main(void)
  * I2S Initialize
  */
   initI2S(rx_buffer, ARRAY_COUNT(rx_buffer) * sizeof(audio_sample_t) / sizeof(int16_t));
-
-/*
- * SD Card init (if inserted) allow fix issues
- * Some card after insert work in SDIO mode and can corrupt SPI exchange (need switch it to SPI)
- */
-#ifdef __USE_SD_CARD__
-  disk_initialize(0);
-#endif
 
 /*
  * I2C bus run on work speed
