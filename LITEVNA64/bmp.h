@@ -11,9 +11,10 @@
 #include <stdint.h>
 
 #define BMP_MAX_W 480                         /* widest screen the row buffer holds */
+#define BMP_MAX_H 480                         /* tallest one (one bit per row is kept) */
 typedef int (*bmp_write_fn)(void *ctx, uint32_t off, const void *p, uint32_t n);   /* 1 = written */
 
-/* Writes the header and a black picture of w x h pixels (16 bits, RGB565, bottom-up). 1 = ok. */
+/* Writes the header of a w x h picture (16 bits, RGB565, top-down, pixels from byte 512). What the panel does not draw is black. 1 = ok. */
 int  bmp_begin(bmp_write_fn wr, void *ctx, int w, int h);
 void bmp_win(int x0, int y0, int x1, int y1);        /* a window the panel is told to fill */
 void bmp_run(uint16_t c, uint32_t n);                /* n pixels of colour c into it, row by row */
