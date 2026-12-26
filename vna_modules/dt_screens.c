@@ -2098,8 +2098,11 @@ static void ch_best(const dt_model_t *m, int y, const char *label, bool eu_only)
   for (int i = 0; i < 40; i++) {
     float s = m->ch_swr[i / 8][i % 8];
     uint16_t f = m->ch_mhz[i / 8][i % 8];
-    if (s <= 0 || (eu_only && (f < 5725 || f > 5875))) continue;
-    int r = (int)(s * 100 + 0.5f), br = best < 0 ? 0 : (int)(m->ch_swr[best / 8][best % 8] * 100 + 0.5f);
+    if (!(s > 0) || (eu_only && (f < 5725 || f > 5875))) continue;
+    if (s > 99.99f) s = 99.99f;                      // an open port reads INFINITY: the worst, and a cast of it is undefined
+    float sb = best < 0 ? 0 : m->ch_swr[best / 8][best % 8];
+    if (sb > 99.99f) sb = 99.99f;
+    int r = (int)(s * 100 + 0.5f), br = (int)(sb * 100 + 0.5f);
     if (best < 0 || r < br) { best = i; same = 0; }
     else if (r == br) same++;                        // as good as the shown one, to the two decimals shown
   }
@@ -2110,7 +2113,7 @@ static void ch_best(const dt_model_t *m, int y, const char *label, bool eu_only)
   char *p = ch_name(b, m, best);
   if (same) { *p++ = ' '; *p++ = ' '; *p++ = '+'; p = dt_fmt_uint(p, (uint32_t)same); *p = 0; }   // "+1": one more as good
   dt_text(100, y + 2, &dt_font_bodyb, T->strong, DT_LEFT, dt_strdup(b));
-  dt_fmt_fixed(b, s, 2);
+  if (s < 9.995f) dt_fmt_fixed(b, s, 2); else { b[0] = 'H'; b[1] = 'I'; b[2] = 0; }   // as the cells below
   dt_text(DT_W - 14, y + 2, &dt_font_bodyb, ch_color(s), DT_RIGHT, dt_strdup(b));
 }
 
