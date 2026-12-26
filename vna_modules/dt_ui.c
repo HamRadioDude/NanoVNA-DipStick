@@ -2403,6 +2403,14 @@ static void dt_filter_measure(void) {
                 U.fl.type == DT_FILT_HIGH ? bl >= U.fl.f_lo :
                 U.fl.type == DT_FILT_NOTCH ? bh >= U.fl.f_lo && bl <= U.fl.f_hi :
                                              bl >= U.fl.f_lo && bh <= U.fl.f_hi;
+#ifdef DT_LITEVNA
+  // Not all of the band is inside, but some of it is: 2, "partly" (a 433 MHz filter on 70cm, 430 to 440)
+  if (!U.fl_inside && (U.fl.type == DT_FILT_LOW || U.fl.type == DT_FILT_HIGH || U.fl.type == DT_FILT_BAND))
+    if (U.fl.type == DT_FILT_LOW ? bl < U.fl.f_hi : U.fl.type == DT_FILT_HIGH ? bh > U.fl.f_lo : bh >= U.fl.f_lo && bl <= U.fl.f_hi) U.fl_inside = 2;
+  // A notch that does not touch the band, but the band is still more than 3 dB under the best the filter
+  // does (a module with a loss of its own): 3, so it does not say PASSES beside a big loss
+  if (!U.fl_inside && U.fl.type == DT_FILT_NOTCH && U.fl_loss < U.fl.peak_db - 3.0f) U.fl_inside = 3;
+#endif
   U.fl_busy = 0; U.fl_state = 1; U.fl_bl = bl; U.fl_bh = bh;
   last_button = 0;
   dt_select_band(dt_band);                         // the band again as Antenna Check has it
