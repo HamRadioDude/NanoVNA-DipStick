@@ -327,7 +327,11 @@ static DTAPI_FILE_CODE void dtapi_file_handle_get(const dtapi_file_frame_t *requ
     dtapi_file_nak(request_sequence, request_offset, dtapi_file_map_result(result));
     return;
   }
-  if ((info.fattrib & AM_DIR) || info.fsize > UINT32_MAX || request_offset > info.fsize) {
+  if (info.fattrib & AM_DIR) {
+    dtapi_file_nak(request_sequence, request_offset, DTAPI_FILE_ERR_IS_DIRECTORY);
+    return;
+  }
+  if (info.fsize > UINT32_MAX || request_offset > info.fsize) {
     dtapi_file_nak(request_sequence, request_offset, DTAPI_FILE_ERR_SIZE);
     return;
   }
@@ -382,7 +386,7 @@ static DTAPI_FILE_CODE void dtapi_file_handle_put_begin(const dtapi_file_frame_t
   FRESULT target_result = sd_manager_stat(target, &info);
   bool exists = target_result == FR_OK;
   if (exists && (info.fattrib & AM_DIR)) {
-    dtapi_file_nak(request->sequence, request->offset, DTAPI_FILE_ERR_PATH);
+    dtapi_file_nak(request->sequence, request->offset, DTAPI_FILE_ERR_IS_DIRECTORY);
     return;
   }
   if (!exists && target_result != FR_NO_FILE) {
@@ -528,6 +532,56 @@ static DTAPI_FILE_CODE void dtapi_file_handle_put_end(const dtapi_file_frame_t *
   dtapi_file_ack(request->sequence, request->offset);
 }
 
+static DTAPI_FILE_CODE void dtapi_file_handle_delete(const dtapi_file_frame_t *request) {
+  dtapi_file_error_t request_error =
+      dtapi_file_path_request_error(request, DTAPI_FILE_OP_DELETE);
+  if (request_error != DTAPI_FILE_ERR_OK) {
+    dtapi_file_nak(request->sequence, request->offset, request_error);
+    return;
+  }
+  char path[DTAPI_FILE_PATH_MAX + 1U];
+  if (!dtapi_file_path(request->payload, request->payload_length, path, false)) {
+    dtapi_file_nak(request->sequence, request->offset, DTAPI_FILE_ERR_PATH);
+    return;
+  }
+  FILINFO info;
+  FRESULT result = sd_manager_stat(path, &info);
+  if (result != FR_OK) {
+    dtapi_file_nak(request->sequence, request->offset, dtapi_file_map_result(result));
+    return;
+  }
+  if (info.fattrib & AM_DIR) {
+    dtapi_file_nak(request->sequence, request->offset, DTAPI_FILE_ERR_IS_DIRECTORY);
+    return;
+  }
+  result = sd_manager_delete(path);
+  if (result != FR_OK) {
+    dtapi_file_nak(request->sequence, request->offset, dtapi_file_map_result(result));
+    return;
+  }
+  dtapi_file_ack(request->sequence, request->offset);
+}
+
+static DTAPI_FILE_CODE void dtapi_file_handle_mkdir(const dtapi_file_frame_t *request) {
+  dtapi_file_error_t request_error =
+      dtapi_file_path_request_error(request, DTAPI_FILE_OP_MKDIR);
+  if (request_error != DTAPI_FILE_ERR_OK) {
+    dtapi_file_nak(request->sequence, request->offset, request_error);
+    return;
+  }
+  char path[DTAPI_FILE_PATH_MAX + 1U];
+  if (!dtapi_file_path(request->payload, request->payload_length, path, false)) {
+    dtapi_file_nak(request->sequence, request->offset, DTAPI_FILE_ERR_PATH);
+    return;
+  }
+  FRESULT result = sd_manager_mkdir(path);
+  if (result != FR_OK) {
+    dtapi_file_nak(request->sequence, request->offset, dtapi_file_map_result(result));
+    return;
+  }
+  dtapi_file_ack(request->sequence, request->offset);
+}
+
 static DTAPI_FILE_CODE void dtapi_file_handle(const dtapi_file_frame_t *request) {
   if (upload_active && request->operation != DTAPI_FILE_OP_PUT_DATA &&
       request->operation != DTAPI_FILE_OP_PUT_BEGIN && request->operation != DTAPI_FILE_OP_PUT_END &&
@@ -563,6 +617,12 @@ static DTAPI_FILE_CODE void dtapi_file_handle(const dtapi_file_frame_t *request)
       dtapi_file_ack(request->sequence, request->offset);
       upload_active = false;
       return;
+    case DTAPI_FILE_OP_DELETE:
+      dtapi_file_handle_delete(request);
+      break;
+    case DTAPI_FILE_OP_MKDIR:
+      dtapi_file_handle_mkdir(request);
+      break;
     default:
       dtapi_file_nak(request->sequence, request->offset, DTAPI_FILE_ERR_ARGUMENT);
       break;

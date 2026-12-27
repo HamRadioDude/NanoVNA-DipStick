@@ -290,6 +290,8 @@ is 128 bytes, the largest encoded frame is 140 bytes before the delimiter
 | `0x05` | `PUT_DATA` |
 | `0x06` | `PUT_END` |
 | `0x07` | `ABORT` |
+| `0x08` | `DELETE` |
+| `0x09` | `MKDIR` |
 | `0x80` | `ACK` |
 | `0x81` | `NAK` |
 | `0x82` | `DATA` |
@@ -306,12 +308,13 @@ below defines metadata. A `NAK` has one payload byte containing the error code:
 | 3 | Invalid size or out-of-range offset |
 | 4 | Wrong sequence or offset |
 | 5 | Invalid or missing path |
-| 6 | Target exists and overwrite was not allowed |
+| 6 | Target already exists or overwrite was not allowed |
 | 7 | Busy or staging-name collision |
 | 8 | SD I/O or finalization failure |
 | 9 | No active upload/session state |
 | 10 | Timeout |
 | 11 | Value exceeds a protocol/filesystem limit |
+| 12 | Path names a directory where a file is required |
 
 For `DATA` replies, the receiver must acknowledge each block with an `ACK`
 whose sequence and offset exactly match that `DATA` frame and whose payload is
@@ -339,6 +342,8 @@ the root directory.
 | `LIST` | Payload is a directory path (empty for root); offset is the first entry index; sequence may be any value. | One `DATA` per entry: offset is the entry index; payload is attributes (1 byte), size (4-byte LE), then the entry name. Acknowledge each entry. Completion is an empty `ACK` with the request sequence and offset equal to the next entry index. |
 | `STAT` | Payload is a non-empty path; offset must be zero. | `ACK` with request sequence, offset zero, and payload `[attributes:1][size:u32le]`. |
 | `GET` | Payload is a file path; offset is the first byte to read. | Initial `ACK` has request sequence, offset equal to total file size, and payload `[0]`. Then `DATA` frames contain at most 128 file bytes, with offset equal to the first byte in that block and sequence starting at request sequence + 1. After the last block is acknowledged, completion is an empty `ACK` at EOF with the next sequence. Starting at EOF returns metadata and an empty completion ACK without data. |
+| `DELETE` | Sequence must be 1; offset must be zero; payload is a non-empty file path. | Empty `ACK` echoes the request sequence and offset after deletion. Directories are not deleted; a directory path returns `NAK` code 12. |
+| `MKDIR` | Sequence must be 1; offset must be zero; payload is a non-empty directory path. Its parent directory must already exist. | Empty `ACK` echoes the request sequence and offset after creating the directory. An existing path returns `NAK` code 6. |
 | `PUT_BEGIN` | Sequence must be zero; offset is the expected total file length; payload is `[overwrite:1][path bytes]`, where overwrite is 0 or 1. | Empty `ACK` with sequence zero and offset equal to the expected length. Repeating the same begin request for the active upload returns the same `ACK`. Existing targets are rejected unless overwrite is explicitly 1. |
 | `PUT_DATA` | Sequence starts at 1 and must be consecutive; offset must equal bytes already written; payload contains 1–128 file bytes. | Empty `ACK` echoes the block sequence and starting offset after a successful write. An exact retransmission of the immediately previous block is acknowledged without writing it again. |
 | `PUT_END` | Empty payload; sequence is the next expected upload sequence; offset and actual staged-file length must both equal the declared total length. | Empty `ACK` after the staged file is published at the target path. A repeated matching `PUT_END` is acknowledged again. A bad order/length, SD error, or failed finalization does not report completion and discards the staging file when safe. |

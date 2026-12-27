@@ -120,6 +120,44 @@ int main(void) {
         dtapi_file_frame_encode(&frame, wire, sizeof(wire), &wire_length) == DTAPI_FILE_CODEC_OK &&
         dtapi_file_frame_decode(wire, wire_length, &decoded) == DTAPI_FILE_CODEC_OK &&
         decoded.operation == DTAPI_FILE_OP_ABORT && decoded.payload_length == 0U);
+
+  check("DELETE operation uses wire code 0x08", DTAPI_FILE_OP_DELETE == 0x08U);
+  check("MKDIR operation uses wire code 0x09", DTAPI_FILE_OP_MKDIR == 0x09U);
+  check("is-directory error uses wire code 12", DTAPI_FILE_ERR_IS_DIRECTORY == 12U);
+  frame.operation = DTAPI_FILE_OP_DELETE;
+  frame.sequence = 1U;
+  frame.offset = 0U;
+  frame.payload_length = 7U;
+  memcpy(frame.payload, "old.bin", frame.payload_length);
+  check("DELETE path request is accepted",
+        dtapi_file_path_request_error(&frame, DTAPI_FILE_OP_DELETE) == DTAPI_FILE_ERR_OK);
+  check("DELETE path request round-trips with its wire code",
+        dtapi_file_frame_encode(&frame, wire, sizeof(wire), &wire_length) == DTAPI_FILE_CODEC_OK &&
+        dtapi_file_frame_decode(wire, wire_length, &decoded) == DTAPI_FILE_CODEC_OK &&
+        decoded.operation == DTAPI_FILE_OP_DELETE && decoded.sequence == 1U &&
+        decoded.offset == 0U && decoded.payload_length == frame.payload_length &&
+        memcmp(decoded.payload, frame.payload, frame.payload_length) == 0);
+  frame.sequence = 0U;
+  check("path operation rejects an unexpected sequence",
+        dtapi_file_path_request_error(&frame, DTAPI_FILE_OP_DELETE) == DTAPI_FILE_ERR_STATE);
+  frame.sequence = 1U;
+  frame.offset = 1U;
+  check("path operation rejects a nonzero offset",
+        dtapi_file_path_request_error(&frame, DTAPI_FILE_OP_DELETE) == DTAPI_FILE_ERR_STATE);
+  frame.operation = DTAPI_FILE_OP_MKDIR;
+  frame.offset = 0U;
+  frame.payload_length = 0U;
+  check("path operation rejects an empty path",
+        dtapi_file_path_request_error(&frame, DTAPI_FILE_OP_MKDIR) == DTAPI_FILE_ERR_PATH);
+  frame.payload_length = 7U;
+  check("MKDIR path request is accepted",
+        dtapi_file_path_request_error(&frame, DTAPI_FILE_OP_MKDIR) == DTAPI_FILE_ERR_OK);
+  check("MKDIR path request round-trips with its wire code",
+        dtapi_file_frame_encode(&frame, wire, sizeof(wire), &wire_length) == DTAPI_FILE_CODEC_OK &&
+        dtapi_file_frame_decode(wire, wire_length, &decoded) == DTAPI_FILE_CODEC_OK &&
+        decoded.operation == DTAPI_FILE_OP_MKDIR && decoded.sequence == 1U &&
+        decoded.offset == 0U && decoded.payload_length == frame.payload_length &&
+        memcmp(decoded.payload, frame.payload, frame.payload_length) == 0);
   check("insufficient output capacity is reported",
         dtapi_file_frame_encode(&frame, wire, 1U, &wire_length) ==
             DTAPI_FILE_CODEC_NO_SPACE);

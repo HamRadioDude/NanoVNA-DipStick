@@ -92,6 +92,8 @@ typedef enum {
   DTAPI_FILE_OP_PUT_DATA,
   DTAPI_FILE_OP_PUT_END,
   DTAPI_FILE_OP_ABORT,
+  DTAPI_FILE_OP_DELETE,
+  DTAPI_FILE_OP_MKDIR,
   DTAPI_FILE_OP_ACK = 0x80,
   DTAPI_FILE_OP_NAK = 0x81,
   DTAPI_FILE_OP_DATA = 0x82
@@ -117,7 +119,8 @@ typedef enum {
   DTAPI_FILE_ERR_IO,
   DTAPI_FILE_ERR_STATE,
   DTAPI_FILE_ERR_TIMEOUT,
-  DTAPI_FILE_ERR_TOO_LARGE
+  DTAPI_FILE_ERR_TOO_LARGE,
+  DTAPI_FILE_ERR_IS_DIRECTORY
 } dtapi_file_error_t;
 
 typedef struct {
@@ -127,6 +130,18 @@ typedef struct {
   uint16_t payload_length;
   uint8_t payload[DTAPI_FILE_MAX_PAYLOAD];
 } dtapi_file_frame_t;
+
+static inline dtapi_file_error_t dtapi_file_path_request_error(
+    const dtapi_file_frame_t *frame, dtapi_file_operation_t operation) {
+  if (frame == NULL || (operation != DTAPI_FILE_OP_DELETE &&
+                        operation != DTAPI_FILE_OP_MKDIR) ||
+      frame->operation != (uint8_t)operation ||
+      frame->payload_length > DTAPI_FILE_MAX_PAYLOAD)
+    return DTAPI_FILE_ERR_ARGUMENT;
+  if (frame->sequence != 1U || frame->offset != 0U)
+    return DTAPI_FILE_ERR_STATE;
+  return frame->payload_length ? DTAPI_FILE_ERR_OK : DTAPI_FILE_ERR_PATH;
+}
 
 typedef enum {
   DTAPI_FILE_BLOCK_ACCEPT,

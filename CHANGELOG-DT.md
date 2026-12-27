@@ -7,11 +7,12 @@
 - **Optional DTAPI SD file transfer.** H4/F303 builds made with
   `make TARGET=F303 DTAPI=1 SD_ASSETS=1` advertise `files` through `dtapi caps`.
   The `dtapi file` command starts a separate binary session for listing,
-  downloading, and uploading files on the SD card. Uploads are staged and
-  published only after the declared length is validated; overwriting requires
-  explicit permission. This feature is not part of the published DT-2.01
-  image. See the [DTAPI reference](docs/DTAPI.md#sd-file-transfer) for the
-  protocol and build limitations.
+  downloading, uploading, and deleting files, and creating directories on the
+  SD card. Uploads are staged and published only after the declared length is
+  validated; overwriting requires explicit permission. This feature is not part
+  of the published DT-2.01 image. See the
+  [DTAPI reference](docs/DTAPI.md#sd-file-transfer) for the protocol and build
+  limitations.
 
 ## DT-2.01 (4" NanoVNA-H4)
 DT-2.0 with a simpler Choke Check. Nothing else is changed, and an update keeps
