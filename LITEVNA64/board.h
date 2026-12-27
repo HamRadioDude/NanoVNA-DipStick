@@ -30,6 +30,9 @@ int  lv_usb_busy(void);                /* a computer is setting up the USB link:
 
 /* Raw reflection at hz (test port / reference). 0 = good, > 0 = measured with
  * a warning (clipping, weak reference), < 0 = no reading (re, im are 0). */
+#define LV_WARN_CLIP   1               /* the ADC clipped (aether/vna.h PF_CLIP) */
+#define LV_WARN_WEAKREF 2              /* the reference was weak, under 20 counts (PF_LOWREF) */
+#define LV_WARN_LOST   8               /* conversions lost in every retry (PF_MISSED) */
 int  lv_measure_s11(uint64_t hz, float *re, float *im);
 int  lv_measure_s11_s21(uint64_t hz, float *re, float *im, float *tre, float *tim);   /* PORT 2 as well: one IF segment more */
 void lv_sweep_begin(void);

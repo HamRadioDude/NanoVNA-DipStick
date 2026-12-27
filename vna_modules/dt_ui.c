@@ -1015,6 +1015,9 @@ static void dt_build_model(void) {
       M.cal_thru = 1;
       // After the three steps it can be skipped. Opened from a PORT 2 screen there is nothing to
       // skip: the way out is one step back, and says so
+#ifdef DT_LITEVNA
+      if (U.cal_warn == 9 && !U.cal_busy) { dt_set_keys(U.thru_ret ? "BACK" : "SKIP", "USE IT", "MEASURE AGAIN", NULL); break; }
+#endif
       dt_set_keys(U.thru_ret ? "BACK" : "SKIP", U.cal_busy ? "MEASURING" : U.cal_warn ? "MEASURE AGAIN" : "MEASURE", NULL, NULL);
       break;
     }
@@ -2343,12 +2346,29 @@ static void dt_thru_skip(void) {
   load_properties(U.thru_slot);                    // the calibration as it was saved
   dt_thru_leave();
 }
+#ifdef DT_LITEVNA
+// The reading is stored: the calibration is saved with the THRU step, and on to what comes next
+static void dt_thru_store(void) {
+  cal_done();
+  dt_cal_repair();
+  U.cal_save_bad = caldata_save(U.thru_slot) != 0 || !caldata_verify(U.thru_slot);
+  if (U.cal_save_bad) U.thru_ret = 0;              // flash did not keep it: the end of the steps says so
+  dt_thru_leave();
+}
+#endif
 static void dt_thru_measure(void) {
   U.cal_busy = 1; U.cal_warn = 0;
   dt_render();                                     // show "measuring" first
   last_button = 0;
+#ifdef DT_LITEVNA
+  thru_unread = thru_warned = 0;
+#endif
   cal_collect(CAL_THRU);
   U.cal_busy = 0;
+#ifdef DT_LITEVNA
+  // A point that could not be read is not made up from the one before it: the step fails and nothing is kept
+  if (thru_unread) { dt_thru_arm(); U.cal_warn = 8; U.dirty = true; return; }
+#endif
   // PORT 2 hears next to nothing: the cable is not on both ports. Judged against the reflection
   // tracking term, which is as large as an OPEN reads on this unit at this frequency, so a weak
   // generator (above 900 MHz) is not taken for a missing cable.
@@ -2358,11 +2378,17 @@ static void dt_thru_measure(void) {
     if (t[0] * t[0] + t[1] * t[1] < 1e-3f * (e[0] * e[0] + e[1] * e[1])) weak++;
   }
   if (weak > n / 2) { dt_thru_arm(); U.cal_warn = 6; U.dirty = true; return; }   // not kept
+#ifdef DT_LITEVNA
+  // Clipped, or a weak reference, at any point: it is said before the reading is stored, and USE IT keeps it
+  if (thru_warned) { U.cal_warn = 9; U.dirty = true; return; }
+  dt_thru_store();
+#else
   cal_done();
   dt_cal_repair();
   U.cal_save_bad = caldata_save(U.thru_slot) != 0 || !caldata_verify(U.thru_slot);
   if (U.cal_save_bad) U.thru_ret = 0;              // flash did not keep it: the end of the steps says so
   dt_thru_leave();
+#endif
 }
 
 // What a PORT 2 screen cannot work without: the THRU step, or first a calibration for the band
@@ -3323,6 +3349,9 @@ static void dt_key(int k) {
   case V_CAL_STEP:
     if (U.cal_busy) break;
 #ifdef DT_S21
+#ifdef DT_LITEVNA
+    if (U.cal_step == 3 && k == 1 && U.cal_warn == 9) { dt_thru_store(); break; }   // SKIP, USE IT, MEASURE AGAIN
+#endif
     if (U.cal_step == 3) { if (k == 0) dt_thru_skip(); else dt_thru_measure(); break; }   // SKIP, MEASURE
 #endif
     if (k == 0) dt_back();
