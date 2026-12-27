@@ -1084,7 +1084,7 @@ static void dt_build_model(void) {
     M.items[S_SCREEN].label = "Screen";             M.items[S_SCREEN].value = (DT_CFG_FLAGS & DT_FLAG_ROT_ALT) ? "Flipped" : "Ports on top";
 #endif
     M.items[S_JOG].label = "Jog direction";         M.items[S_JOG].value = (DT_CFG_FLAGS & DT_FLAG_JOG_REV) ? "Reversed" : "Normal";
-#ifdef DT_FV2
+#if defined(DT_FV2) || defined(DT_LITEVNA)      // both run the calibration upright, with three crosses
     M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "3 crosses";
 #else
     M.items[S_TOUCH].label = "Touch calibration";   M.items[S_TOUCH].value = "landscape";
