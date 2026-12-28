@@ -288,11 +288,15 @@ static THD_FUNCTION(Thread1, arg)
     // Run Shell command in sweep thread
     while (shell_function) {
       shell_function(shell_nargs - 1, &shell_args[1]);
-      osalSysLock();
+#ifdef __DT_LITE__                                   // the handoff under the lock (#198): Lite only for now, so the
+      osalSysLock();                                 // other models' files stay as released. The H4 is weighed with #441
+#endif
       shell_function = 0;
       osalThreadDequeueNextI(&shell_thread, MSG_OK);
+#ifdef __DT_LITE__
       osalOsRescheduleS();
       osalSysUnlock();
+#endif
     }
 #if defined(__DT_UI__) && defined(NANOVNA_F303)
     // A PC program's `scan` leaves sweeping paused on its own frequencies, and only `resume`
@@ -3488,11 +3492,15 @@ static void VNAShell_executeLine(char *line)
     if (scp->flags & CMD_BREAK_SWEEP) operation_requested|=OP_CONSOLE;
     // Add function for run on sweep end or on break sweep
     if (cmd_flag & CMD_WAIT_MUTEX) {
+#ifdef __DT_LITE__                                   // under the lock on Lite (#198), as in Thread1
       osalSysLock();
+#endif
       shell_function = scp->sc_function;
       // Wait execute command in sweep thread
       osalThreadEnqueueTimeoutS(&shell_thread, TIME_INFINITE);
+#ifdef __DT_LITE__
       osalSysUnlock();
+#endif
 //      do {
 //        chThdSleepMilliseconds(10);
 //      } while (shell_function);
