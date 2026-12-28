@@ -3,21 +3,35 @@
 DipStick makes a NanoVNA easy to use: hold it with the connectors on top, pick
 a band, and read one big number. It is free.
 
+**This page is DipStick's only official home.** There is no official DipStick page,
+group or account on Facebook, X (Twitter), Discord, Reddit or anywhere else. Dude
+Tested's own places are this GitHub account, the
+[Dude Tested channel on YouTube](https://www.youtube.com/@DudeTested),
+[hamradiodude.com](https://hamradiodude.com) and
+[Buy Me a Coffee](https://buymeacoffee.com/hamradiodude). Anyone elsewhere who says
+they are Dude Tested, or that they speak for the project, is not. The firmware comes
+from this page's [Releases](../../releases), and support happens in its
+[Issues](../../issues). Community tools named on this page, such as the browser
+installer at nanovna-dipstick.com, are run by their own authors.
+
 ## Start here
 
 ### 1. Find your unit
 
-| Your unit | Does DipStick run on it? | What to do |
-|---|---|---|
-| **NanoVNA-H4** (4" screen) | **Yes** | [Install it on an H4](#install) |
-| **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
-| **NanoVNA-F V2** | Yes, but still experimental | [Read this first](#other-hardware-nanovna-f-v2-experimental) |
-| **NanoVNA-F V3** | Yes, but still experimental | [Read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
-| **NanoVNA-F** (the original) or **DeepVNA 101** | Yes, but still experimental | [Read this first](#other-hardware-the-original-nanovna-f-experimental) |
-| **SAA-2N** (NanoVNA V2_2) | Yes, from another author | [Go to ukbodypilot's page](https://github.com/ukbodypilot/NanoVNA-V2-DipStick) |
-| **LiteVNA 64** | Not yet. It is being worked on | [Follow it here](../../issues/25) |
-| **NanoVNA-H4 PLUS** | Not yet | [Follow it here](../../issues/223) |
-| Anything else | No | |
+| Your unit | Does DipStick run on it? | Newest build | What to do |
+|---|---|---|---|
+| **NanoVNA-H4** (4" screen) | **Yes** | [DT-2.01](../../releases/tag/DT-2.01) | [Install it on an H4](#install) |
+| **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Lite 0.18](../../releases/tag/lite-0.18). In testing: [0.19 test 1](../../releases/tag/lite-0.19-test1), fixes for two freezes and a safer installer, installed on one real unit so far | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
+| **NanoVNA-F V2** | Yes | Rev.D: [2.0](../../releases/tag/fv2-2.0). Rev.C: [2.0](../../releases/tag/fv2-revc-2.0) | [Read this first](#other-hardware-nanovna-f-v2-experimental) |
+| **NanoVNA-F V3** | Yes. Two V3s have passed it; nobody on the project owns one | [2.0](../../releases/tag/fv3-2.0) | [Read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
+| **NanoVNA-F** (the original) or **DeepVNA 101** | Yes, but still experimental | [V0.2](../../releases/tag/f-0.2). In testing for the DeepVNA 101: [V0.5 test 6](../../releases/tag/deepvna-0.5-test6). Three keys and left and right do nothing? [V0.3 test 1](../../releases/tag/f-0.3-test1) | [Read this first](#other-hardware-the-original-nanovna-f-experimental) |
+| **SAA-2N** (NanoVNA V2_2) | Yes, ukbodypilot's port, released here | [2.0](../../releases/tag/saa2n-2.0) | [Read this first](#other-hardware-nanovna-v2_2-saa-2n) |
+| **LiteVNA 64** | Yes. Three units have passed it; nobody on the project owns one | [2.0](../../releases/tag/litevna64-2.0). In testing: [2.1 test 3](../../releases/tag/litevna64-2.1-test3), to 6.3 GHz | [Read this first](../../releases/tag/litevna64-2.0) |
+| **NanoVNA-H4 PLUS** | In testing. Two units report the dial and the colors working | [DT-2.01 test 1](../../releases/tag/h4plus-2.01-test1), with the dial working. Not the regular H4 file | [Follow it here](../../issues/223) |
+| Anything else | No | | |
+
+DipStick 2.0 (the PORT 2 screens and Custom range) is released on the H4, the NanoVNA-F V2 (Rev.D and Rev.C), the NanoVNA-F V3, the LiteVNA 64 and the SAA-2N.
+On the other units it is in testing or not built yet.
 
 Not sure which one you have? The name is printed on the back of the unit, and
 it shows on the screen when you switch on. The
@@ -29,13 +43,23 @@ On a Windows PC it is three steps, and it makes a backup first, so you can go
 back to what you had:
 
 1. Download the kit for your unit:
-   [the H4 kit](../../releases/download/DT-1.17/DipStick-H4-DT-1.17-Windows-kit.zip) or
-   [the 2.8" H kit](../../releases/download/lite-0.16/DipStick-Lite-0.16-Windows-kit.zip).
+   [the H4 kit](../../releases/download/DT-2.01/DipStick-H4-DT-2.01-Windows-kit.zip) or
+   [the 2.8" H kit](../../releases/download/lite-0.18/DipStick-Lite-0.18-Windows-kit.zip).
 2. Unzip the folder.
 3. Double-click `install.bat` and follow the screen.
 
 On a Mac or on Linux, follow [Install](#install). You do not need a GitHub
 account for any of this.
+
+**Or install from your browser** at
+[nanovna-dipstick.com](https://nanovna-dipstick.com). On an H4 or a 2.8" H it
+saves a backup of the unit first, then installs the same release files, from
+Chrome or Edge on a computer. On Windows the browser needs the WinUSB driver:
+run [Zadig](https://zadig.akeo.ie/), pick "STM32 BOOTLOADER", choose WinUSB,
+then Install Driver. A USB 2 hub helps if the computer has trouble finding the
+unit. For the NanoVNA-F V2 it gives you the `update.bin` file and walks you
+through copying it. The site is by RaveOfTheWaves, is not part of this project,
+and is still in beta.
 
 ### 3. Learn it
 
@@ -45,6 +69,11 @@ account for any of this.
   [NanoVNA-F V2](doc/DipStick-FV2-User-Manual.pdf).
 - The videos are on [Dude Tested on YouTube](https://www.youtube.com/@DudeTested).
 - Quick answers are in the [FAQ](FAQ.md).
+- Try it without a NanoVNA: the [interactive demo](https://nanovna-dipstick.com/demo/)
+  runs DipStick's own code in your browser, on a simulated H4, 2.8" H or F V2.
+- Works well alongside: [DipDesk](https://github.com/myqrplife/DipDesk) by myqrplife, an
+  independent desktop app for Windows and Linux in DipStick's style. It is not made by this
+  project, so questions about it go to its repository.
 
 ### Stuck, or found a problem?
 
@@ -64,13 +93,14 @@ everything works counts as much as a bug report.
 
 | If you own | This would help | Report it on |
 |---|---|---|
-| An H4 | Try [DT-2.0 test 6](../../releases/tag/DT-2.0-test6). Or try an SD card formatted exFAT on the [DT-1.17.1 test file](../../releases/tag/DT-1.17.1-test1) | [#147](../../issues/147), [#277](../../issues/277) |
-| A 2.8" H | Try [Lite 0.17 test 1](../../releases/tag/lite-0.17-test1) | [#218](../../issues/218) |
-| A NanoVNA-F V2 with a Rev.C or C3 board | Tell us your screen ID and run a test file | [#214](../../issues/214), [#240](../../issues/240) |
-| A NanoVNA-F V3 | Run [V0.2](../../releases/tag/fv3-0.2) and say what works | [#53](../../issues/53) |
-| An original NanoVNA-F or a DeepVNA 101 | Try [V0.2 test 5](../../releases/tag/f-0.2-test5), above all on hardware 3.1 with bootloader v2.0.1 | [#52](../../issues/52) |
-| A LiteVNA 64 | Say which hardware version you have. eriksalo's port is in review ([#150](../../pull/150)) | [#25](../../issues/25) |
-| An H4 PLUS | Say you would run a test file when there is one | [#223](../../issues/223) |
+| An H4 | Install [DT-2.01](../../releases/tag/DT-2.01) and say how it goes, good or bad. Choke Check on 6m and 2m is the new part | [#147](../../issues/147) |
+| A 2.8" H | Try [Lite 0.19 test 1](../../releases/tag/lite-0.19-test1) and say what works: the install itself on Windows, power-on, and a PC program over USB. It has not run on a unit yet | [#268](../../issues/268), [#198](../../issues/198) |
+| A NanoVNA-F V2 with a Rev.D board | [2.0](../../releases/tag/fv2-2.0) is released. Both full passes are on screen 00 40 00, so a report from a board with another screen number is the most useful | [#187](../../issues/187) |
+| A NanoVNA-F V2 with a Rev.C or C3 board | [Rev.C 2.0](../../releases/tag/fv2-revc-2.0) is released. Reports are still welcome, with your screen ID | [#187](../../issues/187) |
+| A NanoVNA-F V3 | [2.0](../../releases/tag/fv3-2.0) is released, with the PORT 2 screens. Only LMX-type V3s have reported so far: a MAX-type report is welcome | A [new issue](../../issues/new/choose) |
+| An original NanoVNA-F or a DeepVNA 101 | Run [V0.2](../../releases/tag/f-0.2) and say what works. On a DeepVNA 101, try [V0.5 test 6](../../releases/tag/deepvna-0.5-test6), inksmudge16's port with the PORT 2 screens. Left and right keys dead on a three-key unit? Try [V0.3 test 1](../../releases/tag/f-0.3-test1) and report on [#339](../../issues/339). Colors inverted? Run the [check file](../../releases/tag/f-check-1) | [#52](../../issues/52) |
+| A LiteVNA 64 | [2.0](../../releases/tag/litevna64-2.0) is released, with the PORT 2 screens. Read its warning about going back to the stock firmware first. Reports on Filter Check and Choke Check are welcome. [2.1 test 3](../../releases/tag/litevna64-2.1-test3) adds tuning to 6.3 GHz and thirteen fixes, and needs units to run it | [#25](../../issues/25) |
+| An H4 PLUS | Run [DT-2.01 test 1](../../releases/tag/h4plus-2.01-test1), ceotjoe's work for the dial, and say what works: the dial, colors, touch, the battery reading against a meter, a calibration | [#322](../../pull/322) |
 
 How to report a test, in plain steps: [RELEASING.md](RELEASING.md).
 
@@ -86,20 +116,23 @@ an arrow pointing at the right connector.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: [DT-1.17](../../releases/tag/DT-1.17)** (tested on real H4s, hardware 4.2, 4.3_MS and 4.4_ZK). Test
+**Current version: [DT-2.01](../../releases/tag/DT-2.01)** (DT-2.0, tested on real H4s, with a simpler Choke Check). Test
 builds are on the Releases page as pre-releases; each one's notes say
 how far it has been tested, and [RELEASING.md](RELEASING.md) says how to
 report that one works. What's new in each version is in
 [CHANGELOG-DT.md](CHANGELOG-DT.md).
 
-**Project status:** the H4 file is full, so the next version reworks where the
-firmware and the calibrations are stored to make room for new features. Bug
-fixes and test reports are welcome. Details: [issue #147](../../issues/147).
+**New in DT-2.01:** Choke Check has no JIG key any more. On 6m and 2m, MEASURE
+walks you through the two lead readings itself, and each theme has its own
+colors for good, okay and not effective.
 
-**Fixed in DT-1.17:** installing DT-1.16 over the stock firmware erased the
-factory calibration ([issue #127](../../issues/127)). If that happened to you
-and you kept the backup from the install steps, flash the backup, then
-DT-1.17, and the calibration is imported.
+**New in DT-2.0:** a Custom range for any frequency the band lists do not
+have, the PORT 2 screens (Loss / Gain, Filter Check and Choke Check),
+Everything, one rough calibration from 1.5 to 1000 MHz for the gaps between
+the ranges, and a mark on the Smith and R + jX charts where the antenna is
+resonant. The firmware is now in two parts, which made the room for them,
+so **the H4 file is a `.dfu` or a `.hex`, never a `.bin`**. An update from
+DT-1.x keeps your calibrations, saved results and settings.
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
 with annotated pictures of every screen.
@@ -122,15 +155,15 @@ DipStick's antenna tools on it: Antenna Check, Tune Mode, SWR Chart, Cable
 Check, Coax Test and the calibration wizard, in portrait with the ports on top,
 in DipStick's smooth fonts.
 
-**Current version: [Lite 0.16](../../releases/tag/lite-0.16).** Four real 2.8" units passed every check on the last test build, and the release files are those same files, byte for byte.
+**Current version: [Lite 0.18](../../releases/tag/lite-0.18).** It adds a Custom range and a run of fixes. Two real 2.8" units passed its last test build on the Smith file, and the release files are those same files, byte for byte. The release notes say what was not run on a unit.
 New in 0.16: MENU and BACK are the last key at the bottom right, ADS-B 978 and 1090, long lists say when there is more, the power-on hang is fixed, and Cable Check reads short cables better.
 
 **Two files. Install one or the other:**
 
 | File | Smith chart | SD card support |
 |---|---|---|
-| `NanoVNA-H_DipStick-Lite-0.16.bin` | No | Yes |
-| `NanoVNA-H_DipStick-Lite-0.16-smith.bin` | Yes | No |
+| `NanoVNA-H_DipStick-Lite-0.18.bin` | No | Yes |
+| `NanoVNA-H_DipStick-Lite-0.18-smith.bin` | Yes | No |
 
 The chip has no room for both. SD card support on Lite means the `sd_list`, `sd_read` and `sd_delete` console commands and running a `config.ini` from a card at power-on. Lite's screens never use the card, so unless you use those, the Smith file loses you nothing. If your H has a card slot, take the card out for the Smith file. You can swap between the two files without losing calibrations.
 
@@ -147,9 +180,9 @@ end open, then shorted, and it works out the cable's impedance (Z0), with no
 length or VF needed. Enter the real length first and it also works out the
 velocity factor. Handy for odd or home-made transmission lines.
 
-- **Install:** new to this? Follow the [step-by-step guide](INSTALL-Lite.md). In short, the same way as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin`.
+- **Install:** new to this? Follow the [step-by-step guide](INSTALL-Lite.md). In short, the same steps as on the H4 (below), with `NanoVNA-H_DipStick-Lite-x.y.bin` and the two dfu-util lines given here: the Lite file is a `.bin`, so its flash line is not the H4's.
   From the stock firmware, update (DFU) mode is under CONFIG → EXPERT SETTINGS → DFU.
-  **On Windows the easiest way is the Windows kit** on the [Lite 0.16 release](../../releases/tag/lite-0.16): unzip it and double-click `install.bat`.
+  **On Windows the easiest way is the Windows kit** on the [Lite 0.18 release](../../releases/tag/lite-0.18): unzip it and double-click `install.bat`. **If an install stops partway, do not switch the H off**, whatever that kit's message says: leave it on, replug through a USB 2 hub and run it again ([why](FAQ.md#can-flashing-brick-my-nanovna)).
   **Use dfu-util on the H.** Many H units show *NVM size 64 KB* in
   STM32CubeProgrammer even though they have the full 128 KB, and
   STM32CubeProgrammer won't write a file bigger than the size it shows. dfu-util
@@ -177,23 +210,37 @@ velocity factor. Handy for odd or home-made transmission lines.
   and small tweaks. New features go to the H4 version first and come to Lite
   only if they fit. The H4 still has room to grow.
 
+Editions of Lite made by others, such as the Italian one, are under
+[Community projects](#community-projects).
+
 ## Other hardware: NanoVNA-F V2 (experimental)
 
 Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
 in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board,
-installed through the unit's own update drive. The current experimental build,
-**V0.17**, is a pre-release on the Releases page. There are two files: Rev.D
-boards take `NanoVNA-FV2_DipStick-V0.17.bin`, Rev.C boards take
-`NanoVNA-FV2-RevC_DipStick-V0.17.bin` (the stock firmware's About screen shows
+installed through the unit's own update drive. **DipStick 2.0 is released for
+both boards**, as two files: Rev.D boards take
+[2.0 for the Rev.D](../../releases/tag/fv2-2.0), Rev.C boards take
+[2.0 for the Rev.C](../../releases/tag/fv2-revc-2.0) (the stock firmware's About screen shows
 which you have on its Hardware line). Rename the file to `update.bin` and copy it to the
 update drive. F V2 units are built with several different LCD panels: check the
 screen ID note in its README before you install. Its README has the full install steps, how to go back to the stock
-firmware, and what is known about the hardware.
+firmware, and what is known about the hardware. It talks to PC programs such as
+NanoVNA-Saver over USB (see the port's README).
+
+**What 2.0 brings.** Both releases came out after owners tested them on their
+own units. They bring what DipStick 2.0
+has on the H4 to the F V2: the PORT 2 screens (Loss / Gain, Filter Check, Choke Check), a
+Custom range and the resonance marks. Take the file for your board: the start screen's
+Hardware line says Rev.C or Rev.D. The Rev.C build also corrects that board's readings,
+so it is worth taking over any earlier Rev.C build. The rough "1 MHz to 1 GHz"
+calibration is on the Rev.D only. Few units are behind either file, and
+the PORT 2 measuring is new code, so read a release's notes before you install it.
 
 **User manual:** [DipStick for NanoVNA-F V2 User Manual (PDF)](doc/DipStick-FV2-User-Manual.pdf).
 
-**NanoVNA-F V3:** there is an experimental build for it,
-`NanoVNA-FV3_DipStick-V0.2.bin`, as a pre-release. Nobody on the project has a
+**NanoVNA-F V3:** [DipStick 2.0 for the V3](../../releases/tag/fv3-2.0) is released,
+with the PORT 2 screens and Custom range, after two real V3s passed its test
+build (Supergoldfish101 and Brunas, issue #296). Nobody on the project has a
 V3: it was written from what the V3's stock firmware sends to its chips and
 checked against that firmware in an emulator. The first build, V0.1, has run on
 one real V3 (a Rev.B board with MAX-type synthesizers, screen ID 008000, tested
@@ -211,34 +258,91 @@ about the board.
 ## Other hardware: the original NanoVNA-F (experimental)
 
 Have the **original NanoVNA-F** (the 4.3" unit by BH5HNU / Deepelec, also sold as the
-**DeepVNA 101**)? It has its own DipStick build, **V0.1**, a pre-release on the
-[Releases](../../releases) page: `NanoVNA-F_DipStick-V0.1.bin`. It has the same screens as
-the F V2 build and covers 50 kHz to 1.3 GHz. It is **not** for the NanoVNA-F V2 or V3.
+**DeepVNA 101**)? It has its own DipStick build, **[V0.2](../../releases/tag/f-0.2)**:
+`NanoVNA-F_DipStick-V0.2.bin`. It has the same screens as the F V2 build and covers 50 kHz
+to 1.3 GHz. It is **not** for the NanoVNA-F V2 or V3.
 
 Nobody on the project owns one, so it was built from the maker's published source
 ([flyoob/NanoVNA-F](https://github.com/flyoob/NanoVNA-F), GPL v3) and tested by its owners.
 On the first day it ran on six units, hardware 2.3, 3.1 and 3.2: calibration, a 50 ohm
 load, and antennas compared against a RigExpert, another NanoVNA and the stock firmware
 (tested by bazatheman0, rioent, R1ch1e-Lee, N7SIX, Flying-Pit and dylanmc, issue #52).
-Since then one owner has reported hardware 2.2 working as well (viamarit).
+Since then one owner has reported hardware 2.2 working as well (viamarit). V0.2 adds the
+knob and the battery gauge on hardware 3.2 (the DeepVNA 101 with the knob), and two 3.2
+units passed every check of its last test (Mikahertz and N7SIX).
+**Left and right keys do nothing on a three-key unit?** Some hardware 3.1 boards have the
+newer processor, and V0.2 takes them for knob boards (found by Woodman1410, issue #339).
+[V0.3 test 1](../../releases/tag/f-0.3-test1) is a test build for those boards. It has not
+run on a real unit yet.
 **Not working yet:** hardware 3.1 units whose bootloader says v2.0.1 and asks for `update2.bin`.
-Two owners got a black screen on those (issue #52), so check the bootloader version before
-installing. **Known on the DeepVNA 101 (hardware 3.2):** turning the knob does not work yet
-(pressing it does) and the battery shows 0%. The touch screen works and the measurements
-are right (reported by N7SIX). There is no USB link to PC programs yet.
+They have a different processor and need a port of their own, so check the bootloader version
+before installing. **Colors inverted** (a black background with green keys)? Run the
+[hardware check file](../../releases/tag/f-check-1) and post a photo of its screen in issue #52.
+There is no USB link to PC programs yet.
 
 Install it like the F V2 build: rename the file to `update.bin`, hold the middle key while
 switching on, copy it to the drive that appears. Details and how to go back to stock:
 [NANOVNA_F/README.md](NANOVNA_F/README.md).
 
-## Other hardware: NanoVNA V2_2 (unofficial port)
+## Other hardware: NanoVNA V2_2 (SAA-2N)
 
 Have a **NanoVNA V2_2** (for example the Zeenko SAA-2N, 4" screen, up to 3 GHz)?
-**ukbodypilot** has ported DipStick to it, running on the open NanoVNA V2
-firmware: [ukbodypilot/NanoVNA-V2-DipStick](https://github.com/ukbodypilot/NanoVNA-V2-DipStick).
-It uses the same DipStick screens through the `DT_V2` build option in this repo,
-so it follows DipStick's releases. It's an unofficial port: download it, and
-report its bugs, there, not here.
+**ukbodypilot** ported DipStick to it, on the open NanoVNA V2 firmware, and his
+port now lives in this repository as well, in [`NANOVNA_V2/`](NANOVNA_V2/)
+(PR #225).
+
+**DipStick 2.0 for the SAA-2N is released here:**
+[the release page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/saa2n-2.0).
+The V2 firmware was written against a small library, mculib, that has no
+license, so nothing built with it could be released from this repository.
+DipStick has rewritten those parts as its own GPL code, each checked against
+the original, and the released file is built without mculib
+([details](NANOVNA_V2/hal/README.md)).
+ukbodypilot, the port's author, ran it on his SAA-2N before it was released.
+One unit has run it so far, so a report from a second is welcome. His own
+builds stay on
+[his page](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/releases).
+
+## Community projects
+
+These are made by other people. They are not built, tested or supported here,
+and questions about them go to their makers. A place on this list is a pointer,
+not a recommendation. To add a project, open an issue with a link to it.
+
+**Install and try**
+
+- **[nanovna-dipstick.com](https://nanovna-dipstick.com)**, by RaveOfTheWaves of
+  the DipStick team. Installs DipStick from Chrome or Edge on an H4 or a 2.8" H,
+  hands you the file for the NanoVNA-F V2, and has a demo that runs DipStick in
+  your browser. Still in beta.
+- **[ds.vu22dx.com](https://ds.vu22dx.com/)**, by VU22DX. Another browser
+  installer for the same release files.
+
+**On your phone or computer**
+
+- **[DipDesk](https://github.com/myqrplife/DipDesk)**, by myqrplife. A desktop
+  app for Windows and Linux in DipStick's style.
+- **[VNA Air](https://vnaair.com)**. A small Bluetooth bridge that plugs into
+  the NanoVNA's USB port and sends its readings to a phone or computer, with a
+  DipStick-style app.
+- **[VNA Mirror](https://vnamirror.com)**. Shows the NanoVNA's screen on your
+  computer over USB.
+
+**DipStick on other hardware, and other editions**
+
+- **SAA-2 and SAA-2N, by juanvelo:**
+  [Juanvelo/SAA2-DipStick](https://github.com/Juanvelo/SAA2-DipStick), his own
+  port, with an English and Spanish screen ([issue #194](../../issues/194)).
+- **SAA-2N, by ukbodypilot:**
+  [his own builds](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/releases)
+  of the port that is also released here.
+- **Original NanoVNA-F, by alvarezschanz-wq:**
+  [DipStick-F RF Toolbox](https://github.com/alvarezschanz-wq/NanoVNA-DipStick),
+  his own extended edition for the first-generation NanoVNA-F.
+- **Italian edition of Lite, by iv3ote:**
+  [iv3ote/NanoVNA-DipStick-IT](https://github.com/iv3ote/NanoVNA-DipStick-IT),
+  DipStick Lite in Italian with an RLC mode of his own
+  ([issue #333](../../issues/333)).
 
 ## Features
 
@@ -255,6 +359,13 @@ report its bugs, there, not here.
   ITU region (Settings → ITU region).
 - **Band presets**: 160m to 23cm, LoRa 433/868/915, Airband, MURS, Marine,
   GMRS/FRS and CB. Each shows which saved calibration covers it.
+- **Custom range** (from DT-2.0): the last row of BANDS. Type a
+  start and an end frequency and it works like a band of your own, for
+  anything the lists do not have. The sweep is exactly what you typed.
+  **Calibrate → Everything** is one rough calibration over 1.5 to 1000 MHz, used
+  only where no other calibration reaches, so a custom range opens without
+  calibrating first. Or tap TARGET in Antenna Check and type any frequency:
+  it goes to that band, or to a range around the frequency.
 - **Band ▲ / ▼**: the arrow keys either side of BAND in Antenna Check step to
   the next band (30m → 20m, 10m → 6m), no menus.
 - **Charts**: SWR, Smith (with the 2:1 circle) and R + jX across the band, with
@@ -270,6 +381,21 @@ report its bugs, there, not here.
   needed). Enter the real length and it also works out the velocity factor;
   USE VF saves it as Cable Check's custom VF. Handy for unmarked coax and
   home-made transmission lines.
+- **PORT 2 screens** (H4, from DT-2.0), under Advanced. They measure
+  what gets from PORT 1 to PORT 2:
+  - **Loss / Gain**: the curve in dB with a marker, across the band or wide (a
+    third of the band's frequency to three times it). For filters, attenuators,
+    amplifiers, cable loss and chokes.
+  - **Filter Check**: connect a filter between the ports and it says what kind
+    it is (band-pass, low-pass, high-pass, notch), how much your band loses in
+    it, where it passes at 3 dB, and what it does at half, twice and three
+    times your frequency.
+  - **Choke Check**: how many dB a common-mode choke blocks on every HF band,
+    160m to 10m, with a rating and its impedance.
+
+  They need the **THRU step** of the calibration: one more reading with a cable
+  joining the two ports. The calibration steps offer it after LOAD (it can be
+  skipped), and a PORT 2 screen that finds it missing asks for it.
 - **Multi-band scan**: best SWR and frequency in every band of a group, for
   multiband antennas, each with a rating of up to five squares.
 - **Tune Mode**: one frequency, live. Big SWR with a five-square rating, impedance, series L or C, return
@@ -301,6 +427,12 @@ report its bugs, there, not here.
 Hardware: **NanoVNA-H4** (STM32F303, 4" screen). For the 2.8" NanoVNA-H, see
 *DipStick Lite* above.
 
+> **From DT-2.0 the H4 file is a `.dfu` or a `.hex`, not a `.bin`,** because
+> the firmware is in two parts with the stock firmware's factory calibration
+> between them. The steps below are for DT-2.0 and later. Do not use the
+> DT-1.x flash line with `-s 0x08000000` on these files, and do not flash a
+> `.bin` made from this source: it holds only the first part.
+
 Flashing can't damage an H4: the update (DFU) mode is built into the chip and
 can't be erased, so a flash that goes wrong is always recoverable (see
 *If it won't start* below). DipStick is a test release and, like any
@@ -308,7 +440,8 @@ third-party firmware, you install it **at your own risk**.
 
 **Before you start**
 
-1. Download `NanoVNA-H4_DT-x.y.bin` from [Releases](../../releases). Check its
+1. Download `NanoVNA-H4_DipStick-DT-x.y.dfu` from [Releases](../../releases)
+   (if you use STM32CubeProgrammer, the `.hex` instead). Check the file's
    SHA-256 against the one on the release page, and make sure it is the **H4**
    file (the NanoVNA-H file gives an H4 a blank screen).
 2. Charge the H4 and use a good USB data cable. Don't unplug it while flashing.
@@ -332,6 +465,7 @@ third-party firmware, you install it **at your own risk**.
 |---|---|---|
 | Runs on | Linux, Mac, Windows | Windows, Mac, Linux |
 | Works on | every H4 | only H4s that show **256 KB** (see step 2) |
+| File | the `.dfu` | the `.hex` |
 | How | three commands | point and click |
 
 Not sure? Use dfu-util: it works on every H4, and you don't need to know
@@ -364,11 +498,12 @@ whether yours is a 128 KB or a 256 KB unit.
    ```
 4. Flash:
    ```
-   dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D NanoVNA-H4_DT-x.y.bin
+   dfu-util -d 0483:df11 -a 0 -D NanoVNA-H4_DipStick-DT-x.y.dfu
    ```
-   On a Mac, dfu-util can stop at `Transitioning to dfuMANIFEST state` and not
-   return. If it shows `File downloaded successfully` and the screen has come
-   back on, the flash is done: press Ctrl-C.
+   dfu-util ends with `Done parsing DfuSe file`. This line has no
+   `-s 0x08000000`, because the `.dfu` carries its own addresses. If you leave
+   `-s 0x08000000` in, dfu-util stops at
+   `This is a DfuSe file, not meant for raw download`.
 
 **STM32CubeProgrammer** (free from ST)
 
@@ -380,13 +515,21 @@ whether yours is a 128 KB or a 256 KB unit.
      up your calibrations either. See *128 KB units* below.
 3. **Back up**: on the Device memory tab, address `0x08000000`, size `0x40000`
    (256 KB), **Read**, then **Save as** `h4-backup.bin`.
-4. **Erasing & Programming**: the `.bin`, start address `0x08000000`,
+4. **Erasing & Programming**: the `.hex`, which carries its own addresses,
    **Start Programming**. Leave "Full chip erase" unticked (it wipes your
    calibrations), and never change the **Option bytes** (that can lock the chip).
 
 **After flashing**: switch it off and on. Check Settings → Generator chip
 matches your H4's oscillator chip; updates can reset it. Most new units are
 MS5351; hardware version **4.4_ZK** (on the back label) is **SWC5351**.
+
+**Updating to a newer DipStick** is the same thing again: download the newer
+file from [Releases](../../releases), put the H4 in update mode (Settings →
+Firmware update) and flash it the same way. Your calibrations, saved results
+and settings are kept. There is nothing to compile: the files on the Releases
+page are ready to flash. (If you do build from source, clone this repository.
+The stock NanoVNA-D source builds the stock firmware, and a unit flashed with
+it looks as if nothing had happened.)
 
 ### 128 KB units
 
@@ -405,9 +548,15 @@ does this, please add your hardware version to that issue.
 ### If it won't start
 
 Hold the jog button in while switching it on: the screen stays dark and the H4
-is in update mode. Flash your backup (`h4-backup.bin`, the same way you flash
-DipStick), DipStick again, or the H4 file from
-[NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
+is in update mode. Install DipStick again, or flash your backup, or the H4
+file from [NanoVNA-D releases](https://github.com/DiSlord/NanoVNA-D/releases).
+The backup is a plain `.bin`, so flash it with the address:
+```
+dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D h4-backup.bin
+```
+On a Mac, dfu-util can stop at `Transitioning to dfuMANIFEST state` and not
+return. If it shows `File downloaded successfully` and the screen has come
+back on, the flash is done: press Ctrl-C.
 
 ### Do I need to load calibrations?
 
@@ -491,6 +640,32 @@ targets.
 With the unit in update mode, `make TARGET=F303 flash` (or `TARGET=F072`) writes
 the build with dfu-util.
 
+#### A single-part H4 image (`DT_SINGLE_PART=1`)
+
+```
+make TARGET=F303 DT_SINGLE_PART=1     # build/H4.bin, one run of flash, install as a .bin
+```
+
+The released H4 firmware is in two parts around the stock calibration slot at
+`0x08023800`, which it never writes, so a user can go back to stock firmware
+with the factory calibration still there. This option builds it as one run of
+flash instead, from `0x08000000` up to DipStick's own slots, with part B's
+fonts in `.rodata` with everything else. There is no `.dfu` and no part B: the
+`.bin` is the whole image and installs like any other model's.
+
+> **This gives up the stock calibration slot.** An image built this way covers
+> `0x08023800`, so installing it erases the factory calibration, and a factory
+> calibration that has not been exported is gone for good. **Do not build this
+> for an ordinary H4** -- install the released `.dfu` or `.hex`.
+
+It is for an H4 where that slot has already gone and cannot be kept: a unit
+running an SD-card boot selector or another loader that owns low flash and
+erases everything above it every time it writes a firmware. There the 18 KB
+hole protects nothing, and two parts only make the image harder to handle.
+
+The released file is the two-part one; this option is off by default and the
+two-part build is byte for byte the same with it off.
+
 ### Source map
 
 | File | What it does |
@@ -550,7 +725,7 @@ Thank you to everyone who has tested, reported and built DipStick.
   Antenna Check MODE targets with ITU region band plans (PR #12).
 - **ukbodypilot**: the NanoVNA V2_2 port, the `DT_V2` build option (PR #14) and
   a port's own port picture (PR #21); and the same port brought into its own
-  folder here, run on his unit (PR #225, under review).
+  folder here, run on his unit (PR #225).
 - **ruchirguitar**: on Lite, HF Overview (PR #43), hold the jog to keep moving
   (PR #41), the Power on setting (PR #42) and the hidden-row tap fix (PR #39);
   and USB screenshots that came out scrambled in portrait (PR #40).
@@ -561,12 +736,16 @@ Thank you to everyone who has tested, reported and built DipStick.
   the project's housekeeping: current build actions pinned to exact versions,
   the storage tests run under sanitizers, pinned Python tools and the testing
   guide in CONTRIBUTING (PRs #171, #172, #222, #234 to #237).
+- **slagathor34**: the USB serial port and console for the NanoVNA-F V2
+  (PR #160).
 - **olibob**: the NanoVNA-F V2 build for Rev.C units (PR #47) and the call sign
   on its main menu (PR #55), both run on a Rev.C unit.
 - **tanganyika**: the UK 60m allocation for ITU Region 1 (PR #78), the main
   menu's missing Coax Test note (PR #75), and one dfu-util section for every
-  system, with Linux steps (PR #81). Under review: 8 KB of memory freed on the
-  H4 (PR #224), a 4m band (PR #77) and a Resonance screen (PR #76).
+  system, with Linux steps (PR #81). In DT-2.0: 8 KB of memory freed on the
+  H4 (PR #224), the resonance marks on the Smith and R + jX charts, and Choke
+  Check on 6m and 2m with the lead readings that take the test leads out of
+  the result (from PR #76; a JIG key in DT-2.0, part of MEASURE from DT-2.01).
 - **Specter242**: the fix for PC programs freezing the H4 (pull request #35),
   the board name that lets NanoVNA-Saver sweep Lite to 1.5 GHz (PR #36), and the
   time limit on waiting for a touch to lift (from pull request #37).
@@ -588,16 +767,24 @@ Thank you to everyone who has tested, reported and built DipStick.
   DT-1.17 test builds: "This band only" picks a slot that does not overwrite
   another band's calibration and asks before replacing one (PR #140), band
   names in the calibration list, and the factory calibration kept through an
-  install. Also the storage layout proposal for a future version (issue #147).
+  install. In DT-2.0: the two-part layout that made room for it (issue #147),
+  first tried on his own H4, the fixes for "No load" flickering, for band
+  calibrations taking turns in one slot, for BACK before a band is chosen and
+  for "Measuring..." after a PC program, and the THRU step's note (PR #306).
+  Found, fixed and bench-tested in the last day before the release: Choke
+  Check rows in orange for no reason (PR #330), Filter Check showing another
+  band's result (PR #331), "No load" on every band straight after an update
+  (PR #329) and Firmware update hanging about one time in ten (PR #332).
 - **romeo-echo-mike**: the automatic build for the NanoVNA-F V2, V3 and
   NanoVNA-F (PR #169), and a series of NanoVNA-F V2 measurement and calibration
-  fixes under review (PRs #161 to #205).
+  fixes under review (PRs #161 to #205). The Tune Mode fix in DT-2.0, for a
+  frequency that no calibration covers, comes from his PR #165.
 - **slagathor34**: NanoVNA-F V2 Rev.D start-up hardening and synthesizer start
   fixes (PRs #153, #154), the Saved Results label overrun (PR #152), and the
   Rev.D brightness, landscape, call sign and USB console work (PR #160), all
   under review.
-- **eriksalo**: the experimental port to the Zeenko LiteVNA 64, run on his own
-  unit (PR #150, issue #25).
+- **eriksalo**: the experimental port to the Zeenko LiteVNA 64, and its
+  maintainer (PR #150, issue #25).
 - **chrismyers2000**: a USB serial port and console for the NanoVNA-F V2,
   tested on a Rev.C unit (PR #211, under review).
 - **robiaman**: knob and battery reports on a DeepVNA 101 with hardware 3.2,
@@ -636,7 +823,17 @@ Thank you to everyone who has tested, reported and built DipStick.
 - **superLost2**: a DipStick Lite right-edge text-clipping regression check (PR #87).
 - **TrashHauler**: round after round of DT-1.17 test builds on an H4 4.4_ZK,
   starting from a stock backup each time, and the band list that named the
-  wrong slot (issue #176).
+  wrong slot (issue #176). In DT-2.0: the test builds from test 6 on, with
+  the SD card checks on exFAT and FAT32, Choke Check compared with the stock
+  firmware on a real choke, and the reports behind "no calibration, no
+  verdict" and the Tune Mode calibration fix (issue #147).
+- **smolz**, **genmce**, **2metertuesday-Albert** and **kb8fjo**: ran the
+  DT-2.0 test builds on their own H4s. The read-backs from genmce and smolz
+  showed both parts written and the factory calibration untouched
+  (issue #147).
+- **Slushy90**: found that Antenna Check could say ON TARGET at a very high
+  SWR and fixed it on Lite (issue #324, PR #326). The same fix is in DT-2.0
+  and in the F V2 test builds.
 - **alekm**: a full run of the DT-1.17 test 4 checklist on hardware 4.2, and
   the finding that calibrations from older stock firmware are not imported
   (issue #176).
@@ -649,7 +846,8 @@ Thank you to everyone who has tested, reported and built DipStick.
 - **AlainTH**: Lite reports on a 2.8" H, including the Smith chart freeze
   (issues #118, #180). **eto07eto-rgb**: the Lite freeze reports (issue #186).
 - **BUSHA** and **apirkle**: ran the LiteVNA 64 port on a second and a third
-  unit (PR #150).
+  unit, and apirkle found a way back to the stock firmware that worked
+  (PR #150).
 - **WhiteElf**: hardware notes on the NanoVNA-F V2 Rev.C3 (issue #214).
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -662,9 +860,36 @@ like this going.
 
 ### Licenses and sources
 
-- Text: Atkinson Hyperlegible by the Braille Institute (SIL Open Font
-  License 1.1), converted to bitmaps; Ohm sign from DejaVu Sans. See
-  `vna_modules/FONTS-LICENSE.md`.
+DipStick is free software under the GNU General Public License, version 3 or
+later ([LICENSE](LICENSE)), like NanoVNA-D. Every firmware file on the
+[releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases)
+is built from the tagged commit of its release, so the exact source of any
+file is always here.
+
+What DipStick builds on, and under which licence:
+
+| Part | Licence | Where |
+|---|---|---|
+| NanoVNA-D by DiSlord, from the original NanoVNA by edy555 | GPL v3 or later | this repository (copyright headers kept in each file) |
+| ChibiOS (H4 and Lite) | GPL v3 (RT) and Apache 2.0 (HAL) | `ChibiOS/` |
+| FatFs (SD card) | FatFs licence (BSD style) | `FatFs/` |
+| The original NanoVNA-F's radio code, from the maker's public source | GPL v3 or later | `NANOVNA_F/` |
+| NanoVNA V2 port (ukbodypilot) | see [NANOVNA_V2/README.md](NANOVNA_V2/README.md#licences-and-credits) | `NANOVNA_V2/` |
+| AetherVNA by the AetherSDR project: the hardware layer of the LiteVNA 64 test build | GPL v3 or later | `LITEVNA64/aether/` on the `litevna64-20-test1` branch |
+| Text: Atkinson Hyperlegible by the Braille Institute, Ohm sign from DejaVu Sans | SIL Open Font License 1.1 | `vna_modules/FONTS-LICENSE.md` |
+
+**The Windows kits** also contain two programs that are not part of DipStick,
+included unchanged from the official dfu-util 0.11 Windows binaries:
+**dfu-util** (GPL v2 or later) and **libusb** 1.0.24 (LGPL v2.1 or later). Each
+kit carries both licences. Their source code, in the exact versions included,
+is on the [third-party sources](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/third-party-sources)
+release.
+
+**The NanoVNA V2 port** was written against mculib, a library with no licence.
+DipStick's builds no longer use it: every part was rewritten as DipStick's own
+GPL code in [`NANOVNA_V2/hal/`](NANOVNA_V2/hal/README.md), and mculib is no
+longer fetched or linked.
+
 - Original NanoVNA-D README: [doc/README-NanoVNA-D.md](doc/README-NanoVNA-D.md).
 
 Not affiliated with RigExpert or any analyzer maker. Use at your own risk;

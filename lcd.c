@@ -63,10 +63,18 @@
  #undef __USE_DISPLAY_DMA_RX__
 #endif
 
-// LCD display buffer. Also the work area for the time domain FFT (as float) and for FatFs
-// (FATFS and FIL hold 32-bit fields): word aligned, or the Cortex-M0 faults on the first
-// 32-bit store. pixel_t alone gives it 2 bytes, and the Lite file put it at 0x...2 (jnicola, #218).
+// LCD display buffer
+#ifdef NANOVNA_F303
+// The SD card's FATFS and FIL live at the end of this buffer (fs_volume and fs_file in nanovna.h) and
+// are read and written a word or two at a time, so on the H4 it starts on a multiple of 4. An array of
+// 16-bit pixels only promises 2, and a build for size no longer rounds that up (issue #262).
+pixel_t spi_buffer[SPI_BUFFER_SIZE] __attribute__((aligned(4)));
+#else
+// Also the work area for the time domain FFT (as float) and for FatFs (FATFS and FIL hold 32-bit
+// fields): word aligned, or the Cortex-M0 faults on the first 32-bit store. pixel_t alone gives it
+// 2 bytes, and the Lite file put it at 0x...2 (jnicola, #218).
 _Alignas(4) pixel_t spi_buffer[SPI_BUFFER_SIZE];
+#endif
 // Default foreground & background colors
 pixel_t foreground_color = 0;
 pixel_t background_color = 0;

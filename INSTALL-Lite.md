@@ -8,7 +8,10 @@ should see before you go on. It takes about 15 minutes the first time.
 
 **If it goes wrong, it can normally be fixed.** The H's update mode is built into
 the chip and isn't erased by this, so a failed install can normally be flashed
-again. DipStick is free software with no warranty, and you install it at your
+again. One thing to know first: **if an install stops partway, do not switch the
+H off.** Holding the jog only brings up update mode while a complete firmware is
+on the H. Leave it on, plug the cable back in, and run the install again. The
+[FAQ](FAQ.md#can-flashing-brick-my-nanovna) has the way back if it was switched off. DipStick is free software with no warranty, and you install it at your
 own risk.
 
 **Why not STM32CubeProgrammer?** Many H units show *NVM size 64 KB* in
@@ -20,17 +23,23 @@ is fake. The tool in this guide, dfu-util, doesn't have that problem.
 
 ## On Windows? There is a shortcut
 
-The Lite 0.16 release has a **Windows kit**: one zip with DipStick Lite,
+The Lite 0.18 release has a **Windows kit**: one zip with DipStick Lite,
 dfu-util and two scripts. Unzip it, double-click `install.bat` and follow the
 window. It checks that the unit is a 2.8" H, backs it up, installs, and tells
 you if anything went wrong. `restore.bat` puts your backup back.
 
-Download `DipStick-Lite-0.16-Windows-kit.zip` from the
-[Lite 0.16 release](../../releases/tag/lite-0.16).
+Download `DipStick-Lite-0.18-Windows-kit.zip` from the
+[Lite 0.18 release](../../releases/tag/lite-0.18).
 
 If the kit can't find the H, Windows needs a driver first: see the Zadig steps
 under **Step 4** below. The rest of this guide is the same thing done by hand,
 and is the way to go on a Mac or Linux.
+
+**Or install from your browser** at
+[nanovna-dipstick.com](https://nanovna-dipstick.com), made by RaveOfTheWaves of
+the DipStick team and still in beta. It backs up the H first, then installs the
+same release files, from Chrome or Edge on a computer. On Windows it needs the
+same driver as the kit.
 
 ---
 
@@ -212,6 +221,7 @@ That's it. Pick a band in Antenna Check and connect an antenna.
 | What happens | What to do |
 |---|---|
 | Blank or white screen after flashing | Usually the wrong file (the H4 one) or a flash that didn't finish. Go back to step 3 and flash again with the Lite file. |
+| The install stops partway (the kit sits on "Don't unplug the H", or dfu-util's progress bar stops) | **Do not switch the H off**, even where the kit's message says to: it is still in update mode, and the jog cannot bring it back until a complete firmware is on it. Unplug the cable, plug it in through a USB hub, and try again: on some newer computers the transfer stops partway, and a hub is the fix from ST, which makes the H's processor. Or install from your browser at [nanovna-dipstick.com](https://nanovna-dipstick.com), made by RaveOfTheWaves of the DipStick team and still in beta. VU22DX's [web installer](https://ds.vu22dx.com/) works too, though it is not part of this project. More in the [FAQ](FAQ.md#the-windows-kit-sits-at-dont-unplug-the-h-and-never-finishes). |
 | `dfu-util` is "not recognized" (Windows) | The command window isn't in the `win64` folder. Open the `win64` folder and do step 2.5 again. |
 | `lite.bin` "not found" | The file isn't in the same folder as the command window, or its name is different (check for `lite.bin.bin`). |
 | `dfu-util -l` lists nothing | See the notes under step 4. |

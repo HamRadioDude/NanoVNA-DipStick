@@ -1,5 +1,229 @@
 # Dude Tested firmware changelog
 
+## DT-2.01 (4" NanoVNA-H4)
+DT-2.0 with a simpler Choke Check. Nothing else is changed, and an update keeps
+your calibrations, the THRU step in them, saved results and settings.
+- **Choke Check has no JIG key.** It was a second kind of zero to understand
+  beside the THRU step. On the 6m and 2m rows MEASURE now reads the leads
+  itself, in two steps the screen walks you through: clip the two leads
+  together and press MEASURE, part them and press MEASURE, then put the choke
+  between them and press MEASURE. On 160m to 10m nothing changes. The
+  measurement is the one tanganyika's JIG made (#76).
+- **A lead reading that cannot be right is refused**, with the reason: leads
+  that did not read as joined, or that still read as joined when they should be
+  apart. Before, a choke left between the leads could be taken as "joined",
+  and a choke could then show as gain (+21 dB was seen on 6m).
+- **A row the leads upset shows "leads?"** in place of a dB number, with no
+  squares, so it cannot pass for a rating.
+- **The lead readings are forgotten when Choke Check is opened again**, since
+  the leads may not be the same ones.
+- **Each theme has its own colors for the rating.** Green, yellow and red on DT
+  and Phosphor (Phosphor showed "good" as white and a warning as green);
+  darker on Day; blue, yellow and vermilion on CB Safe, which no longer sets
+  green against red; reds by brightness on Night, where the rating squares are
+  now red too.
+- Accepted on one unit: the lead steps ran on one H4 beside an F V2 Rev.D on
+  the same choke and leads, and the two agreed within a few dB. The released
+  file differs from the one that ran only in the theme colors, which were
+  checked in the simulator.
+
+## DT-2.0 (4" NanoVNA-H4)
+- **The firmware is in two parts, to make room.** DT-1.17 had 20 bytes to
+  spare below the place where the stock firmware keeps its factory
+  calibration. The file now goes around it: part A as before, the factory
+  calibration left alone, and part B above it with four of DipStick's fonts.
+  That frees about 22 KB for fixes and features. The layout is
+  KJ5HST's, from issue #147, first tried on his H4.
+- **The H4 file is a `.dfu` or a `.hex`, not a `.bin`.** A `.bin` of both parts
+  would carry zeros across the factory calibration and erase it. With
+  dfu-util: `dfu-util -a 0 -D NanoVNA-H4_DipStick-DT-2.0.dfu`, then switch off and on.
+- **DipStick checks that both parts belong together.** If the second part is
+  missing, cut short or from another build, the H4 says so on its screen and
+  goes to update mode. Nothing is drawn from it.
+- The calibration slots, saved results and settings are where they were, so an
+  update from DT-1.x keeps them.
+- Known: a first install over the stock firmware loses what was saved in stock
+  slots 1 and 2. The factory calibration in slot 0 is kept and imported, and
+  the backup from the install steps holds all of them.
+- **New: Custom range.** BANDS has a fifth row, Custom range: type a start
+  and an end frequency and it works like a band of your own, for anything the
+  lists do not have (8m, 4m, Freenet, PMR446, a filter's passband). Antenna
+  Check, the charts and Tune Mode run on it, and the sweep is exactly what you
+  typed. It uses a calibration that covers the range, or its own from This band
+  only. One range is kept, also when the unit is off, and results saved on it
+  show as Custom. From issue #119; it also answers #226, #243 and #251.
+- **New: Everything, a fourth range in Calibrate.** One calibration over 1.5 to
+  1000 MHz. DipStick uses it only where no other calibration reaches: between
+  HF and VHF/UHF, between VHF/UHF and LoRa, and for a custom range anywhere
+  in it, which then opens without calibrating first. It is rough, with its
+  points 5 MHz apart, so HF all bands, VHF/UHF, LoRa/33cm and This band only
+  stay the accurate ones and are still chosen wherever they cover the range.
+  Its place in memory stays a band's until you calibrate it. The Custom range
+  screen now names the calibration a range will use, or says NO CAL.
+- **New: type any frequency in Antenna Check.** TARGET used to refuse a
+  frequency outside the band on screen ("Outside this band's sweep"). Now
+  Antenna Check goes there: to the band the frequency belongs to, or, when no
+  band has it, to a custom range 5% either side of it. With Everything
+  calibrated that is any frequency from 1.5 to 1000 MHz with nothing to
+  calibrate first.
+- **Calibrate shows what is done.** A range calibrated on this unit is listed
+  in green, and so is This band only when the band has a calibration of its
+  own. The note under the list says it for the highlighted row.
+- **New: PORT 2 screens, under Advanced.** They measure what gets from PORT 1 to
+  PORT 2.
+  - **Loss / Gain**: the curve in dB with a marker, the loss or gain at the
+    marker and the least loss in the sweep. BAND shows the band as Antenna
+    Check sweeps it, WIDE a third of its frequency to three times it.
+  - **Filter Check**: connect a filter between the ports and press MEASURE. It
+    says whether it is a band-pass, low-pass, high-pass or notch, how much
+    your band loses in it, where it passes (down 3 dB at the edges), and what
+    it does at half, twice and three times your frequency. Two sweeps: a wide
+    one for the shape, a close one for the edges.
+  - **Choke Check**: a common-mode choke between the two center pins, and how
+    many dB it blocks on each HF band, 160m to 10m, with a rating and the
+    impedance that goes with it (30 dB is about 3 k ohm).
+
+  Readings under about -60 dB are shown as "under -60 dB": the H4 cannot
+  tell less than that from nothing.
+- **New: the THRU step of the calibration.** After OPEN, SHORT and LOAD the
+  calibration is saved, and a fourth step offers to measure a cable joining
+  PORT 1 to PORT 2. It is optional: SKIP leaves the calibration as it is. A
+  PORT 2 screen that finds its calibration without it asks for it and adds it
+  with one reading, to a starter calibration as well. If PORT 2 hears nothing
+  (no cable), it says so and keeps the calibration as it was.
+- **Calibration steps: a tap on the highlighted step measures.** The row has
+  a "now" arrow and looks like a button, and tapping it did nothing, so a
+  calibration could be tapped through without ever being measured.
+- **Calibrate: CLEAR removes one calibration.** On a row that is calibrated
+  on this unit, CLEAR (twice) removes it. A band that used it then uses the
+  next calibration that covers it, and a range left with nothing gets its
+  starter back.
+- **A band's own calibration reads BAND ONLY** in the band lists. It used to
+  read "SLOT 5".
+- **Fixed: a typed 0 on the number pad was called "too high".**
+- **Fixed: a band list could name another calibration than the one the band
+  was measured with.** A band is swept half a band wider than its edges, and
+  the list looked at the edges only.
+- **Fixed: with nothing connected, Antenna Check flickered between "No load"
+  and HIGH** on a calibration that was not perfect (issue #170). It says No
+  load when most of the sweep reflects everything. KJ5HST's fix.
+- **Fixed: with every band slot in use, This band only made band
+  calibrations take turns in one slot.** It now uses a preset slot whose
+  imported calibration no band needs, and starter calibrations go to a free
+  slot. KJ5HST's fix.
+- **Fixed: BACK on the main menu before any band was chosen** opened an
+  Antenna Check with no band. It opens the band list. KJ5HST's fix.
+- **Fixed: "press again" in Settings** stayed armed after leaving the screen
+  (issue #228), and **Cable Check named a band for a loss** it had not
+  measured yet. tanganyika's fixes.
+- **8 KB of working memory freed:** the display list moved to memory the H4
+  was not using. tanganyika's change.
+- The Windows kit's closing text now says plainly that an update needs
+  nothing more: the three things it lists are for a first install.
+- **Fixed: an exFAT card stopped the unit** (issue #262). With a card
+  formatted exFAT, the usual format of cards of 64 GB and larger, Back up to
+  SD created the DIPSTICK folder and then froze, and Restore from SD froze as
+  well. It came in with DT-1.17 and affected every H4. FAT32 cards were not
+  affected. Reported by cbyrdmo. KJ5HST showed that a FAT32 card works on the
+  same hardware.
+- **No calibration, no verdict.** A band that nothing is calibrated for
+  still opened with a verdict: 23cm read "1.42 GOOD" in green on a dummy load
+  with no calibration at all. Antenna Check and Tune Mode now show that
+  number in gray and say NO CAL where GOOD, OK or HIGH would be. Reported by
+  TrashHauler.
+- **A whole range replaces the older band calibrations inside it.** A band
+  with a calibration of its own kept using it after its whole range was
+  calibrated again, and then read differently from its neighbors for no
+  reason anyone could see. HF all bands, VHF / UHF and LoRa / 33cm now
+  replace the calibrations made on this unit inside them. START names them
+  first, for example "Replaces your 20m calibration too. START again.", and
+  nothing is removed until the new calibration is saved. Everything replaces
+  nothing. To keep a band's own calibration, do This band only again
+  afterwards.
+- **The THRU step shows the cable**, with an arrow at each port, as steps 1
+  to 3 point at PORT 1. Opened from a PORT 2 screen, its second key reads
+  BACK: there it said SKIP, with nothing to skip.
+- **About shows when the file was built**, for example 2026-12-16 11:40
+  (UTC). A test build and a release both show DT-2.0, and this tells them
+  apart.
+- **The second-part warning can be read.** When the second part of the
+  firmware is missing, the message now stays for 10 seconds before the unit
+  goes to update mode and the screen goes dark. It used to vanish before it
+  had finished drawing. KJ5HST's fix.
+- **Fixed: "Measuring..." forever after a PC program** (issue #259, second
+  part). NanoVNA-Saver leaves the unit's sweep paused, and DipStick has no
+  RESUME key. A key or a touch on the unit now starts sweeping again.
+  KJ5HST's fix. The 2.8-inch H gets it with its next test build.
+- **Loss / Gain says so when a loss is past what the H4 can tell.** With
+  nothing between the ports it read 73 dB on 70cm, as if that were a
+  measurement. Past 60 dB the marker now reads "LOSS, AT LEAST 60 dB" and
+  the line under it "over 60 dB", as Filter Check already did. Reported by
+  KJ5HST.
+- **More room.** The key font moved to the second part, and About's
+  "Community built" line uses the regular small font, which made the bold one
+  unnecessary (found by ukbodypilot). About 8 KB are free in the first part
+  again.
+- Windows kit: another USB device with an update mode of its own, an audio
+  interface for example, no longer stops the install. Reported by alekm.
+- **Rolling the wheel up raises the value too** (issue #315, ukbodypilot).
+  Rolling up moved up a list but moved a value down. Now up is up everywhere:
+  Tune Mode's frequency, Antenna Check's TARGET, the charts, Coax Test and
+  Cable Check's custom VF. Settings > Jog direction still reverses everything.
+- **Fixed: tapping the frequency in Tune Mode could type a digit** (issue
+  #292, found by ukeharley on an F V2). The tap that opened the number pad was
+  also read as a key on it.
+- **Fixed: Tune Mode on a frequency that no calibration covers** (issue #147,
+  reported by TrashHauler; the fix is from romeo-echo-mike's #165). Tune Mode
+  kept correcting with the calibration of another range, so an uncalibrated
+  custom range could read "No load" with anything connected. It now measures
+  uncalibrated there, under NOT CALIBRATED HERE, and loads the right
+  calibration again on the next frequency that has one.
+- **Fixed: ON TARGET at a very high SWR** (issue #324, found and fixed on Lite
+  by Slushy90, #326). The trim advice came from the lowest point of the sweep
+  whatever its SWR. With a best SWR of 10 or more, Antenna Check now says NO
+  DIP, with "Best SWR is 10 or more: no match here."
+- **Choke Check: green, yellow and red.** The dB figure of each band is green
+  for a good choke (30 dB or more), yellow for okay (20 to 29 dB) and red for
+  not effective (under 20 dB). Each band is rated by the dB as shown.
+- The THRU step's note names the key that is on the screen (#306 by KJ5HST).
+- Windows kit: libusb's license file is in the kit, and the README links the
+  source of dfu-util and libusb in the versions included.
+- **New: the Smith and R + jX charts mark resonance** (tanganyika, #76). A
+  ring where the reactance crosses zero, on the Smith chart's real axis and on
+  the R + jX chart's zero line, and under the chart the one nearest the
+  marker, for example "RESONANT 14.050 MHz  R 60 ohm  SWR 1.20". Up to four
+  are marked. Checked on a unit against the raw data by KJ5HST.
+- **New: Choke Check on 6m and 2m, with JIG** (tanganyika, #76). Two rows
+  after 10m, measured on the VHF/UHF calibration with its own THRU step. JIG
+  measures your test leads, joined and then apart, and takes them out of the
+  result, which matters on 2m. A row the leads upset is shown in orange. Not
+  yet confirmed with a known 2m choke on a unit: treat the 6m and 2m figures
+  as a guide until it is.
+- **Fixed: Choke Check rows in orange that had nothing wrong** (#330, KJ5HST).
+  With nothing joining the ports, rows turned orange at random, and an orange
+  row stayed orange for the next choke. A warning now belongs to the reading
+  that caused it, and a reading under -60 dB is not judged.
+- **Fixed: Filter Check showed the last band's result under the new band's
+  name** (#331, KJ5HST). Opened on another band, it asks for the filter again.
+- **Fixed: "No load" on every band straight after an update** (#329, KJ5HST).
+  When update mode was entered from the unit itself (Settings, Firmware
+  update, or `reset dfu`), the first start afterwards could measure with the
+  two receive paths swapped and read "No load" everywhere until the unit was
+  switched off and on. This was in DT-1.17 too.
+- **Fixed: Firmware update sometimes hung** on its text, and the computer
+  never saw the unit (#332, KJ5HST, about one time in ten on his H4). Update
+  mode now starts from a reset, as on the 2.8" H. Holding the jog in at
+  power-on works as before.
+- **Fixed: "press again" followed a tap to another row** (#228, reported by
+  TrashHauler). Rolling the wheel to another row already cleared it; a tap
+  did not.
+- **Windows kit: it shows that it is working and cannot wait for ever.** Each
+  step shows a row of dots and has a time limit. A transfer that stops partway
+  (#286, #293) is ended, and the window says so, says the H4 is not harmed and
+  how to try again. A dfu-util left over from an earlier try is stopped first
+  (#305). The kit no longer uses PowerShell: it checks the install by reading
+  each part back and comparing it with the `check-*.dat` files in the kit.
+
 ## DT-1.17 (4" NanoVNA-H4)
 Fixes only, no new features. Most of them came from KJ5HST's review of the H4
 build (issues #120 to #130).
@@ -86,7 +310,7 @@ build (issues #120 to #130).
   screen shape.** Those screens are laid out for landscape and DipStick draws
   in portrait. Only the menu rows turned the screen first, so a PC program
   that sent the command got a landscape screen on the portrait one. They now
-  turn the screen themselves and turn it back. The `msg` box is centred on
+  turn the screen themselves and turn it back. The `msg` box is centered on
   the portrait screen; before, part of it was off the screen. By
   raveofthewaves (pull request #60).
 - 176 bytes of memory freed in the calibration repair (from Specter242's
@@ -185,7 +409,7 @@ build (issues #120 to #130).
   pixels it did (raveofthewaves, pull request #61).
 - **Fixed: `touchcal`, `touchtest` and `msg` over USB drew a landscape screen
   onto the portrait one.** These screens now turn the screen themselves and
-  turn it back, and the `msg` box is centred (raveofthewaves, pull request
+  turn it back, and the `msg` box is centered (raveofthewaves, pull request
   #60, who tried the Lite part on a NanoVNA-H).
 - **Fixed: a touch that never lifts could freeze DipStick.** The wait for the
   finger to lift now gives up after 2 seconds, and a touch that is still down

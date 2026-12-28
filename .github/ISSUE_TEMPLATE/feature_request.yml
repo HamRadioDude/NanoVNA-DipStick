@@ -15,8 +15,15 @@ body:
     id: checked
     attributes:
       label: Before you post
+      description: Checking these first saves the developers' time, and that time goes into DipStick itself.
       options:
-        - label: I looked at the [FAQ](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/FAQ.md) and the [open issues](https://github.com/HamRadioDude/NanoVNA-DipStick/issues), and this hasn't been asked already.
+        - label: I looked at the [FAQ](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/FAQ.md) and the [user manual](https://github.com/HamRadioDude/NanoVNA-DipStick/tree/main/doc) for my model, and what I want is not already there.
+          required: true
+        - label: I have read or searched the [open requests](https://github.com/HamRadioDude/NanoVNA-DipStick/issues?q=is%3Aissue+label%3Aidea) to see if this is already a feature request, and I am opening a unique one.
+          required: true
+        - label: I understand DipStick aims for the same features on every model, so a feature is weighed, built and tested for all of them, not only mine.
+          required: true
+        - label: I understand the project is on fixes for DipStick 2.0 right now, so features are collected and may wait.
           required: true
   - type: dropdown
     id: model
@@ -26,6 +33,9 @@ body:
         - 4" NanoVNA-H4 (DipStick)
         - 2.8" NanoVNA-H (DipStick Lite)
         - NanoVNA-F V2
+        - NanoVNA-F V3
+        - LiteVNA 64
+        - NanoVNA-F (the original) or DeepVNA 101
         - All of them
         - A model DipStick does not run on yet
     validations:

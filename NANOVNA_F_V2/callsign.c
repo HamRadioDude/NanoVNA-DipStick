@@ -19,15 +19,22 @@ static int cs_is_fat(const uint8_t *s) {
 // Printable ASCII on one line: line breaks and tabs become spaces, runs of spaces one, the rest is dropped
 static void dt_owner_set(const uint8_t *in, uint32_t len) {
   uint32_t n = 0;
-  if (len > DT_OWNER_MAX) len = 0;
+  int pending_space = 0;
   for (uint32_t i = 0; i < len; i++) {
     uint8_t c = in[i];
-    if (c == '\r' || c == '\n' || c == '\t') c = ' ';
+    if (c == '\r' || c == '\n' || c == '\t' || c == ' ') {
+      if (n) pending_space = 1;
+      continue;
+    }
     if (c < 0x20 || c > 0x7E) continue;
-    if (c == ' ' && (!n || dt_owner[n - 1] == ' ')) continue;
+    if (pending_space) {
+      if (n >= DT_OWNER_MAX) { dt_owner[0] = 0; return; }
+      dt_owner[n++] = ' ';
+      pending_space = 0;
+    }
+    if (n >= DT_OWNER_MAX) { dt_owner[0] = 0; return; }
     dt_owner[n++] = (char)c;
   }
-  if (n && dt_owner[n - 1] == ' ') n--;
   dt_owner[n] = 0;
 }
 
@@ -57,7 +64,7 @@ static void callsign_read(cs_read_t rd, uint8_t *s) {
     if (e[11] & 0x18) continue;                        /* volume label, long name or folder */
     if (memcmp(e, "CALLSIGNTXT", 11)) continue;
     uint32_t cluster = cs_u16(e + 26), len = cs_u32(e + 28);
-    if (!len || len > DT_OWNER_MAX || cluster < 2) return;
+    if (!len || len > 512 || cluster < 2) return;
     uint32_t sector = data + (cluster - 2) * per_cluster;
     if (sector >= CS_SECTORS) return;
     rd(sector, s);

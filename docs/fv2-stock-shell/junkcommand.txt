@@ -1,0 +1,3 @@
+junkcommand
+Command not recognised.
+ch> 

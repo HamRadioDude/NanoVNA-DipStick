@@ -14,8 +14,9 @@ body:
     id: checked
     attributes:
       label: Before you post
+      description: Checking these first saves the developers' time, and that time goes into DipStick itself.
       options:
-        - label: I looked at the [FAQ](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/FAQ.md) and the [open issues](https://github.com/HamRadioDude/NanoVNA-DipStick/issues), and this isn't answered there.
+        - label: I looked at the [FAQ](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/FAQ.md), the [user manual](https://github.com/HamRadioDude/NanoVNA-DipStick/tree/main/doc) for my model and the [open issues](https://github.com/HamRadioDude/NanoVNA-DipStick/issues), and this isn't answered there.
           required: true
   - type: dropdown
     id: model
@@ -60,6 +61,18 @@ body:
       description: The full name of the file you downloaded, before any renaming (for example NanoVNA-H4_DT-1.12.bin).
     validations:
       required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did you install it?
+      options:
+        - The Windows kit (install.bat)
+        - The browser installer at nanovna-dipstick.com
+        - dfu-util, typed by hand
+        - Another web installer
+        - STM32CubeProgrammer
+        - The F V2 update drive (update.bin)
+        - Something else
   - type: input
     id: nvm
     attributes:
@@ -69,12 +82,27 @@ body:
     id: gen
     attributes:
       label: Generator chip setting (H4 and H)
-      options: [Si5351, MS5351, SWC5351, "Not sure", "Does not apply"]
+      description: Read it off the unit, under Settings, Generator chip. The [FAQ](https://github.com/HamRadioDude/NanoVNA-DipStick/blob/main/FAQ.md#what-is-the-generator-chip-setting-and-which-one-do-i-pick) explains what it is and which one to pick. On any other model, choose "Does not apply (not an H4 or H)".
+      options: [Si5351, MS5351, SWC5351, "Does not apply (not an H4 or H)"]
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
       label: What happened?
       description: What you did, step by step, what you expected, and what you saw. Photos of the screen help a lot.
+    validations:
+      required: true
+  - type: dropdown
+    id: stock
+    attributes:
+      label: Does the same thing happen on the stock firmware, on this same unit?
+      description: This is the quickest way to tell a hardware fault from a DipStick fault. If you can go back to the stock firmware for a few minutes and try the same steps, please do.
+      options:
+        - "Yes"
+        - "No"
+        - I have not tried
+        - Not applicable (an install problem)
     validations:
       required: true
   - type: textarea

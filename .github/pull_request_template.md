@@ -5,6 +5,7 @@
 ## Checklist
 
 - [ ] One change per pull request (a fix and a new feature go in two)
+- [ ] Says whether it is a **fix** or a **feature**. Features wait for the next feature round while the project is on fixes for DipStick 2.0, and are built for every model, not one
 - [ ] Builds: `make TARGET=F303` (H4), `make TARGET=F072` (Lite), or `make -C NANOVNA_F_V2` (F V2)
 - [ ] Says which unit it was tried on, or that it was only run in the simulator
 - [ ] The simulator tests pass (`tools/sim`), and new behaviour has a test
