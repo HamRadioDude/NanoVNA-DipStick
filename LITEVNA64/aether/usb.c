@@ -1,16 +1,16 @@
 /* AetherVNA firmware: USB CDC-ACM console (polled), from the probe firmware.
  * Copyright (C) 2026 the AetherSDR project. SPDX-License-Identifier: GPL-3.0-or-later
  * Written from the AT32F403A reference manual (USBFS) and the USB 2.0 / CDC 1.2
- * specifications. A received line is held until the main loop takes it, so a
- * long command can keep servicing USB without commands nesting.
+ * specifications.
  *
- * Modified for DipStick LiteVNA-64 Windows 11 usbser.sys compatibility:
+ * Modified for DipStick LiteVNA-64 PC link & Windows 11 usbser.sys:
  *  - Handle GET_STATUS on interface/endpoint (0x81/0x82), GET_INTERFACE (0x81/10),
- *    CLEAR_FEATURE(ENDPOINT_HALT), and SET_FEATURE(ENDPOINT_HALT).
- *  - Reset EP0 transfer state on every SETUP and NAK EP0 TX before the
- *    SET_LINE_CODING OUT data stage.
- *  - Set CDC control bInterfaceProtocol = 0x00 (no AT commands) and extend the
- *    EP0 burst poll window to 5 ms / 50 ms. */
+ *    CLEAR_FEATURE(ENDPOINT_HALT), SET_FEATURE(ENDPOINT_HALT), clean EP0 state on
+ *    SETUP, bInterfaceProtocol=0, and 5 ms / 50 ms EP0 burst window.
+ *  - VID/PID changed to 0x04B4:0x0008 and USB strings set to "DipStick" /
+ *    "LiteVNA-64 DipStick" for NanoVNA-Saver / V2 tool compatibility.
+ *  - Raw binary RX ring buffer and usb_rx_avail()/usb_rx_peek()/usb_rx_get()/
+ *    usb_tx_bytes() helpers for dual-mode V2 binary + text console. */
 #include "hw.h"
 #define USB        0x40005C00
 #define USB_EPT(n)  REG(USB + 4 * (n))
@@ -43,7 +43,7 @@ static const uint8_t cfg_desc[67] = {
     7, 5, 0x02, 0x02, DATA_SIZE, 0, 0,                 /* EP2 OUT bulk */
     7, 5, 0x81, 0x02, DATA_SIZE, 0, 0,                 /* EP1 IN bulk */
 };
-static const char *const strings[] = { "Zeenko", "LiteVNA-64 DipStick" };
+static const char *const strings[] = { "DipStick", "LiteVNA-64 DipStick" };
 
 static uint8_t line_coding[7] = { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 };
 static const uint8_t *ep0_data; static uint16_t ep0_left; static uint8_t ep0_zlp;
@@ -156,7 +156,7 @@ static void configure_data_eps(void)
     configured = 1;
 }
 
-static char rx_line[160]; static uint16_t rx_len; static volatile uint8_t line_ready;
+static uint16_t rx_free(void);
 
 static void handle_setup(void)
 {
@@ -191,7 +191,10 @@ static void handle_setup(void)
                 if (ep == 1) { tx_busy = 0; tx_last_full = 0; }
             } else {                                   /* OUT endpoint: clear DTOG_RX, re-arm RX */
                 USB_EPT(ep) = (r & EP_KEEP) | EP_CTR_RX | EP_CTR_TX | (r & 0x4000);
-                if (ep == 2) ep_set_rx(2, line_ready ? RX_NAK : RX_VALID);
+                if (ep == 2) {
+                    rx_paused = (rx_free() < DATA_SIZE);
+                    ep_set_rx(2, rx_paused ? RX_NAK : RX_VALID);
+                }
             }
         }
         ep0_send(0, 0, 0); return;

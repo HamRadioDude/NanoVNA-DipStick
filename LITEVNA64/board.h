@@ -39,6 +39,7 @@ int  lv_measure_s11(uint64_t hz, float *re, float *im);
 int  lv_measure_s11_s21(uint64_t hz, float *re, float *im, float *tre, float *tim);   /* PORT 2 as well: one IF segment more */
 void lv_sweep_begin(void);
 void lv_set_averaging(int n);          /* captures per point; 0 = by frequency */
+int  lv_get_txpower(void);             /* current MS5351M / MAX2871 output power (0..3) */
 void lv_set_txpower(int p);            /* 0..3: MS5351M / MAX2871 output power */
 
 void lv_lcd_rotation(int alt);         /* 0: ports on top, 1: turned half a turn */

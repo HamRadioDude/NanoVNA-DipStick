@@ -837,6 +837,7 @@ static void start(void) {
 
 void dipstick_poll(void) {
   static uint32_t first;
+  static uint8_t pc_screen;
   if (state == 2) return;
   if (state == 0) {
     // Plugged into a computer at power-on: let it set up the USB link first (the screen start-up
@@ -848,7 +849,19 @@ void dipstick_poll(void) {
     return;
   }
   if (lv_usb_busy()) return;
-  if (lv_pc_active()) return;
+  if (lv_pc_active()) {
+    if (!pc_screen) {
+      pc_screen = 1;
+      lv_fill(0, 0, LV_W, LV_H, C_BG);
+      centred(190, "PC CONNECTED", C_ACCENT, 2);
+      centred(228, "Controlled over USB", C_MUTED, 1);
+    }
+    return;
+  }
+  if (pc_screen) {
+    pc_screen = 0;
+    redraw_request = REDRAW_ALL;
+  }
   bool completed = sweep(true);
   if (lv_usb_rx_pending() || lv_pc_active()) return;
   if (completed) dt_sweep_fresh = true;  // before dt_ui_input(), which may change what is swept

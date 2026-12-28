@@ -58,17 +58,28 @@ static uint8_t  v2_avg      = 1;
 static uint8_t  v2_apply_cal = 1;
 static uint8_t  v2_active   = 0;
 static uint32_t v2_last_ms  = 0;
+static uint8_t  v2_txpower_dirty = 0;
+static int      v2_saved_txpower = 0;
 
 static char rx_line[160];
 static uint16_t rx_len;
 
 static int streq(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 
+static void v2_leave_pc_mode(void)
+{
+    v2_active = 0;
+    lv_set_averaging(0);
+    if (v2_txpower_dirty) {
+        lv_set_txpower(v2_saved_txpower);
+        v2_txpower_dirty = 0;
+    }
+}
+
 int lv_pc_active(void)
 {
-    if (v2_active && (uint32_t)(lv_ms() - v2_last_ms) > 10000u) {
-        v2_active = 0;
-        lv_set_averaging(0);
+    if (v2_active && (!usb_configured() || (uint32_t)(lv_ms() - v2_last_ms) > 10000u)) {
+        v2_leave_pc_mode();
     }
     return v2_active;
 }
@@ -159,8 +170,7 @@ static void v2_handle_write(uint8_t cmd, uint8_t addr, const uint8_t *val)
         uint8_t b = val[0];
         if (addr == V2_REG_RAW_MODE) {
             if (b == 2) {
-                v2_active = 0;
-                lv_set_averaging(0);
+                v2_leave_pc_mode();
             } else {
                 v2_active = 1;
                 v2_last_ms = lv_ms();
@@ -173,7 +183,13 @@ static void v2_handle_write(uint8_t cmd, uint8_t addr, const uint8_t *val)
         } else if (addr == V2_REG_AVERAGE) {
             v2_avg = (b >= 1 && b <= 10) ? b : 1;
         } else if (addr == V2_REG_TX_POWER) {
+            if (!v2_txpower_dirty) {
+                v2_saved_txpower = lv_get_txpower();
+                v2_txpower_dirty = 1;
+            }
             lv_set_txpower(b & 3);
+            v2_active = 1;
+            v2_last_ms = lv_ms();
         } else if (addr == V2_REG_SCREENSHOT) {
             /* Minimal valid 1x1 RGB565 response so NanoVNA-Saver never hangs on timeout */
             static const uint8_t tiny[7] = { 1, 0, 1, 0, 16, 0, 0 };

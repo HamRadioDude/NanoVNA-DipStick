@@ -32,7 +32,9 @@ static int mock_jog = 0;
 static int mock_bootloader_entered = 0;
 static int mock_avg_last = -1;
 static int mock_avg_during_meas = -1;
+static int mock_txpower_cur = 0;
 static int mock_txpower_last = -1;
+static int mock_usb_configured = 1;
 static int mock_sweep_begins = 0;
 static int mock_pc_cal_begins = 0;
 static int mock_pc_cal_calls = 0;
@@ -51,6 +53,7 @@ static void rx_push_str(const char *s) {
     rx_push((const uint8_t *)s, (int)strlen(s));
 }
 
+int usb_configured(void) { return mock_usb_configured; }
 int usb_rx_avail(void) { return rx_w - rx_r; }
 int usb_rx_peek(void) { return rx_r < rx_w ? rx_buf[rx_r] : -1; }
 int usb_rx_get(void) { return rx_r < rx_w ? rx_buf[rx_r++] : -1; }
@@ -69,7 +72,8 @@ int jog_pressed(void) { return mock_jog; }
 void enter_bootloader(void) { mock_bootloader_entered++; }
 void lv_sweep_begin(void) { mock_sweep_begins++; }
 void lv_set_averaging(int n) { mock_avg_last = n; }
-void lv_set_txpower(int p) { mock_txpower_last = p; }
+int lv_get_txpower(void) { return mock_txpower_cur; }
+void lv_set_txpower(int p) { mock_txpower_cur = p; mock_txpower_last = p; }
 void dipstick_screenshot(void) { con_puts("SCREEN\r\n"); }
 void dipstick_erase_all(void) {}
 void dipstick_pc_sweep_begin(void) { mock_pc_cal_begins++; }
@@ -268,17 +272,33 @@ int main(void) {
         const uint8_t cmd[] = { 0x20, 0x26, 0x02 }; /* rawSamplesMode = 2 (leave PC mode) */
         rx_push(cmd, sizeof cmd);
         console_poll();
-        check("rawSamplesMode=2 exits PC mode", lv_pc_active() == 0);
+        check("rawSamplesMode=2 exits PC mode and restores TX power",
+              lv_pc_active() == 0 && mock_txpower_cur == 0);
     }
 
     rx_reset(); tx_reset();
     {
-        const uint8_t cmd[] = { 0x20, 0x26, 0x00 };
+        const uint8_t cmd[] = { 0x20, 0x42, 0x03 }; /* TX power = 3 */
         rx_push(cmd, sizeof cmd);
         console_poll();
-        check("rawSamplesMode=0 enters PC mode", lv_pc_active() == 1);
+        check("TX power write enters PC mode and sets level 3",
+              lv_pc_active() == 1 && mock_txpower_cur == 3);
         mock_ms += 10500u;
-        check("PC mode auto-releases after >10 s idle", lv_pc_active() == 0);
+        check("PC mode auto-releases after >10 s idle and restores TX power",
+              lv_pc_active() == 0 && mock_txpower_cur == 0);
+    }
+
+    rx_reset(); tx_reset();
+    {
+        const uint8_t cmd[] = { 0x20, 0x42, 0x02 }; /* TX power = 2 */
+        rx_push(cmd, sizeof cmd);
+        console_poll();
+        check("USB disconnect immediately exits PC mode and restores TX power",
+              lv_pc_active() == 1 && mock_txpower_cur == 2);
+        mock_usb_configured = 0;
+        check("Unplugged USB clears PC mode without waiting 10 s",
+              lv_pc_active() == 0 && mock_txpower_cur == 0);
+        mock_usb_configured = 1;
     }
 
     /* 8. Bootloader guard when jog is pressed */
