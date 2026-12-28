@@ -1047,16 +1047,6 @@ typedef struct {
 // under the chart (#76). H4 only, for the same reason.
 #define DT_RES_MARK
 #endif
-#ifdef DT_CUSTOM_RANGE
-// The custom range is one more row of dt_bands[], after the presets. dt_band_lo/hi give its
-// edges, and it is swept exactly as typed (a preset is swept with half a band on each side).
-// This index is for RAM only: what is stored uses fixed numbers (dt_ui.c), so presets added
-// later cannot take its place.
-#define DT_BAND_CUSTOM    DT_BAND_COUNT
-#define DT_BANDS_ALL      (DT_BAND_COUNT + 1)
-#else
-#define DT_BANDS_ALL      DT_BAND_COUNT
-#endif
 #ifdef __DT_LITE__
 // "Custom range", a band whose edges the user types (DipStick Lite 0.18; the H4 gets it in DT-2.0).
 // The other models build without it, so their files stay as they are.
@@ -1068,7 +1058,7 @@ typedef struct {
 #ifdef DT_CUSTOM_RANGE
 // The custom range is one more row of dt_bands[], after the presets. dt_band_lo/hi give its
 // edges, and it is swept exactly as typed (a preset is swept with half a band on each side).
-// This index is for RAM only: what is stored uses fixed numbers, so presets added
+// This index is for RAM only: what is stored uses fixed numbers (dt_ui.c, dtl_ui.c), so presets added
 // later cannot take its place.
 #define DT_BAND_CUSTOM    DT_BAND_COUNT
 #define DT_BANDS_ALL      (DT_BAND_COUNT + 1)
