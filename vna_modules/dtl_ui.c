@@ -32,8 +32,11 @@ void lcd_set_rotation(uint8_t r);
 #define L_BAR_H    18                      // title bar
 #define L_KEYS_Y   280                     // soft keys
 #define L_KEYS_H   (L_H - L_KEYS_Y)
-#define L_ROW_H    30                      // list rows
-#define L_ROWS     ((L_KEYS_Y - L_BAR_H) / L_ROW_H)
+#define L_FIT      9                       // a list of up to this many rows is squeezed onto one page (issue #184)
+static int l_list_len(void);
+// list rows: 30 px, so 8 fit and a longer list pages; a list of 9 or fewer rows gets 29 px and shows whole
+#define L_ROW_H    (l_list_len() > L_FIT ? 30 : (L_KEYS_Y - L_BAR_H) / L_FIT)
+#define L_ROWS     (l_list_len() > L_FIT ? (L_KEYS_Y - L_BAR_H) / 30 : L_FIT)
 
 // Colours (RGB565)
 #define C_BG     RGB565(0, 0, 0)
@@ -756,26 +759,27 @@ static float l_cx_len_m(void) {
 // Screens
 //------------------------------------------------------------------------------
 static void l_list(const char *title, int n, const char *(*label)(int), const char *(*value)(int)) {
+  const int rh = L_ROW_H, rows = L_ROWS;
   if (L.sel < L.top) L.top = L.sel;
-  if (L.sel >= L.top + L_ROWS) L.top = L.sel - L_ROWS + 1;
+  if (L.sel >= L.top + rows) L.top = L.sel - rows + 1;
   l_title(title, NULL);
-  for (int r = 0; r < L_ROWS; r++) {
-    int i = L.top + r, y = L_BAR_H + r * L_ROW_H;
+  for (int r = 0; r < rows; r++) {
+    int i = L.top + r, y = L_BAR_H + r * rh;
     bool on = i == L.sel;
     pixel_t bg = on ? C_KEY : C_BG;
-    l_fill(0, y, L_W, L_ROW_H, bg);
+    l_fill(0, y, L_W, rh, bg);
     if (i >= n) continue;
-    if (on) l_fill(0, y, 4, L_ROW_H, C_ACCENT);
+    if (on) l_fill(0, y, 4, rh, C_ACCENT);
     l_text(12, y + 6, 0, 2, on ? C_ACCENT : C_TEXT, bg, label(i));
     if (value) { const char *v = value(i); if (v) l_text(L_W - 8, y + 10, 2, 1, C_MUTED, bg, v); }
   }
   // the strip between the last row and the keys: clear what the last screen left there
-  int sy = L_BAR_H + L_ROWS * L_ROW_H;
+  int sy = L_BAR_H + rows * rh;
   l_fill(0, sy, L_W, L_KEYS_Y - sy, C_BG);
   // ...and say so when the list goes on past the screen (issue #118: on the Smith build
   // Settings is the ninth row, and nothing showed there was one)
   if (L.top > 0)          l_text(12, sy + 6, 0, 1, C_MUTED, C_BG, "MORE ABOVE");
-  if (L.top + L_ROWS < n) l_text(L_W - 8, sy + 6, 2, 1, C_ACCENT, C_BG, "MORE BELOW");
+  if (L.top + rows < n) l_text(L_W - 8, sy + 6, 2, 1, C_ACCENT, C_BG, "MORE BELOW");
 }
 
 static const char *l_menu_label(int i) { return l_menu[i]; }

@@ -837,16 +837,18 @@ int main(int argc, char **argv) {
     long_push(); L.sel = LM_CAL; push(); expect("calibrate list open", L.view == LV_CAL_SETUP);
     keyl("DOWN"); expect("a list that fits on one page: DOWN still moves one row", L.sel == 1);
     keyl("UP"); expect("and UP one row", L.sel == 0);
-    // a list only a row or two over a page (Smith main menu, Settings) steps by row, as the jog does
+    // the main menu and Settings fit on one screen (rows of 29 px), so UP/DOWN step by row, as the jog does
     l_go(LV_MENU, 0); loop_once();
     keyl("DOWN"); expect("main menu: DOWN is the next row", L.sel == 1 && L.top == 0);
     keyl("UP"); expect("main menu: UP is the row above", L.sel == 0);
     keyl("UP"); expect("main menu: UP from the first row wraps to the last", L.sel == LM_MAIN_N - 1);
     l_go(LV_SETTINGS, 0); loop_once();
-    expect("Settings is over a page but under two", LM_SET_N > 0 && LM_SET_N <= 2 * L_ROWS);
+    expect("Settings fits on one screen", LM_SET_N > 0 && LM_SET_N <= L_ROWS);
     keyl("DOWN"); expect("Settings: DOWN is the next row", L.sel == 1 && L.top == 0);
-    for (int i = 1; i < L_ROWS; i++) keyl("DOWN");
-    expect("Settings: the page follows the row", L.sel == L_ROWS && (LM_SET_N <= L_ROWS || L.top > 0));
+    for (int i = 2; i < LM_SET_N; i++) keyl("DOWN");
+    expect("Settings: the last row is reached without scrolling", L.sel == LM_SET_N - 1 && L.top == 0);
+    keyl("DOWN"); expect("Settings: DOWN from the last row wraps to the first", L.sel == 0 && L.top == 0);
+    L.view = LV_BANDS;   // the macros take the row height from the view
     l_go(LV_BANDS, L_ROWS + 3); loop_once();
     expect("opening a list on a row: the page UP/DOWN would show", L.top == L_ROWS && L.sel == L_ROWS + 3);
     L = saved;
@@ -951,26 +953,34 @@ int main(int argc, char **argv) {
   text_cost("12.34", 5); text_cost("HIGH", 4); text_cost("Antenna Check", 2); text_cost("Free and open source (GPL).", 1);
   printf("9. The strip between a list and the keys\n");
   {
-    int y0 = L_BAR_H + L_ROWS * L_ROW_H;
+    int y0 = L_BAR_H + L_ROWS * L_ROW_H;   // the main menu's: its rows are squeezed so the whole list shows
     l_open_band(5); l_go(LV_CHECK, 0); loop_once(); loop_once();   // its SWR graph reaches into that strip
     long_push(); expect("back on the menu", L.view == LV_MENU);
     int ink = 0; for (int y = y0; y < L_KEYS_Y; y++) for (int x = 0; x < L_W; x++) if (fb[y][x][0] | fb[y][x][1] | fb[y][x][2]) ink++;
-#ifdef DT_LITE_SMITH
-    expect("under the list: only MORE BELOW (Settings is the ninth row on the Smith build, issue #118)", ink > 0 && LM_MAIN_N > L_ROWS);
+    expect("the whole main menu is on one page, on both builds (the Smith build has nine entries, issue #184)", LM_MAIN_N <= L_ROWS && LM_SET_N <= L_ROWS);
+    expect("nothing left over from Antenna Check under the list", ink == 0);
     { L.sel = LM_MAIN_N - 1; L.dirty = true; l_render();
-      expect("at the last row the list has scrolled and Settings is on screen", L.top == LM_MAIN_N - L_ROWS && L.sel == LM_SET);
-      screen("menu_more_above"); L.sel = 0; L.top = 0; L.dirty = true; l_render(); }
-#else
-    expect("nothing left over from Antenna Check under the list", ink == 0 && LM_MAIN_N <= L_ROWS);
-#endif
+      expect("at the last row nothing scrolls and Settings is on screen", L.top == 0 && L.sel == LM_SET);
+      screen("menu_last_row"); L.sel = 0; L.top = 0; L.dirty = true; l_render(); }
     screen("menu_strip_clear");
+    { // the last row on the main menu and on Settings is on screen and takes a tap (the Smith build's ninth)
+      L.view = LV_MENU; L.sel = 0; L.top = 0; L.dirty = true; l_render();
+      tap(120, L_BAR_H + (LM_MAIN_N - 1) * L_ROW_H + L_ROW_H / 2);
+      expect("a tap on the main menu's last row opens it (Settings)", L.view == LV_SETTINGS);
+      L.sel = 0; L.top = 0; L.dirty = true; l_render();
+      screen("settings_last_row");
+      tap(120, L_BAR_H + (LM_SET_N - 1) * L_ROW_H + L_ROW_H / 2);
+      expect("a tap on Settings' last row is on screen and opens it (About)", L.view == LV_ABOUT);
+      L.view = LV_MENU; L.sel = 0; L.top = 0; L.dirty = true; l_render();
+    }
     L.sel = 0; L.top = 0; L.dirty = true; l_render();
     uint8_t fl = L_CFG_FLAGS, bd = L_CFG_BAND;
     tap(120, y0 + (L_KEYS_Y - y0) / 2);
     expect("a tap under the last row opens nothing (it was the hidden next row)", L.view == LV_MENU && L.sel == 0 && L_CFG_FLAGS == fl && L_CFG_BAND == bd);
     L.view = LV_BANDS; L.sel = 0; L.top = 0; L.dirty = true; l_render();
+    y0 = L_BAR_H + L_ROWS * L_ROW_H;   // the band list keeps 30 px rows and pages
     tap(120, y0 + 4); expect("same on the band list", L.view == LV_BANDS && L.sel == 0);
-    tap(120, y0 - 4); expect("the last row on screen still opens", L.view == LV_CHECK && dt_band == L_ROWS - 1);
+    { int br = L_ROWS; tap(120, y0 - 4); expect("the last row on screen still opens", L.view == LV_CHECK && dt_band == br - 1); }
   }
   printf("10. Stock screens (touch calibration, touch test, firmware update): landscape\n");
   L.dirty = false;
