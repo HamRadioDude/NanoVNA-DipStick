@@ -665,12 +665,21 @@ void lcd_brightness(int pct) {
 #endif
 }
 
+static int lcd_y_offset;
+
 void lcd_set_orient(int flipped) {
+  lcd_y_offset = (flipped &&
+                  lcd_id[0] == 0xB0 &&
+                  lcd_id[1] == 0x80 &&
+                  lcd_id[2] == 0x00) ? 54 : 0;
   lcd_reg(0x3600, flipped ? 0xC0 : 0x00);
 }
 #endif
 
 static void lcd_window(int x, int y, int w, int h) {
+#if !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+  y += lcd_y_offset;
+#endif
   int x1 = x + w - 1, y1 = y + h - 1;
   lcd_reg(0x2A00, x >> 8); lcd_reg(0x2A01, x & 0xFF); lcd_reg(0x2A02, x1 >> 8); lcd_reg(0x2A03, x1 & 0xFF);
   lcd_reg(0x2B00, y >> 8); lcd_reg(0x2B01, y & 0xFF); lcd_reg(0x2B02, y1 >> 8); lcd_reg(0x2B03, y1 & 0xFF);
