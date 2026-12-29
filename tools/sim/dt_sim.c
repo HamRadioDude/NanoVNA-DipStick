@@ -894,6 +894,15 @@ static int dt_sim_fv2(void) {
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
   fv2_callsign();
+  { // A point outside the circle is drawn on its rim. Tapping that spot must find it.
+    dt_model_t sm = {0};
+    sm.chart = DT_CHART_SMITH; sm.chart_n = 2;
+    sm.ca[1] = -3.0f;
+    int cx = DT_W / 2, cy = DT_CHART_Y + DT_CHART_H / 2;
+    expect("touch finds a clamped Smith point", dt_chart_hit(&sm, cx - 146, cy) == 1);
+    sm.ca[0] = 1.0f; sm.ca[1] = INFINITY;
+    expect("nonfinite Smith point uses the displayed centre", dt_chart_hit(&sm, cx, cy) == 1);
+  }
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

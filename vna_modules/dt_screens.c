@@ -1167,7 +1167,7 @@ static void res_rings(const dt_model_t *m) {
 #endif
 
 static void smith_clamp(float gr, float gi, int16_t *px, int16_t *py) {
-  if (!(gr == gr) || !(gi == gi)) { *px = SM_CX; *py = SM_CY; return; }
+  if (!isfinite(gr) || !isfinite(gi)) { *px = SM_CX; *py = SM_CY; return; }
   float r2 = gr * gr + gi * gi;
   if (r2 > 1.0f) { float inv = 1.0f / sqrtf(r2); gr *= inv; gi *= inv; }
   *px = smith_px(gr); *py = smith_py(gi);
@@ -1385,7 +1385,9 @@ int dt_chart_hit(const dt_model_t *m, int x, int y) {
   }
   int best = -1; int32_t bd = 30 * 30;                // within 30 px of the trace
   for (int i = 0; i < m->chart_n; i++) {
-    int32_t dx = smith_px(m->ca[i]) - x, dy = smith_py(m->cb[i]) - y, d = dx * dx + dy * dy;
+    int16_t px, py;
+    smith_clamp(m->ca[i], m->cb[i], &px, &py);
+    int32_t dx = px - x, dy = py - y, d = dx * dx + dy * dy;
     if (d < bd) { bd = d; best = i; }
   }
   return best;
