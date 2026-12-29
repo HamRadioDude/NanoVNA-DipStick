@@ -492,7 +492,7 @@ void lcd_set_flipped(int on) { lcd_flipped = on ? 1 : 0; lcd_madctl(); }
 
 static void lcd_read_id(void) {}
 
-void lcd_init(void) {
+void lcd_init(int flipped) {
   /* As the stock firmware: reset (PD13), then read 0x0A: 8 = the 8-bit-command panel; otherwise
      read 0x3A00: 0x77 = the second NT35510-type set, anything else the first. */
   PIN_HI(GPIOD, 13); pin_mode(GPIOD, 13, PM_OUT50);
@@ -509,7 +509,7 @@ void lcd_init(void) {
   /* the common ending: 16-bit colour, sleep out, display on, DipStick's orientation */
   if (lcd_hx) { LCD_CMD = 0x3A; LCD_DAT = 0x55; LCD_CMD = 0x11; delay_ms(120); LCD_CMD = 0x29; }
   else { lcd_reg(0x3500, 0x00); lcd_reg(0x3A00, 0x55); LCD_CMD = 0x1100; delay_ms(120); LCD_CMD = 0x2900; }
-  lcd_madctl();
+  lcd_set_flipped(flipped);
   delay_ms(10);
 }
 
@@ -584,7 +584,7 @@ static void lcd_read_id(void) {
   LCD_CMD = 0x0402; lcd_id[2] = (uint8_t)LCD_DAT;
 }
 
-void lcd_init(void) {
+void lcd_init(int flipped) {
   lcd_read_id();
 #ifndef DT_FV2_REVC            /* Rev.C: the bootloader has set the panel up, and that is left as it is */
   lcd_alt = (G_IDR(GPIOC) >> 7) & 1;
@@ -648,8 +648,13 @@ void lcd_init(void) {
     else                                          LCD_SEND(lcd_nt_default);
   }
 #endif
-  /* DipStick's orientation: native portrait 480 x 800, ports on top. */
+  /* Apply saved orientation before the first screen is drawn. */
+#if defined(DT_FV3) || defined(DT_F1)
+  (void)flipped;
   lcd_reg(0x3600, 0x00);
+#else
+  lcd_set_orient(flipped);
+#endif
   lcd_reg(0x3A00, 0x55);                              /* 16-bit colour */
   delay_ms(10);
 }
