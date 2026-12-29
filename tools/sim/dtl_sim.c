@@ -41,6 +41,7 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define MEASURE_DT_ANALYZER 7
 #define MEASURE_UPD_SWEEP 1
 #define CALSTAT_APPLY 0x100
+#define CALSTAT_ADAPTER 0x800
 #define CAL_LOAD 0
 #define CAL_OPEN 1
 #define CAL_SHORT 2
@@ -397,12 +398,17 @@ static void shot(const char *name) {
   { char gn[64]; snprintf(gn, sizeof gn, "%02d_%s", shot_n, name); golden_add(gn, fb, sizeof fb); }
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
-static void act(void) { operation_requested |= OP_LEVER; dt_ui_input(); loop_once(); }
+static int adapter_auto_skip = 1;
+static void keyl(const char *label);
+static void skip_adapter(void) {
+  if (adapter_auto_skip && L.active && L.view == LV_CAL_STEP && L.cal_step == 3) { adapter_auto_skip = 0; keyl("SKIP"); adapter_auto_skip = 1; }
+}
+static void act(void) { operation_requested |= OP_LEVER; dt_ui_input(); skip_adapter(); loop_once(); }
 static void push(void)      { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_SINGLE_CLICK; act(); }
 static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_DOWN_LONG; act(); }
 static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
 static void jog_hold(int d, int ms) { hold_mask = d > 0 ? BUTTON_UP : BUTTON_DOWN; hold_until = sim_now + ms; jog(d); hold_until = 0; }
-static void tap(int x, int y) { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; /* portrait -> landscape panel */ q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once(); }
+static void tap(int x, int y) { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; /* portrait -> landscape panel */ q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); skip_adapter(); loop_once(); }
 // Press the soft key with this label (by name, so a test still presses the same key when the layout changes)
 static void keyl(const char *label) {
   if (L.dirty || L.live) l_render();               // as the unit would have drawn it by now
@@ -1023,6 +1029,20 @@ int main(int argc, char **argv) {
     cab_end = 1; L.cx_step = 0;
     attached = PART_ANTENNA; l_go(LV_MENU, 0);
   }
+  // Adapter Compensation (Lite)
+  printf("\n[Adapter Compensation]\n");
+  {
+    adapter_auto_skip = 0;
+    l_cal_begin(1);
+    attached = PART_OPEN; keyl("MEASURE");
+    attached = PART_SHORT; keyl("MEASURE");
+    attached = PART_LOAD; keyl("MEASURE");
+    expect("Lite: optional ADAPTER step offered after LOAD", L.view == LV_CAL_STEP && L.cal_step == 3);
+    keyl("SKIP");
+    expect("Lite: SKIP goes to CAL_DONE without CALSTAT_ADAPTER", L.view == LV_CAL_DONE && !(cal_status & CALSTAT_ADAPTER));
+    adapter_auto_skip = 1;
+  }
+
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

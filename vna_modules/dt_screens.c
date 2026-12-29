@@ -98,7 +98,7 @@ static int status_cells_x(const dt_model_t *m) {
     r -= dt_text_width(&dt_font_small, buf) + 12;
   }
   if (m->z75) r -= dt_text_width(&dt_font_small, "75 " OHM) + 12;
-  if (m->cal >= 0) r -= dt_text_width(&dt_font_small, m->cal == 2 ? "STARTER" : m->cal ? "CAL OK" : "NO CAL") + 12;
+  if (m->cal >= 0) r -= dt_text_width(&dt_font_small, m->cal == 2 ? "STARTER" : m->cal == 3 ? "CAL OK +A" : m->cal ? "CAL OK" : "NO CAL") + 12;
   if (m->band) r -= dt_text_width(&dt_font_small, m->band) + 12;
   return r;
 }
@@ -173,10 +173,10 @@ static void status_bar(const dt_model_t *m) {
     dt_vline(r, 0, h, 1, T->border);
   }
   if (m->cal >= 0) {
-    const char *s = m->cal == 2 ? "STARTER" : m->cal ? "CAL OK" : "NO CAL";
+    const char *s = m->cal == 2 ? "STARTER" : m->cal == 3 ? "CAL OK +A" : m->cal ? "CAL OK" : "NO CAL";
     w = dt_text_width(&dt_font_small, s) + 12;
     r -= w;
-    dt_text(r + 6, 5, &dt_font_small, m->cal == 1 ? T->text : T->warn, DT_LEFT, s);
+    dt_text(r + 6, 5, &dt_font_small, (m->cal == 1 || m->cal == 3) ? T->text : T->warn, DT_LEFT, s);
     dt_vline(r, 0, h, 1, T->border);
   }
   if (m->band) {
@@ -987,6 +987,53 @@ static void build_cal_step(const dt_model_t *m) {
 static void build_cal_step(const dt_model_t *m) {
   char b[80], step[16];   // longest line: "Step 2 needs the SHORT. Check the part on PORT 1 and measure again." (68 with the NUL)
   char *p;
+  if (m->cal_adapter) {                               // optional adapter compensation step on PORT 1
+    port_arrow();
+    cal_header(m, 92, "OPTIONAL");
+    dt_text(18, 126, &dt_font_title, T->strong, DT_LEFT, "Using an adapter?");
+    wrap(18, 168, DT_W - 36, &dt_font_body, T->para,
+         "Attach the adapter to PORT 1 and leave its end open, then press MEASURE. For cables, calibrate at the far end.", 18);
+    int y = DT_CAL_ROWS_Y, rh = DT_CAL_ROW_H;
+    for (int i = 0; i < 3; i++, y += rh) {
+      char n[2] = {(char)('1' + i), 0};
+      dt_hline(0, y + rh - 1, DT_W, 1, T->rule);
+      dt_text(18, y + (rh - dt_font_body.height) / 2, &dt_font_body, T->muted, DT_LEFT, dt_strdup(n));
+      dt_text(40, y + (rh - dt_font_big.height) / 2, &dt_font_big, T->muted, DT_LEFT, cal_part[i]);
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->good, DT_RIGHT, "done");
+      check_mark(DT_W - 60, y + rh / 2 - 5, 10, 2, T->good);
+    }
+    highlight(y, rh, m->cal_warn ? T->warn : T->accent);
+    dt_text(18, y + (rh - dt_font_body.height) / 2, &dt_font_body, T->muted, DT_LEFT, "4");
+    dt_text(40, y + (rh - dt_font_big.height) / 2, &dt_font_big, T->accent_text, DT_LEFT, "ADAPTER");
+    if (m->cal_busy)
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->accent_text, DT_RIGHT, "measuring...");
+    else if (m->cal_warn)
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->warn, DT_RIGHT, "check adapter");
+    else {
+      dt_text(DT_W - 14, y + (rh - dt_font_small.height) / 2, &dt_font_small, T->accent_text, DT_RIGHT, "optional");
+      tri_right(DT_W - 62, y + rh / 2, 5, T->accent_text);
+    }
+    y += rh + 14;
+    if (m->cal_warn) {
+      int16_t t[6] = {28, (int16_t)y, 40, (int16_t)(y + 22), 16, (int16_t)(y + 22)};
+      dt_poly(t, 3, T->warn);
+      dt_rect(27, y + 8, 2, 7, T->bg);
+      dt_rect(27, y + 17, 2, 2, T->bg);
+      const char *wt = m->cal_warn == 9 ? "NO ADAPTER DETECTED" : m->cal_warn == 10 ? "TOO LONG FOR AN ADAPTER" : "CHECK ADAPTER";
+      const char *wm = m->cal_warn == 9 ? "Delay was under 5 ps. Attach it or SKIP."
+                     : m->cal_warn == 10 ? "Over 2 ns. Calibrate at the far end, or SKIP."
+                     : "Leave the adapter end open, or SKIP.";
+      dt_text(50, y - 2, &dt_font_bodyb, T->warn, DT_LEFT, wt);
+      dt_text(50, y + 16, &dt_font_body, T->para, DT_LEFT, wm);
+    } else {
+      dt_frame(18, y + 2, 20, 20, 2, T->muted);
+      dt_rect(27, y + 6, 2, 2, T->muted);
+      dt_rect(27, y + 10, 2, 8, T->muted);
+      wrap(50, y, DT_W - 68, &dt_font_body, T->muted, "SKIP keeps the calibration for bare PORT 1.", 18);
+    }
+    soft_keys(m);
+    return;
+  }
 #ifdef DT_S21
   if (m->cal_thru) {                                  // the THRU step: both ports, and it may be skipped
     // A host with its own picture of its ports draws the THRU too (the SAA-2N's ports are on a long side,
@@ -1157,9 +1204,14 @@ static void build_cal_done(const dt_model_t *m) {
   check_mark(28, 52, 28, 5, T->good);
   dt_text(80, 40, &dt_font_title, T->strong, DT_LEFT, "Calibrated");
 #ifdef DT_S21
-  dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, m->cal_thru ? "open, short, load " MDOT " THRU to PORT 2" : "PORT 1 " MDOT " open, short, load");
+  dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT,
+          m->cal_thru && m->cal_adapter ? "OSL " MDOT " adapter " MDOT " THRU to PORT 2"
+          : m->cal_thru ? "open, short, load " MDOT " THRU to PORT 2"
+          : m->cal_adapter ? "PORT 1 " MDOT " open, short, load + adapter"
+          : "PORT 1 " MDOT " open, short, load");
 #else
-  dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT, "PORT 1 " MDOT " open, short, load");
+  dt_text(80, 76, &dt_font_small, T->muted, DT_LEFT,
+          m->cal_adapter ? "PORT 1 " MDOT " open, short, load + adapter" : "PORT 1 " MDOT " open, short, load");
 #endif
   int y = 112, rh = DT_SMALL ? 28 : 32;
   dt_hline(0, y - 1, DT_W, 1, T->border);
@@ -1167,6 +1219,13 @@ static void build_cal_done(const dt_model_t *m) {
   row(y, rh, "RANGE", dt_strdup(b), T->text); y += rh;
   dt_fmt_uint(b, m->cal_points);
   row(y, rh, "POINTS", dt_strdup(b), T->text); y += rh;
+  if (m->cal_adapter) {
+    if (m->cal_adapter_ps) {
+      p = cat(b, "+"); p = dt_fmt_uint(p, m->cal_adapter_ps); cat(p, " ps");
+      row(y, rh, "ADAPTER", dt_strdup(b), T->text);
+    } else row(y, rh, "ADAPTER", "included (+A)", T->text);
+    y += rh;
+  }
   highlight(y, rh, T->accent);
   dt_text(18, y + (rh - dt_font_body.height) / 2, &dt_font_body, T->muted, DT_LEFT, "SAVED AS");
   dt_text(DT_W - 14, y + (rh - dt_font_body.height) / 2, &dt_font_body, T->accent_text, DT_RIGHT, m->cal_name);

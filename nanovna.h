@@ -345,6 +345,7 @@ extern float measured[2][SWEEP_POINTS_MAX][2];
 #define CALSTAT_APPLY (1<<8)
 #define CALSTAT_INTERPOLATED (1<<9)
 #define CALSTAT_ENHANCED_RESPONSE (1<<10)
+#define CALSTAT_ADAPTER (1<<11)
 
 #define ETERM_ED 0 /* error term directivity */
 #define ETERM_ES 1 /* error term source match */
@@ -1096,6 +1097,8 @@ const char *dt_itu_name(int region);
 void dt_itu_apply(int region);               // set region and refresh MODE target
 int  dt_import_old_cal(void);
 int  dt_cal_repair(void);
+int  dt_adapter_measure(int n, freq_t f0, freq_t f1, const float (*gamma)[2], float *out_delay_s);
+void dt_adapter_apply(float delay_s);
 uint32_t dt_old_checksum(const uint32_t *p, uint32_t len);
 #define DT_CAL_FROM_SD  0xD2      // properties._reserved: loaded from the SD card on first start
 #ifdef DT_DEBUG

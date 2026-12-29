@@ -67,6 +67,7 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define CALSTAT_THRU  0x08
 #define CALSTAT_ISOLN 0x10
 #define CALSTAT_ET    0x80
+#define CALSTAT_ADAPTER 0x800
 #define ETERM_ER 2
 #define ETERM_ET 3
 #define REDRAW_PLOT 0x01
@@ -545,9 +546,10 @@ static void expect_view(int v, int sel) {
 }
 // The THRU step (DT-2.0, H4) follows LOAD. The sections written before it stop at LOAD, as a
 // PORT 1 user does: for them the harness presses SKIP. The PORT 2 sections switch this off.
-static int thru_auto_skip = 1;
+static int thru_auto_skip = 1, adapter_auto_skip = 1;
 static void keyl(const char *label);
 static void skip_thru(void) {
+  if (adapter_auto_skip && U.active && U.view == V_CAL_STEP && U.cal_step == 4 && !U.cal_busy) { adapter_auto_skip = 0; keyl("SKIP"); adapter_auto_skip = 1; }
 #ifdef DT_S21
   if (thru_auto_skip && U.active && U.view == V_CAL_STEP && U.cal_step == 3 && !U.cal_busy) { thru_auto_skip = 0; keyl("SKIP"); thru_auto_skip = 1; }
 #endif
@@ -3666,6 +3668,78 @@ int main(int argc, char **argv) {
     #undef RES_SNAP
   }
 #endif
+  // Adapter Compensation (issue #465)
+  printf("\n[Adapter Compensation]\n");
+  {
+    static float g_test[SWEEP_POINTS_MAX][2];
+    const int n = 201;
+    const freq_t f0 = 45000000u, f1 = 475000000u;
+    const float pi = 3.14159265f;
+    // 1. Open adapter with 85 ps one-way delay
+    for (int i = 0; i < n; i++) {
+      float f = (float)f0 + (float)(f1 - f0) * (float)i / (float)(n - 1);
+      float th = -4.0f * pi * f * 85e-12f;
+      g_test[i][0] = cosf(th); g_test[i][1] = sinf(th);
+    }
+    float d = 0.0f;
+    int w = dt_adapter_measure(n, f0, f1, g_test, &d);
+    expect("85 ps open adapter measured accurately", w == 0 && fabsf(d * 1e12f - 85.0f) < 1.0f);
+    // 2. Narrow high-frequency band (860-930 MHz) with 500 ps adapter (wraps at f0)
+    for (int i = 0; i < n; i++) {
+      float f = 860e6f + 70e6f * (float)i / (float)(n - 1);
+      float th = -4.0f * pi * f * 500e-12f;
+      g_test[i][0] = cosf(th); g_test[i][1] = sinf(th);
+    }
+    w = dt_adapter_measure(n, 860000000u, 930000000u, g_test, &d);
+    expect("500 ps adapter on narrow UHF band handles initial wrap", w == 0 && fabsf(d * 1e12f - 500.0f) < 2.0f);
+    // 3. Bare open (~0 ps) -> warn 9
+    for (int i = 0; i < n; i++) { g_test[i][0] = 1.0f; g_test[i][1] = 0.0f; }
+    w = dt_adapter_measure(n, f0, f1, g_test, &d);
+    expect("bare open (< 5 ps) warns no adapter detected", w == 9);
+    // 4. 50 ohm load -> warn 8
+    for (int i = 0; i < n; i++) { g_test[i][0] = 0.0f; g_test[i][1] = 0.0f; }
+    w = dt_adapter_measure(n, f0, f1, g_test, &d);
+    expect("50 ohm load warns check adapter", w == 8);
+    // 5. Long cable (3 ns) -> warn 10
+    for (int i = 0; i < n; i++) {
+      float f = (float)f0 + (float)(f1 - f0) * (float)i / (float)(n - 1);
+      float th = -4.0f * pi * f * 3e-9f;
+      g_test[i][0] = cosf(th); g_test[i][1] = sinf(th);
+    }
+    w = dt_adapter_measure(n, f0, f1, g_test, &d);
+    expect("3 ns cable warns too long for an adapter", w == 10);
+    // 6. dt_adapter_apply rotates ES and ER by -4*pi*f*tau and sets CALSTAT_ADAPTER
+    cal_sweep_points = n; cal_frequency0 = f0; cal_frequency1 = f1;
+    cal_status = CALSTAT_APPLY | CALSTAT_LOAD | CALSTAT_ES | CALSTAT_ER;
+    for (int i = 0; i < n; i++) {
+      cal_data[CAL_OPEN][i][0] = 1.0f; cal_data[CAL_OPEN][i][1] = 0.0f;
+      cal_data[CAL_SHORT][i][0] = 1.0f; cal_data[CAL_SHORT][i][1] = 0.0f;
+    }
+    dt_adapter_apply(85e-12f);
+    float f_end = (float)f1, th_end = -4.0f * pi * f_end * 85e-12f;
+    expect("dt_adapter_apply sets CALSTAT_ADAPTER and rotates ES/ER",
+           (cal_status & CALSTAT_ADAPTER) &&
+           fabsf(cal_data[CAL_OPEN][n - 1][0] - cosf(th_end)) < 1e-4f &&
+           fabsf(cal_data[CAL_OPEN][n - 1][1] - sinf(th_end)) < 1e-4f &&
+           fabsf(cal_data[CAL_SHORT][n - 1][0] - cosf(th_end)) < 1e-4f &&
+           fabsf(cal_data[CAL_SHORT][n - 1][1] - sinf(th_end)) < 1e-4f);
+    // 7. UI flow: offered after LOAD, SKIP leaves CAL OK without +A
+    adapter_auto_skip = 0;
+    dt_cal_begin(1);
+    attached = PART_OPEN; keyl("MEASURE");
+    attached = PART_SHORT; keyl("MEASURE");
+    attached = PART_LOAD; keyl("MEASURE");
+    expect("after LOAD: optional ADAPTER step offered", U.view == V_CAL_STEP && U.cal_step == 4 && M.cal_adapter);
+    expect("ADAPTER step has SKIP and MEASURE", !strcmp(M.keys[0], "SKIP") && !strcmp(M.keys[1], "MEASURE"));
+    keyl("SKIP");
+    expect("SKIP: calibration saved without CALSTAT_ADAPTER", U.view == V_CAL_DONE && !(cal_status & CALSTAT_ADAPTER) && M.cal == 1);
+    adapter_auto_skip = 1;
+    // 8. Status bar shows CAL OK +A when CALSTAT_ADAPTER is set
+    cal_status |= CALSTAT_ADAPTER; current_props._reserved = 0;
+    expect("dt_cal_state returns 3 (CAL OK +A) with CALSTAT_ADAPTER", dt_cal_state() == 3);
+    cal_status &= (uint16_t)~CALSTAT_ADAPTER;
+  }
+
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

@@ -105,6 +105,7 @@ static struct {
   uint8_t mode, dfu_armed;
   uint8_t view, sel, top;
   uint8_t cal_range, cal_step, cal_warn, cal_bad;
+  uint16_t cal_adapter_ps;
   uint8_t tune_step, cab_done, saved_coax, about_taps, hf_ok;
   // Coax Test: step 0 length, 1 open, 2 short, 3 results
   uint8_t cx_step, cx_lstep, cx_err;
@@ -596,7 +597,33 @@ static void l_cal_begin(uint8_t r) {
   set_sweep_frequency(ST_STOP, l_cal_ranges[r].hi);
   cal_status = 0;
   L.cal_step = L.cal_warn = 0;
+  L.cal_adapter_ps = 0;
   l_go(LV_CAL_STEP, 0);
+}
+
+static void l_cal_adapter_skip(void) {
+  load_properties(l_cal_ranges[L.cal_range].slot);
+  L.cal_adapter_ps = 0;
+  L.cal_warn = 0;
+  l_go(LV_CAL_DONE, 0);
+}
+
+static void l_cal_adapter_measure(void) {
+  uint8_t slot = l_cal_ranges[L.cal_range].slot;
+  l_busy();
+  load_properties(slot);
+  dt_sweep_now(cal_frequency0, cal_frequency1, cal_sweep_points);
+#ifdef DT_DEEPVNA
+  if (!dt_sweep_fresh) { L.cal_warn = 8; L.dirty = true; return; }
+#endif
+  float delay_s = 0.0f;
+  int w = dt_adapter_measure(cal_sweep_points, cal_frequency0, cal_frequency1, measured[0], &delay_s);
+  if (w) { L.cal_warn = (uint8_t)w; L.dirty = true; return; }
+  dt_adapter_apply(delay_s);
+  L.cal_adapter_ps = (uint16_t)(delay_s * 1e12f + 0.5f);
+  L.cal_bad = caldata_save(slot) != 0 || !caldata_verify(slot);
+  L.cal_warn = 0;
+  l_go(LV_CAL_DONE, 0);
 }
 
 static void l_cal_advance(void) {
@@ -607,6 +634,7 @@ static void l_cal_advance(void) {
   uint8_t slot = l_cal_ranges[L.cal_range].slot;
   current_props._reserved = 0;
   L.cal_bad = caldata_save(slot) != 0 || !caldata_verify(slot);
+  if (!L.cal_bad) { L.cal_step = 3; L.cal_adapter_ps = 0; L.dirty = true; return; }
   l_go(LV_CAL_DONE, 0);
 }
 
@@ -788,7 +816,11 @@ static void l_check_screen(void) {
   uint8_t mode = !L.have ? 0 : !ok ? 1 : 2;          // the layout changes with these: draw it all
   if (mode != L.mode) l_live = false;
   L.mode = mode;
-  l_title("ANTENNA CHECK", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
+  char tb[20];
+  if (dt_band >= 0 && l_cal_ok() && (cal_status & CALSTAT_ADAPTER)) {
+    plot_printf(tb, sizeof tb, "%s +A", dt_bands[dt_band].name);
+    l_title("ANTENNA CHECK", tb);
+  } else l_title("ANTENNA CHECK", dt_band >= 0 ? dt_bands[dt_band].name : (cal_status & CALSTAT_ADAPTER) ? "+A" : NULL);
   if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   float t_swr = 99, t_r = 0, t_x = 0;
   if (ok) dt_at_freq(target, &t_swr, &t_r, &t_x);
@@ -1203,6 +1235,26 @@ static void l_cal_step_screen(void) {
   char b[40];
   l_title("CALIBRATE", l_cal_ranges[L.cal_range].name);
   l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  if (L.cal_step == 3) {
+    l_text(8, 26, 0, 1, C_MUTED, C_BG, "Optional step");
+    l_text(8, 46, 0, 2, C_ACCENT, C_BG, "Using an adapter?");
+    l_lines(8, 72, 1, C_MUTED, 12, "Attach it to PORT 1, leave its\nend open, then MEASURE.\nFor cables, cal at far end.");
+    for (int i = 0; i < 3; i++) {
+      int y = 122 + i * 24;
+      l_text(16, y, 0, 2, C_GOOD, C_BG, l_cal_part[i]);
+      l_text(L_W - 16, y + 4, 2, 1, C_GOOD, C_BG, "done");
+    }
+    l_text(16, 194, 0, 2, L.cal_warn ? C_WARN : C_ACCENT, C_BG, "ADAPTER");
+    l_text(L_W - 16, 198, 2, 1, L.cal_warn ? C_WARN : C_ACCENT, C_BG, L.cal_warn ? "check" : "opt");
+    if (L.cal_warn) {
+      const char *wm = L.cal_warn == 9 ? "No adapter detected (<5 ps).\nAttach it or SKIP."
+                     : L.cal_warn == 10 ? "Over 2 ns: too long.\nCalibrate at far end or SKIP."
+                     : "Leave adapter end open,\nthen measure again or SKIP.";
+      l_lines(8, 232, 1, C_WARN, 12, wm);
+      l_keys("SKIP", NULL, NULL, "AGAIN");
+    } else l_keys("SKIP", NULL, NULL, "MEASURE");
+    return;
+  }
   plot_printf(b, sizeof b, "Step %d of 3", L.cal_step + 1);
   l_text(8, 26, 0, 1, C_MUTED, C_BG, b);
   l_text(8, 46, 0, 1, C_TEXT, C_BG, "Attach the");
@@ -1230,7 +1282,8 @@ static void l_cal_step_screen(void) {
 }
 
 static void l_cal_done_screen(void) {
-  l_title("CALIBRATE", NULL);
+  char b[40];
+  l_title("CALIBRATE", (!L.cal_bad && (cal_status & CALSTAT_ADAPTER)) ? "+A" : NULL);
   l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   if (L.cal_bad) {
     l_text(8, 30, 0, 3, C_WARN, C_BG, "Not saved");
@@ -1238,7 +1291,12 @@ static void l_cal_done_screen(void) {
   } else {
     l_text(8, 30, 0, 3, C_GOOD, C_BG, "Calibrated");
     l_text(8, 70, 0, 2, C_TEXT, C_BG, l_cal_ranges[L.cal_range].name);
-    l_lines(8, 96, 1, C_MUTED, 12, "Every band in this range now\nuses it.");
+    if (cal_status & CALSTAT_ADAPTER) {
+      if (L.cal_adapter_ps) plot_printf(b, sizeof b, "Adapter +%u ps (+A)", (unsigned)L.cal_adapter_ps);
+      else strcpy(b, "Adapter included (+A)");
+      l_text(8, 96, 0, 1, C_ACCENT, C_BG, b);
+      l_lines(8, 114, 1, C_MUTED, 12, "Every band in this range now\nuses it.");
+    } else l_lines(8, 96, 1, C_MUTED, 12, "Every band in this range now\nuses it.");
   }
   l_keys("MENU", "REDO", NULL, "CHECK");
 }
@@ -1317,7 +1375,10 @@ static void l_back(void) {
   switch (L.view) {
     case LV_TUNE: l_tune_leave(); l_go(LV_MENU, LM_TUNE); break;
     case LV_HF: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_MENU, LM_HF); break;
-    case LV_CAL_STEP: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_CAL_SETUP, L.cal_range); break;
+    case LV_CAL_STEP:
+      if (L.cal_step == 3) l_cal_adapter_skip();
+      else { if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_CAL_SETUP, L.cal_range); }
+      break;
     case LV_KEYPAD: l_go(L.kp_target ? LV_CHECK : LV_TUNE, 0); break;   // (Tune Mode keeps running under its number pad)
     case LV_COAX:
       if (L.cx_step == 1 || L.cx_step == 2) { L.cx_step--; L.cx_err = 0; L.dirty = true; break; }
@@ -1391,7 +1452,8 @@ static void l_select(void) {
     case LV_BANDS: l_open_band(L.sel); l_go(LV_CHECK, 0); break;
     case LV_CAL_SETUP: l_cal_begin(L.sel); break;
     case LV_CAL_STEP:
-      if (L.cal_warn >= 4) { L.cal_step = 0; L.cal_warn = 0; L.dirty = true; }
+      if (L.cal_step == 3) l_cal_adapter_measure();
+      else if (L.cal_warn >= 4) { L.cal_step = 0; L.cal_warn = 0; L.dirty = true; }
       else l_cal_measure();
       break;
     case LV_CAL_DONE: l_open_check(); break;
@@ -1499,6 +1561,11 @@ static void l_key(int k) {
       }
       break;
     case LV_CAL_STEP:
+      if (L.cal_step == 3) {
+        if (k == 0) l_cal_adapter_skip();
+        if (k == 3) l_cal_adapter_measure();
+        break;
+      }
       if (k == 0) l_back();
       if (k == 1 && L.cal_warn && L.cal_warn != 5) l_cal_advance();
       if (k == 3) l_select();

@@ -200,11 +200,13 @@ typedef struct {
   const char *owner;           // main menu: call sign line above the keys, or NULL (not on the H4: its RAM is nearly full)
 #endif
   // calibration
-  uint8_t cal_step;            // 0 open, 1 short, 2 load
+  uint8_t cal_step;            // 0 open, 1 short, 2 load, 3 thru (DT_S21), 4 adapter
   uint8_t cal_done_mask;       // bit per finished step
   uint8_t cal_save_bad;        // the calibration did not read back from flash
-  uint8_t cal_warn;            // 0 none, else what the part reads like: 1 open, 2 short, 3 load; 4 the OPEN step was a load
+  uint8_t cal_warn;            // 0 none, 1-3 part, 4 open=load, 5 open=short, 6 thru/fail, 7 invalid, 8-10 adapter
   uint8_t cal_busy;            // measuring now
+  uint8_t cal_adapter;         // at the optional adapter step (cal step 4), or saved with adapter (cal done)
+  uint16_t cal_adapter_ps;     // measured one-way adapter delay in picoseconds (0 if unknown)
   const char *cal_name;        // e.g. "HF ALL"
   uint32_t cal_lo, cal_hi;
   uint16_t cal_points;
