@@ -555,6 +555,17 @@ static void keyl(const char *label) {
   if (x < 0) { printf("  FAIL no key \"%s\" on view %s\n", label, view_name[U.view]); fails++; return; }
   tap(x, DT_KEYS_Y + 16);
 }
+// A point outside the circle is drawn on its rim. Tapping that spot must find it.
+static void smith_touch(void) {
+  dt_model_t sm = {0};
+  sm.chart = DT_CHART_SMITH; sm.chart_n = 2;
+  sm.ca[1] = -3.0f;
+  int cx = DT_W / 2, cy = DT_CHART_Y + DT_CHART_H / 2;
+  expect("touch finds a clamped Smith point", dt_chart_hit(&sm, cx - (DT_SMALL ? 88 : 146), cy) == 1);
+  sm.ca[0] = 1.0f; sm.ca[1] = INFINITY;
+  expect("nonfinite Smith point uses the displayed centre", dt_chart_hit(&sm, cx, cy) == 1);
+}
+
 static void row(int i, int row_h) { tap(160, DT_STATUS_H + i * row_h + row_h / 2); }
 static int list_row_h(void) {    // as build_list() lays a settings-style list out
   dt_build_model();
@@ -611,6 +622,7 @@ static void help_pages(void) {
 //------------------------------------------------------------------------------
 static int dt_sim_v2(void) {
   printf("V2. NanoVNA V2_2 build\n");
+  smith_touch();
   dt_ui_start(); loop_once();
   expect("no starter calibrations: every slot empty", !slot_used[0] && !slot_used[1] && !slot_used[2] && !slot_used[3] && !slot_used[4]);
   expect_view(V_MENU, M_CAL);
@@ -753,6 +765,7 @@ static void fv2_callsign(void) {
 }
 static int dt_sim_fv2(void) {
   printf("FV2. NanoVNA-F V2 build\n");
+  smith_touch();
   dt_ui_start(); loop_once();
   expect("no starter calibrations: every slot empty", !slot_used[0] && !slot_used[1] && !slot_used[2] && !slot_used[3] && !slot_used[4]);
   expect_view(V_MENU, M_CAL);
@@ -894,15 +907,6 @@ static int dt_sim_fv2(void) {
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
   fv2_callsign();
-  { // A point outside the circle is drawn on its rim. Tapping that spot must find it.
-    dt_model_t sm = {0};
-    sm.chart = DT_CHART_SMITH; sm.chart_n = 2;
-    sm.ca[1] = -3.0f;
-    int cx = DT_W / 2, cy = DT_CHART_Y + DT_CHART_H / 2;
-    expect("touch finds a clamped Smith point", dt_chart_hit(&sm, cx - 146, cy) == 1);
-    sm.ca[0] = 1.0f; sm.ca[1] = INFINITY;
-    expect("nonfinite Smith point uses the displayed centre", dt_chart_hit(&sm, cx, cy) == 1);
-  }
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
@@ -3358,6 +3362,7 @@ int main(int argc, char **argv) {
   }
 #endif
   printf("19. Smith chart and Coax Test length clamping\n");
+  smith_touch();
   { /* Smith chart clamps out-of-unit-circle & NaN gamma */
     dt_model_t sm = {0};
     sm.screen = DT_SCR_CHART; sm.title = "SMITH CHART"; sm.chart = DT_CHART_SMITH; sm.chart_n = 3;
