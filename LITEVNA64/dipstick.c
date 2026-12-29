@@ -741,9 +741,109 @@ static void stop(const char *a, const char *b) {
   state = 2;                                // the USB console goes on working
 }
 
+#ifdef LV_CHECK_ONLY
+// The "signal check" file (sh compile.sh check): writes nothing to flash and measures nothing for the
+// owner. It shows, for a few frequencies, the raw reading DipStick's calibration starts from and what
+// lies behind it: the reference level inside the unit, what PORT 1 sends back (size and angle), the
+// low-band clock chip's status and the reading's flags. Below 100 MHz each frequency is read at the
+// lowest and the highest output level, and 14 MHz once more with the PORT 2 segment, as the THRU
+// step reads. A photo with the OPEN on PORT 1, one with the SHORT and one with the LOAD show whether
+// the unit's signal reaches the port (issue #25: one unit reads the same whatever is attached).
+static const char *chk_num(int v) {                   // a number as text, kept in the display list
+  char o[12], t[12]; int n = 0, k = 0, neg = v < 0; unsigned u = neg ? (unsigned)-v : (unsigned)v;
+  do { t[n++] = (char)('0' + u % 10); u /= 10; } while (u && n < 10);
+  if (neg) o[k++] = '-';
+  while (n) o[k++] = t[--n];
+  o[k] = 0;
+  return dt_strdup(o);
+}
+static const struct { uint16_t mhz; uint8_t level, full; } chk_rows[] = {
+  {2, 0, 0}, {2, 3, 0}, {7, 0, 0}, {7, 3, 0}, {14, 0, 0}, {14, 3, 0}, {14, 0, 1}, {28, 0, 0}, {28, 3, 0},
+  {50, 0, 0}, {50, 3, 0}, {90, 0, 0}, {90, 3, 0}, {145, 0, 0}, {435, 0, 0}, {1296, 0, 0},
+};
+#define CHK_ROWS ((int)(sizeof chk_rows / sizeof chk_rows[0]))
+static lv_check_t chk_val[CHK_ROWS];
+static int8_t chk_ret[CHK_ROWS];
+static uint8_t chk_synth_ok;
+enum { CHK_Y0 = 132, CHK_ROW_H = 18, CHK_X_MHZ = 50, CHK_X_LEVEL = 62, CHK_X_REF = 150, CHK_X_BACK = 202, CHK_X_ANG = 250, CHK_X_CHIP = 280, CHK_X_FLAG = 288 };
+// Drawn with DipStick's own fonts and colours (the DT theme), through its display list
+static void chk_draw(uint32_t rounds) {
+  static uint32_t mem[(8020 + (sizeof(void *) - 4) * 2 * 150) / 4];   // as dt_render() takes
+  const dt_theme_t *T = &dt_themes[0];
+  dt_gfx_set_memory(mem, sizeof mem);
+  dt_gfx_begin(T->bg);
+  dt_text(12, 6, &dt_font_title, T->accent_text, DT_LEFT, "Signal check");
+  dt_text(DT_W - 12, 10, &dt_font_smallb, T->muted, DT_RIGHT, "LiteVNA 64");
+  dt_text(DT_W - 12, 24, &dt_font_small, T->muted, DT_RIGHT, "check 1");
+  dt_hline(0, 42, DT_W, 2, T->accent);
+  dt_text(12, 50, &dt_font_body, T->strong, DT_LEFT, "Nothing is written to the unit.");
+  dt_text(12, 68, &dt_font_body, T->para, DT_LEFT, "Photograph this screen with the OPEN on");
+  dt_text(12, 84, &dt_font_body, T->para, DT_LEFT, "PORT 1, then the SHORT, then the LOAD.");
+  dt_text(12, 102, &dt_font_small, chk_synth_ok ? T->good : T->warn, DT_LEFT, chk_synth_ok ? "Clock chip answers" : "Clock chip DOES NOT ANSWER");
+  dt_text(CHK_X_MHZ, 116, &dt_font_smallb, T->muted, DT_RIGHT, "MHz");
+  dt_text(CHK_X_LEVEL, 116, &dt_font_smallb, T->muted, DT_LEFT, "level");
+  dt_text(CHK_X_REF, 116, &dt_font_smallb, T->muted, DT_RIGHT, "ref");
+  dt_text(CHK_X_BACK, 116, &dt_font_smallb, T->muted, DT_RIGHT, "back");
+  dt_text(CHK_X_ANG, 116, &dt_font_smallb, T->muted, DT_RIGHT, "angle");
+  dt_text(CHK_X_CHIP, 116, &dt_font_smallb, T->muted, DT_RIGHT, "chip");
+  for (int i = 0; i < CHK_ROWS; i++) {
+    const lv_check_t *c = &chk_val[i];
+    int y = CHK_Y0 + i * CHK_ROW_H;
+    bool low = chk_rows[i].mhz < 100;
+    if (i & 1) dt_rect(0, y - 1, DT_W, CHK_ROW_H, T->panel);
+    dt_text(CHK_X_MHZ, y, &dt_font_bodyb, T->strong, DT_RIGHT, chk_num(chk_rows[i].mhz));
+    dt_text(CHK_X_LEVEL, y + 2, &dt_font_small, T->muted, DT_LEFT, chk_rows[i].full ? "thru" : !low ? "" : chk_rows[i].level ? "high" : "low");
+    float m = sqrtf(c->re * c->re + c->im * c->im);
+    bool ok = chk_ret[i] >= 0 && m == m && m < 1e6f;
+    int ref = c->ref == c->ref && c->ref >= 0 && c->ref < 9999 ? (int)(c->ref + 0.5f) : 9999;
+    dt_text(CHK_X_REF, y, &dt_font_bodyb, ref < 20 ? T->warn : T->text, DT_RIGHT, chk_num(ref));
+    if (ok) {
+      char t[6]; int h = (int)(m * 100 + 0.5f); if (h > 999) h = 999;
+      t[0] = (char)('0' + h / 100); t[1] = '.'; t[2] = (char)('0' + h / 10 % 10); t[3] = (char)('0' + h % 10); t[4] = 0;
+      dt_text(CHK_X_BACK, y, &dt_font_bodyb, T->accent_text, DT_RIGHT, dt_strdup(t));
+      dt_text(CHK_X_ANG, y, &dt_font_bodyb, T->accent_text, DT_RIGHT, chk_num((int)(atan2f(c->im, c->re) * 57.29578f)));
+    } else {
+      dt_text(CHK_X_BACK, y, &dt_font_bodyb, T->warn, DT_RIGHT, "--");
+      dt_text(CHK_X_ANG, y, &dt_font_bodyb, T->warn, DT_RIGHT, "--");
+    }
+    if (c->status >= 0) {
+      static const char hx[] = "0123456789ABCDEF"; char t[3] = { hx[c->status >> 4 & 15], hx[c->status & 15], 0 };
+      dt_text(CHK_X_CHIP, y, &dt_font_bodyb, T->text, DT_RIGHT, dt_strdup(t));
+    }
+    const char *f = c->flags & 1 ? "clip" : c->flags & 2 ? "weak" : c->flags & 8 ? "lost" : chk_ret[i] < 0 ? "none" : "";
+    dt_text(CHK_X_FLAG, y + 2, &dt_font_small, T->warn, DT_LEFT, f);
+  }
+  int y = CHK_Y0 + CHK_ROWS * CHK_ROW_H + 2;
+  dt_hline(0, y, DT_W, 1, T->border);
+  dt_text(12, y + 5, &dt_font_small, T->muted, DT_LEFT, "ref is the signal level inside the unit, under 20 is too weak");
+  dt_text(12, y + 19, &dt_font_small, T->muted, DT_LEFT, "back and angle are what PORT 1 sends back");
+  dt_text(12, y + 33, &dt_font_small, T->muted, DT_LEFT, "chip is the status of the low-frequency clock chip");
+  dt_text(DT_W - 12, y + 33, &dt_font_small, T->muted, DT_RIGHT, chk_num((int)(rounds % 100000)));
+  dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+}
+static void chk_frame(int synth_ok) {
+  chk_synth_ok = (uint8_t)synth_ok;
+  for (int i = 0; i < CHK_ROWS; i++) { chk_val[i].status = -1; chk_ret[i] = -1; }
+  chk_draw(0);
+}
+static void chk_round(void) {
+  static uint32_t rounds;
+  lv_sweep_begin();
+  for (int i = 0; i < CHK_ROWS; i++)
+    chk_ret[i] = (int8_t)lv_check_point((uint64_t)chk_rows[i].mhz * 1000000u, chk_rows[i].level, chk_rows[i].full, &chk_val[i]);
+  chk_draw(++rounds);
+  lv_sleep_ms(400);
+}
+#endif
+
 static void start(void) {
   int hw = lv_init();
   if (hw & LV_NO_CLOCK) { stop("No reference clock", "DipStick cannot measure without it."); return; }
+#ifdef LV_CHECK_ONLY
+  chk_frame(!(hw & LV_NO_SYNTH));
+  state = 3;                                // the check goes round in dipstick_poll()
+  return;
+#endif
 #ifdef LV_INFO_ONLY
   // The "info" file (sh compile.sh info): writes nothing to flash. It is linked with its stack at the
   // top of 224 KB of RAM, as the stock firmware is, so if this screen shows at all, the bootloader
@@ -841,6 +941,9 @@ void dipstick_poll(void) {
     return;
   }
   if (lv_usb_busy()) return;
+#ifdef LV_CHECK_ONLY
+  if (state == 3) { chk_round(); return; }
+#endif
   bool completed = sweep(true);
   if (completed) dt_sweep_fresh = true;  // before dt_ui_input(), which may change what is swept
   input_poll();

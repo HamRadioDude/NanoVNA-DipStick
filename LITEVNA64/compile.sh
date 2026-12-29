@@ -2,6 +2,7 @@
 # DipStick for the LiteVNA 64. Needs only arm-none-eabi-gcc (set CROSS to its prefix if it is not on the PATH).
 #   sh compile.sh          ->  build/LiteVNA64_DipStick-$VERSION.bin
 #   sh compile.sh info     ->  build/LiteVNA64_Info.bin: writes nothing; shows option bytes and bootloader facts (stack at 224 KB)
+#   sh compile.sh check    ->  build/LiteVNA64_SignalCheck.bin: writes nothing; shows the raw signal levels behind a reading (issue #25)
 #   sh compile.sh eraser   ->  build/LiteVNA64_Eraser.bin: only clears DipStick's saved data (before going back to stock)
 # Works in any POSIX shell, Git Bash on Windows included; `make` runs the same script.
 set -e
@@ -20,6 +21,7 @@ FEATURES="-DDT_CUSTOM_RANGE -DDT_S21 -DDT_CHOKE_JIG -DDT_RES_MARK -DDT_TUNE_UNCA
 # DipStick's files: as the NanoVNA-F V2 port builds them
 DT="$COMMON -fno-strict-aliasing -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable -std=gnu11 \
     -DDT_V2 -DDT_LITEVNA -DDT_FREQ64 -DDT_HOST_PORT_ARROW $FEATURES -DDT_BUILD=\"$VERSION\" -I. -I.. -I../vna_modules"
+if [ "$1" = check ]; then OUT=build/LiteVNA64_SignalCheck; DT="$DT -DLV_CHECK_ONLY"; fi
 if [ "$1" = eraser ]; then OUT=build/LiteVNA64_Eraser; DT="$DT -DLV_ERASE_ONLY"; fi
 LD=link.ld
 if [ "$1" = info ]; then OUT=build/LiteVNA64_Info; DT="$DT -DLV_INFO_ONLY"; mkdir -p build; sed "s/LENGTH = 96K/LENGTH = 224K/" link.ld > build/link_info.ld; LD=build/link_info.ld; fi

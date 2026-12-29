@@ -33,6 +33,10 @@ int  lv_usb_busy(void);                /* a computer is setting up the USB link:
 int  lv_measure_s11(uint64_t hz, float *re, float *im);
 int  lv_measure_s11_s21(uint64_t hz, float *re, float *im, float *tre, float *tim);   /* PORT 2 as well: one IF segment more */
 void lv_sweep_begin(void);
+#ifdef LV_CHECK_ONLY                   /* the signal check file (sh compile.sh check): one raw reading and what lies behind it */
+typedef struct { float ref, re, im; int flags, status; } lv_check_t;   /* ref: reference level in ADC counts; status: the clock chip's register 0, or -1 */
+int  lv_check_point(uint64_t hz, int level, int full, lv_check_t *o);  /* level 0-3 (2 to 8 mA below 100 MHz); full: with the PORT 2 segment */
+#endif
 void lv_set_averaging(int n);          /* captures per point; 0 = by frequency */
 
 void lv_lcd_rotation(int alt);         /* 0: ports on top, 1: turned half a turn */

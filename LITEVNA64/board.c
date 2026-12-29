@@ -78,6 +78,23 @@ int lv_measure_s11(uint64_t hz, float *re, float *im)
     *re = a; *im = b;
     return pts[0].flags;
 }
+#ifdef LV_CHECK_ONLY
+/* The signal check file: the same raw reading lv_measure_s11() takes, at a chosen output level and
+ * with or without the PORT 2 segment, handed back with the reference level it was divided by, its
+ * flags, and the low-band clock chip's status register read while that chip is running. */
+int lv_check_point(uint64_t hz, int level, int full, lv_check_t *o)
+{
+    o->ref = o->re = o->im = 0; o->flags = 0; o->status = -1;
+    if (!clock_on_tcxo()) return -1;
+    vna_set_txpower(level);
+    capture_s11_only = full ? 0 : 1;
+    int r = measure_point(0, hz);
+    uint8_t v;
+    if (hz < sweep_cfg.split && ms_read(0, &v, 1)) o->status = v;
+    o->ref = pts[0].ref; o->re = pts[0].s11.re; o->im = -pts[0].s11.im; o->flags = pts[0].flags;
+    return r;
+}
+#endif
 /* The same reading with PORT 2: what arrives there, as a ratio to the reference, for the PORT 2
  * screens and the THRU step. Its phase is mirrored like S11's (the note above), and is turned
  * back the same way. Returns -1 when either reading is not a number. */
