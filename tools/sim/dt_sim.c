@@ -1164,6 +1164,24 @@ static int dt_sim_fv2(void) {
   fv2_callsign();
   pc_mode();
 
+  // 75 ohm reference near an open, and a short span high in the UHF range (#165).
+  DT_CFG_FLAGS |= DT_FLAG_Z75;
+  float ref[2];
+  dt_rereference((float[2]){1, 0.5e-6f}, ref);
+  expect("75 ohm keeps the phase near OPEN", fabsf(ref[1] - 0.75e-6f) < 1e-10f);
+  dt_rereference((float[2]){0, 1}, ref);
+  expect("j50 ohms at 75 ohms", fabsf(ref[0] + 5.0f/13) < 1e-6f && fabsf(ref[1] - 12.0f/13) < 1e-6f);
+  DT_CFG_FLAGS &= ~DT_FLAG_Z75;
+  frequency0 = 859000000; frequency1 = 860000000; sweep_points = 201;
+  for (int i = 0; i < sweep_points; i++) {
+    double a = -2 * M_PI * getFrequency(i) * 40e-9;
+    measured[0][i][0] = cos(a);
+    measured[0][i][1] = sin(a);
+  }
+  dt_cable_t cable;
+  dt_cable_analyze(&cable, frequency0, frequency1);
+  expect("859 to 860 MHz, 40 ns round trip", (cable.flags & DT_CABLE_VALID) && fabsf(cable.delay - 40e-9f) < 0.1e-9f);
+
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 }
