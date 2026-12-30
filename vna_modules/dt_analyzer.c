@@ -1001,16 +1001,46 @@ int dt_cal_repair(void) {
 // on PORT 1 from a calibrated reflection sweep, and bake it into ES and ER so
 // there is zero runtime sweep overhead and no properties_t layout change.
 //------------------------------------------------------------------------------
+#ifdef CALSTAT_ADAPTER
 #define DT_ADAPTER_MIN_S  5e-12f     // 5 ps: below this, assume no adapter
 #define DT_ADAPTER_MAX_S  2e-9f      // 2 ns (~40 cm coax): calibrate at far end instead
 
-#ifdef VNA_PI
+#if defined(VNA_PI) && !defined(DT_V2)
   // Reuse NanoVNA-D's vna_atan2f and vna_sincosf on F303/F072 so libm trig is not pulled into flash0.
-  #define DT_ADAPT_ATAN2F(y, x)       vna_atan2f((y), (x))
+  #define DT_ADAPT_ATAN2F(y, x)        vna_atan2f((y), (x))
   #define DT_ADAPT_SINCOS_CYC(a, s, c) vna_sincosf((a), (s), (c))
 #else
-  #define DT_ADAPT_ATAN2F(y, x)       atan2f((y), (x))
-  #define DT_ADAPT_SINCOS_CYC(a, s, c) do { float _th = 6.2831853f * (a); *(s) = sinf(_th); *(c) = cosf(_th); } while (0)
+  // Tiny self-contained trig helpers so F V2/Rev.C (no VNA math tables) avoids pulling in libm atan2f/sinf/cosf.
+  static float dt_adapt_sin_halfpi(float t) {
+    float t2 = t * t;
+    return t * (1.0f + t2 * (-0.16666667f + t2 * (0.00833333f - 0.00019841f * t2)));
+  }
+  static float dt_adapt_atan2f(float y, float x) {
+    static const float hp = 1.57079633f, pi = 3.14159265f;
+    float ax = fabsf(x), ay = fabsf(y);
+    if (ax == 0.0f && ay == 0.0f) return 0.0f;
+    float r = ay > ax ? ax / ay : ay / ax;
+    float s = r * r;
+    float a = r * (0.995354f + s * (-0.288679f + 0.079331f * s));
+    if (ay > ax) a = hp - a;
+    if (x < 0.0f) a = pi - a;
+    return y < 0.0f ? -a : a;
+  }
+  static void dt_adapt_sincos_cyc(float cyc, float *s, float *c) {
+    static const float hp = 1.57079633f;
+    float f = cyc - (float)(int32_t)cyc;
+    if (f < 0.0f) f += 1.0f;
+    int q = (int)(f * 4.0f);
+    float u = (f * 4.0f - (float)q) * hp;
+    float a = dt_adapt_sin_halfpi(u);
+    float b = dt_adapt_sin_halfpi(hp - u);
+    if (q == 0)      { *s =  a; *c =  b; }
+    else if (q == 1) { *s =  b; *c = -a; }
+    else if (q == 2) { *s = -a; *c = -b; }
+    else             { *s = -b; *c =  a; }
+  }
+  #define DT_ADAPT_ATAN2F(y, x)        dt_adapt_atan2f((y), (x))
+  #define DT_ADAPT_SINCOS_CYC(a, s, c) dt_adapt_sincos_cyc((a), (s), (c))
 #endif
 
 int dt_adapter_measure(int n, freq_t f0, freq_t f1, const float (*gamma)[2], float *out_delay_s) {
@@ -1065,12 +1095,21 @@ int dt_adapter_measure(int n, freq_t f0, freq_t f1, const float (*gamma)[2], flo
 void dt_adapter_apply(float delay_s) {
   int n = cal_sweep_points;
   if (n < 2) return;
+  // F V2 Rev.C/Rev.D (when revd_mirror is set) and F V3 read the phase mirrored; apply_cal()
+  // turns it back after the error terms, so ES and ER must rotate the opposite way here.
+#if (defined(DT_FV2_REVC) && !defined(DT_F1)) || defined(DT_FV3)
+  const float dir = 2.0f;
+#elif defined(DT_FV2) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+  const float dir = revd_mirror ? 2.0f : -2.0f;
+#else
+  const float dir = -2.0f;
+#endif
   float f0 = (float)cal_frequency0, f1 = (float)cal_frequency1;
   float df = (f1 - f0) / (float)(n - 1);
   for (int i = 0; i < n; i++) {
     float f = f0 + df * (float)i;
     float s, c;
-    DT_ADAPT_SINCOS_CYC(-2.0f * f * delay_s, &s, &c);
+    DT_ADAPT_SINCOS_CYC(dir * f * delay_s, &s, &c);
     float es0 = cal_data[CAL_OPEN][i][0], es1 = cal_data[CAL_OPEN][i][1];
     cal_data[CAL_OPEN][i][0] = es0 * c - es1 * s;
     cal_data[CAL_OPEN][i][1] = es0 * s + es1 * c;
@@ -1080,6 +1119,7 @@ void dt_adapter_apply(float delay_s) {
   }
   cal_status |= CALSTAT_ADAPTER;
 }
+#endif // CALSTAT_ADAPTER
 
 // Returns saved slot that was loaded, or -1 if none matched
 int dt_select_band(int b) {
