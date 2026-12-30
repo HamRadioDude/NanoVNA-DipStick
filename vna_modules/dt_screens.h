@@ -27,7 +27,10 @@
 // The marker on the SWR, Smith and R + jX charts reads |Z| and phase as well, so one screen shows R, X,
 // |Z|, phase, SWR and return loss at any frequency of the sweep (#70, asked for by MM0OPX). Each model
 // turns it on with its next version (-DDT_MARK_ALL), so the released files stay as they are until then.
-// The H4 has it from DT-2.02 (below).
+// The H4 has it from DT-2.02 (below), the NanoVNA-F V2 Rev.D and the F V3 from V2.1-test1.
+#if defined(DT_FV2) && !defined(DT_F1) && !defined(DT_DEEPVNA) && !defined(DT_FV2_REVC) && !defined(DT_MARK_ALL)
+#define DT_MARK_ALL
+#endif
 
 // DipStick 2.0 features that are on the H4 only so far. The ports (DT_V2: the NanoVNA-F V2, V3,
 // NanoVNA-F and V2_2 builds) are built without them, so their files stay as they are until each
