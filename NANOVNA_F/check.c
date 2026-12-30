@@ -83,7 +83,7 @@ int main(void) {
   uint32_t cfgr_boot = RCC_CFGR;                 /* the clock plan the bootloader left */
   int xtal = hw_clock_init();
   hw_gpio_init();
-  lcd_init();                                    /* reads the screen's ID; the screen itself is left as the bootloader set it */
+  lcd_init(0);                                    /* reads the screen's ID; the screen itself is left as the bootloader set it */
   time_init();
   bat_init();
   touch_init();

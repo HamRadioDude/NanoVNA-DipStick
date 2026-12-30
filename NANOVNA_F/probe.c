@@ -132,7 +132,7 @@ int main(void) {
   SCB_VTOR = 0x08010000;
   hw_clock_init();
   hw_gpio_init();
-  lcd_init();
+  lcd_init(0);
   time_init();
   bat_init();
   ADC2_SMPR1 = 0x00FFFFFFu;                      /* channels 10 to 17: longest sample time */
