@@ -2361,7 +2361,7 @@ VNA_SHELL_FUNCTION(cmd_edelay)
     else  {
       ch = idx;
       if (argc != 2) goto usage;
-      value = my_atof(argv[0]);
+      value = my_atof(argv[1]);
     }
     set_electrical_delay(ch, value * 1e-12); // input value in seconds
     return;
