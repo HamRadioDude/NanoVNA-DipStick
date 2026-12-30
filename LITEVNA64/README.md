@@ -8,9 +8,10 @@ own size, so they are drawn one to one in the H4's fonts.
 The LiteVNA ships with closed firmware. This port stands on
 [AetherVNA](https://github.com/aethersdr/AetherVNA), the AetherSDR project's
 clean-room open firmware for the LiteVNA 64: its start-up code, USB, signal
-sources, sampling and screen driver are used here (`aether/`) with one small
-change, a switch that skips the PORT 2 part of a reading. The antenna screens use
-it to sweep faster; the PORT 2 screens read PORT 2 as AetherVNA does. DipStick
+sources, sampling and screen driver are used here (`aether/`) with two small
+changes in `vna.c`: a switch that skips the PORT 2 part of a reading, and a second
+reading one gain step lower when a point clips. The antenna screens use the switch
+to sweep faster; the PORT 2 screens read PORT 2 as AetherVNA does. DipStick
 takes the place of AetherVNA's own screens. See
 [issue #25](https://github.com/HamRadioDude/NanoVNA-DipStick/issues/25).
 
