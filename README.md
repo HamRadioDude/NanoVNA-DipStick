@@ -359,6 +359,10 @@ Each is its maker's own build, with its own version numbers.
   [iv3ote/NanoVNA-DipStick-IT](https://github.com/iv3ote/NanoVNA-DipStick-IT),
   DipStick Lite in Italian with an RLC mode of his own
   ([issue #333](../../issues/333)).
+- **Polish, H4, by ekspaj:**
+  [ekspaj/NanoVNA-DipStick-PL](https://github.com/ekspaj/NanoVNA-DipStick-PL),
+  DipStick in Polish for the NanoVNA-H4. Only the on-screen text is changed
+  ([issue #476](../../issues/476)).
 - **Russian, Lite, by curlysasha:**
   [curlysasha/NanoVNA-DipStick](https://github.com/curlysasha/NanoVNA-DipStick),
   DipStick Lite in Russian for the 2.8" NanoVNA-H, with chart zoom and
