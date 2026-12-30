@@ -2,7 +2,15 @@
  * Copyright (C) 2026 the AetherSDR project. SPDX-License-Identifier: GPL-3.0-or-later
  * Written from the AT32F403A reference manual (USBFS) and the USB 2.0 / CDC 1.2
  * specifications. A received line is held until the main loop takes it, so a
- * long command can keep servicing USB without commands nesting. */
+ * long command can keep servicing USB without commands nesting.
+ *
+ * Modified for DipStick LiteVNA-64 Windows 11 usbser.sys compatibility:
+ *  - Handle GET_STATUS on interface/endpoint (0x81/0x82), GET_INTERFACE (0x81/10),
+ *    CLEAR_FEATURE(ENDPOINT_HALT), and SET_FEATURE(ENDPOINT_HALT).
+ *  - Reset EP0 transfer state on every SETUP and NAK EP0 TX before the
+ *    SET_LINE_CODING OUT data stage.
+ *  - Set CDC control bInterfaceProtocol = 0x00 (no AT commands) and extend the
+ *    EP0 burst poll window to 5 ms / 50 ms. */
 #include "hw.h"
 #define USB        0x40005C00
 #define USB_EPT(n)  REG(USB + 4 * (n))
@@ -25,7 +33,7 @@ static const uint8_t dev_desc[18] = {
 };
 static const uint8_t cfg_desc[67] = {
     9, 2, 67, 0, 2, 1, 0, 0x80, 50,
-    9, 4, 0, 0, 1, 0x02, 0x02, 0x01, 0,                /* interface 0: CDC control */
+    9, 4, 0, 0, 1, 0x02, 0x02, 0x00, 0,                /* interface 0: CDC control (no AT protocol) */
     5, 0x24, 0x00, 0x10, 0x01,                         /* header */
     5, 0x24, 0x01, 0x00, 1,                            /* call management */
     4, 0x24, 0x02, 0x02,                               /* ACM: line coding */
@@ -80,6 +88,7 @@ static void ep_clear(int ep, uint16_t bit)
 #define TX_NAK   0x0020
 #define TX_VALID 0x0030
 #define RX_STALL 0x1000
+#define RX_NAK   0x2000
 #define RX_VALID 0x3000
 
 static void ep_init(int ep, uint16_t type_addr, uint16_t tx_off, uint16_t rx_off, uint16_t rx_cnt)
@@ -145,13 +154,15 @@ static void configure_data_eps(void)
     configured = 1;
 }
 
+static char rx_line[160]; static uint16_t rx_len; static volatile uint8_t line_ready;
+
 static void handle_setup(void)
 {
     usb_host_seen = 1;                               /* a SETUP: certainly a host */
     uint8_t s[8]; pma_read(BUF_EP0_RX, s, 8);
     uint8_t type = s[0], req = s[1];
-    uint16_t value = s[2] | s[3] << 8, wlen = s[6] | s[7] << 8;
-    setup_req = 0;
+    uint16_t value = s[2] | s[3] << 8, index = s[4] | s[5] << 8, wlen = s[6] | s[7] << 8;
+    ep0_left = 0; ep0_zlp = 0; setup_req = 0;
     if (type == 0x80 && req == 6) {                    /* GET_DESCRIPTOR */
         uint16_t len;
         switch (value >> 8) {
@@ -166,10 +177,33 @@ static void handle_setup(void)
         ep0_send(0, 0, 0); return;
     } else if (type == 0x80 && req == 8) {             /* GET_CONFIGURATION */
         static uint8_t c; c = configured; ep0_send(&c, 1, wlen); return;
-    } else if (type == 0x80 && req == 0) {             /* GET_STATUS */
+    } else if ((type == 0x80 || type == 0x81 || type == 0x82) && req == 0) { /* GET_STATUS (dev/if/ep) */
         static const uint8_t z[2]; ep0_send(z, 2, wlen); return;
+    } else if (type == 0x02 && req == 1 && value == 0) { /* CLEAR_FEATURE(ENDPOINT_HALT) */
+        int ep = index & 0x0F;
+        if (ep >= 1 && ep <= 3) {
+            uint16_t r = USB_EPT(ep);
+            if (index & 0x80) {                        /* IN endpoint: clear DTOG_TX, set NAK */
+                USB_EPT(ep) = (r & EP_KEEP) | EP_CTR_RX | EP_CTR_TX | (r & 0x0040);
+                ep_set_tx(ep, TX_NAK);
+                if (ep == 1) { tx_busy = 0; tx_last_full = 0; }
+            } else {                                   /* OUT endpoint: clear DTOG_RX, re-arm RX */
+                USB_EPT(ep) = (r & EP_KEEP) | EP_CTR_RX | EP_CTR_TX | (r & 0x4000);
+                if (ep == 2) ep_set_rx(2, line_ready ? RX_NAK : RX_VALID);
+            }
+        }
+        ep0_send(0, 0, 0); return;
+    } else if (type == 0x02 && req == 3 && value == 0) { /* SET_FEATURE(ENDPOINT_HALT) */
+        int ep = index & 0x0F;
+        if (ep >= 1 && ep <= 3) {
+            if (index & 0x80) ep_set_tx(ep, TX_STALL);
+            else ep_set_rx(ep, RX_STALL);
+        }
+        ep0_send(0, 0, 0); return;
+    } else if (type == 0x81 && req == 10) {            /* GET_INTERFACE */
+        static const uint8_t z = 0; ep0_send(&z, 1, wlen); return;
     } else if (type == 0x21 && req == 0x20) {          /* SET_LINE_CODING: data stage follows */
-        setup_req = 0x20; ep_set_rx(0, RX_VALID); return;
+        setup_req = 0x20; ep_set_tx(0, TX_NAK); ep_set_rx(0, RX_VALID); return;
     } else if (type == 0xA1 && req == 0x21) {          /* GET_LINE_CODING */
         ep0_send(line_coding, 7, wlen); return;
     } else if (type == 0x21 && (req == 0x22 || req == 0x23)) {  /* SET_CONTROL_LINE_STATE, SEND_BREAK */
@@ -213,7 +247,6 @@ static void usb_clock_select(void)
     }
 }
 void usb_report(void);
-static char rx_line[160]; static uint16_t rx_len; static volatile uint8_t line_ready;
 static void tx_kick(void);
 
 void con_putc(char c)
@@ -350,14 +383,14 @@ static void usb_poll_once(void)
  * port. The main loop may be 20 ms away (a measurement), which is too late:
  * the second request was refused with STALL ("Cannot configure port").
  * So after anything on endpoint 0, stay here until it has been quiet for
- * 3 ms (30 ms at the most). 48 MHz core clock: 48000 cycles per ms. */
+ * 5 ms (50 ms at the most). 48 MHz core clock: 48000 cycles per ms. */
 void usb_poll(void)
 {
     ep0_seen = 0;
     usb_poll_once();
     if (!ep0_seen) return;
     uint32_t start = DWT_CYCCNT, last = start;
-    while (DWT_CYCCNT - last < 3u * 48000u && DWT_CYCCNT - start < 30u * 48000u) {
+    while (DWT_CYCCNT - last < 5u * 48000u && DWT_CYCCNT - start < 50u * 48000u) {
         ep0_seen = 0;
         usb_poll_once();
         if (ep0_seen) last = DWT_CYCCNT;
