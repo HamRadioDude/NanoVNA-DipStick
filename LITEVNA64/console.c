@@ -354,20 +354,20 @@ void console_poll(void)
             usb_tx_bytes(&reply, 1);
             con_flush();
         } else if (c == V2_CMD_READ || c == V2_CMD_READ2 || c == V2_CMD_READ4) {
-            uint8_t addr;
+            uint8_t addr = 0;
             if (rx_read_bytes(&addr, 1)) v2_handle_read(c, addr);
         } else if (c == V2_CMD_READFIFO) {
-            uint8_t hdr[2];
+            uint8_t hdr[2] = {0};
             if (rx_read_bytes(hdr, 2)) v2_handle_readfifo(hdr[0], hdr[1]);
             break; /* yield to main loop after a sweep chunk */
         } else if (c == V2_CMD_WRITE || c == V2_CMD_WRITE2 || c == V2_CMD_WRITE4 || c == V2_CMD_WRITE8) {
-            uint8_t buf[9];
+            uint8_t buf[9] = {0};
             int n = (c == V2_CMD_WRITE) ? 1 : (c == V2_CMD_WRITE2) ? 2 : (c == V2_CMD_WRITE4) ? 4 : 8;
             if (rx_read_bytes(buf, 1 + n)) v2_handle_write(c, buf[0], buf + 1);
         } else if (c == V2_CMD_WRITEFIFO) {
-            uint8_t hdr[2];
+            uint8_t hdr[2] = {0};
             if (rx_read_bytes(hdr, 2)) {
-                uint8_t dump;
+                uint8_t dump = 0;
                 for (int i = 0; i < hdr[1]; i++) if (!rx_read_bytes(&dump, 1)) break;
             }
         } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
