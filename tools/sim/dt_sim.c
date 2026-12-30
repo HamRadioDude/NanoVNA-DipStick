@@ -1232,6 +1232,17 @@ static int dt_sim_fv2(void) {
   fv2_callsign();
   pc_mode();
 
+  { // Adjacent points on opposite sides of INT32_MAX, in both sweep directions.
+    frequency0 = 50000; frequency1 = 3000000000u; sweep_points = 201;
+    int i = 143, j = 144;
+    freq_t a = getFrequency(i), b = getFrequency(j);
+    expect("sweep step crosses the signed limit", a < INT32_MAX && b > INT32_MAX);
+    measured[0][i][0] = 0; measured[0][j][0] = 0.5f;
+    measured[0][i][1] = measured[0][j][1] = 0;
+    expect("SWR rising through 2", dt_cross(i, j, 2) == a + (b - a) / 2);
+    expect("SWR falling through 2", dt_cross(j, i, 2) == b - (b - a) / 2);
+  }
+
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 }
@@ -3692,6 +3703,18 @@ int main(int argc, char **argv) {
     keyl("BACK"); expect_view(V_ADV, -1);
     dt_select_band(5); dt_band = 5; U.chart = DT_CHART_SWR; U.chart_adv = 0;
     #undef RES_SNAP
+  }
+#endif
+#ifdef DT_S21
+  { // A notch can start outside the passband. Never extrapolate beyond either sample.
+    frequency0 = 430000000; frequency1 = 450000000; sweep_points = 201;
+    int i = 0, j = 1;
+    freq_t a = getFrequency(i), b = getFrequency(j);
+    measured[1][i][0] = 1; measured[1][j][0] = 0.1f;
+    measured[1][i][1] = measured[1][j][1] = 0;
+    freq_t mid = dt_s21_cross(i, j, -10);
+    expect("filter edge inside the sweep step", mid > a && mid < b);
+    expect("filter edge cannot extrapolate", dt_s21_cross(i, j, 1) == a && dt_s21_cross(i, j, -22) == b);
   }
 #endif
   fails += golden_finish(argc, argv);
