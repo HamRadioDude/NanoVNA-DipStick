@@ -91,7 +91,7 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
 #if defined(DT_V2) && (!defined(DT_S21) || defined(DT_FV2))   // the F V2 family keeps the text its released 2.0 files carry
 #define DT_VERSION "DT-1.17"      // the DipStick these ports were last brought up to; they show their own version
 #else
-#define DT_VERSION "DT-2.01"      // shown on the H4's About screen (keep main.c's "info" text in step), and on the
+#define DT_VERSION "DT-2.02"      // shown on the H4's About screen (keep main.c's "info" text in step), and on the
                                   // 4" V2_2, which builds the 2.0 features (NANOVNA_V2/Makefile DT_FEATURES)
 #endif
 #define DT_FV2_VERSION "V2.0-test8"    // the NanoVNA-F V2 Rev.D: DipStick 2.0 (the same number is in NANOVNA_F_V2/Makefile)
