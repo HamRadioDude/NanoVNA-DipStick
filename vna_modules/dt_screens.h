@@ -27,6 +27,7 @@
 // The marker on the SWR, Smith and R + jX charts reads |Z| and phase as well, so one screen shows R, X,
 // |Z|, phase, SWR and return loss at any frequency of the sweep (#70, asked for by MM0OPX). Each model
 // turns it on with its next version (-DDT_MARK_ALL), so the released files stay as they are until then.
+// The H4 has it from DT-2.02 (below).
 
 // DipStick 2.0 features that are on the H4 only so far. The ports (DT_V2: the NanoVNA-F V2, V3,
 // NanoVNA-F and V2_2 builds) are built without them, so their files stay as they are until each
@@ -44,6 +45,9 @@
 #define DT_RES_MARK           // the Smith and R + jX charts mark where X crosses zero (#76)
 #endif
 #define DT_CHOKE_JIG          // Choke Check takes the jig out (JIG: the leads joined, then apart)
+#ifndef DT_MARK_ALL
+#define DT_MARK_ALL           // the chart marker reads |Z| and phase too (#70), from DT-2.02
+#endif
 #endif
 
 typedef struct {

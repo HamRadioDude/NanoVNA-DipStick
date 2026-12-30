@@ -33,9 +33,9 @@
 33_settings 67eb948dc91ea6f4
 34_settings_dfu_armed 2e1b07d9c8ed0e11
 35_about 5dda153cee0bdda5
-36_chart_swr 8ecc72636f8957af
-37_chart_smith 1df77f8d0f8420ad
-38_chart_rx f453c5cc7c707d72
+36_chart_swr 437d95ac445500d9
+37_chart_smith f6ce783894494233
+38_chart_rx 5a949dff888da7ac
 39_menu_advanced_row 0318ebe659f5b3d7
 40_advanced e1f835f5ab49a2cc
 41_cable_start 378b9c79725d2c89
@@ -65,7 +65,7 @@
 65_help_18 1425e8a5067c8576
 66_tune_data 592f5a130c833444
 67_check_75ohm 85d22269c258235c
-68_status_busiest a26cf8a5b810dc3a
+68_status_busiest c490973544e80a68
 69_keys_theme0 a9d9d230626117ff
 70_keys_theme1 4a531a9d0a44be4a
 71_keys_theme2 3d47c9c51f12e024
@@ -78,7 +78,7 @@
 78_custom_end_below_start 11df5623e34d1223
 79_custom_typed a7085fc240b807a3
 80_custom_check 5a0abf1d20bc6080
-81_custom_chart 93dee646fd77c026
+81_custom_chart 8f4175ae844cf907
 82_groups_custom_set 26ee24d36b32c272
 83_custom_poweron 5a0abf1d20bc6080
 84_custom_saved 7b2004bbc2350236
@@ -138,8 +138,8 @@
 138_check_uncal_low f25c87b0a1f27e10
 139_tune_uncal_low 04104ba767a497c4
 140_cal_range_replaces 350ca84caac7a682
-141_res_smith 4e659cc959201639
-142_res_rx fa6d5bfbea3187eb
-143_res_rx_fan 8c7d158cc41414f1
-144_res_smith_fan 979d58cf35a9f788
-145_res_above 4f19a1eb9cb9968c
+141_res_smith a8147f393daeb9c3
+142_res_rx e05f54c9cac103e5
+143_res_rx_fan c4cb9b38b8bca36e
+144_res_smith_fan d0cd2d3b7bc4f687
+145_res_above edcf327049dd6be1
