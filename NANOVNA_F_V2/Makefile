@@ -34,12 +34,12 @@ ifeq ($(REVC),1)
 FAST    = hw.c $(RF) ../vna_modules/dt_gfx.c
 OBJS    = $(addprefix build/,$(addsuffix .o,$(basename $(notdir $(SRCS)))))
 endif
-VERSION = V2.0-test8
+VERSION = V2.1-test1
 ifeq ($(REVC),1)
 VERSION = V2.0-test3
 endif
 OUT     = build/NanoVNA-$(BOARD)_DipStick-$(VERSION)
-V3VERSION = V2.0-test2
+V3VERSION = V2.1-test1
 ifeq ($(V3),1)
 DEFS   := $(filter-out -DDT_FV2_USB,$(DEFS)) -DDT_FV3
 USB     =
