@@ -20,7 +20,7 @@ installer at nanovna-dipstick.com, are run by their own authors.
 
 | Your unit | Does DipStick run on it? | Newest build | What to do |
 |---|---|---|---|
-| **NanoVNA-H4** (4" screen) | **Yes** | [DT-2.01](../../releases/tag/DT-2.01) | [Install it on an H4](#install) |
+| **NanoVNA-H4** (4" screen) | **Yes** | [DT-2.01](../../releases/tag/DT-2.01). In testing: [DT-2.02 test 1](../../releases/tag/DT-2.02-test1), eight fixes, plus impedance magnitude and phase at the chart marker | [Install it on an H4](#install) |
 | **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Lite 0.18](../../releases/tag/lite-0.18). In testing: [0.19 test 1](../../releases/tag/lite-0.19-test1), fixes for two freezes and a safer installer, installed on one real unit so far | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
 | **NanoVNA-F V2** | Yes | Rev.D: [2.0](../../releases/tag/fv2-2.0). Rev.C: [2.0](../../releases/tag/fv2-revc-2.0) | [Read this first](#other-hardware-nanovna-f-v2-experimental) |
 | **NanoVNA-F V3** | Yes. Two V3s have passed it; nobody on the project owns one | [2.0](../../releases/tag/fv3-2.0) | [Read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
@@ -93,7 +93,7 @@ everything works counts as much as a bug report.
 
 | If you own | This would help | Report it on |
 |---|---|---|
-| An H4 | Install [DT-2.01](../../releases/tag/DT-2.01) and say how it goes, good or bad. Choke Check on 6m and 2m is the new part | [#147](../../issues/147) |
+| An H4 | Try [DT-2.02 test 1](../../releases/tag/DT-2.02-test1) and say how it goes, good or bad. CHECK MATCH on Antenna Check and the new readout at the chart marker are the parts to look at | [#457](../../issues/457), or a new issue |
 | A 2.8" H | Try [Lite 0.19 test 1](../../releases/tag/lite-0.19-test1) and say what works: the install itself on Windows, power-on, and a PC program over USB. It has not run on a unit yet | [#268](../../issues/268), [#198](../../issues/198) |
 | A NanoVNA-F V2 with a Rev.D board | [2.0](../../releases/tag/fv2-2.0) is released. Both full passes are on screen 00 40 00, so a report from a board with another screen number is the most useful | [#187](../../issues/187) |
 | A NanoVNA-F V2 with a Rev.C or C3 board | [Rev.C 2.0](../../releases/tag/fv2-revc-2.0) is released. Reports are still welcome, with your screen ID | [#187](../../issues/187) |
@@ -116,7 +116,8 @@ an arrow pointing at the right connector.
 From DT-1.0 every screen is DipStick's own; for the full stock NanoVNA-D
 screens, flash stock NanoVNA-D.
 
-**Current version: [DT-2.01](../../releases/tag/DT-2.01)** (DT-2.0, tested on real H4s, with a simpler Choke Check). Test
+**Current version: [DT-2.01](../../releases/tag/DT-2.01)** (DT-2.0, tested on real H4s, with a simpler Choke Check). In testing:
+[DT-2.02 test 1](../../releases/tag/DT-2.02-test1). Test
 builds are on the Releases page as pre-releases; each one's notes say
 how far it has been tested, and [RELEASING.md](RELEASING.md) says how to
 report that one works. What's new in each version is in
