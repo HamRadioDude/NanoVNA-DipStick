@@ -356,6 +356,10 @@ not a recommendation. To add a project, open an issue with a link to it.
 
 Each is its maker's own build, with its own version numbers.
 
+- **German, H4, by manucb31:**
+  [manucb31/NanoVNA-DipStick-deutsch](https://github.com/manucb31/NanoVNA-DipStick-deutsch),
+  DipStick in German for the NanoVNA-H4, with extras of its own
+  ([issue #481](../../issues/481)).
 - **Italian, Lite, by iv3ote:**
   [iv3ote/NanoVNA-DipStick-IT](https://github.com/iv3ote/NanoVNA-DipStick-IT),
   DipStick Lite in Italian with an RLC mode of his own
