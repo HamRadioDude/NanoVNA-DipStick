@@ -859,8 +859,13 @@ static void build_cal_step(const dt_model_t *m) {
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, alike ? "OPEN and LOAD match" : "OPEN read like a LOAD");
       msg = alike ? "One of them was the wrong part. Put the OPEN on PORT 1 and press REDO OPEN."
                   : "Put the OPEN back on PORT 1 and press REDO OPEN.";
+#ifdef DT_F1
+    } else if (warn == 5 || warn == 8) {             // two steps measured the same part (8: SHORT and LOAD, original NanoVNA-F only)
+      dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, warn == 8 ? "SHORT and LOAD match" : "OPEN and SHORT match");
+#else
     } else if (warn == 5) {                          // the OPEN and SHORT steps measured the same part
       dt_text(60, y + 12, &dt_font_big, T->warn, DT_LEFT, "OPEN and SHORT match");
+#endif
       msg = "One of them was the wrong part. Put the OPEN on PORT 1 and press REDO OPEN.";   // two lines: three ran over the frame
     } else {
       p = cat(b, "That reads like ");

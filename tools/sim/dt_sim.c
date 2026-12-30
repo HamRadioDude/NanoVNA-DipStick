@@ -290,7 +290,15 @@ static double complex h4_reading(int col, double f) {
   if (t > 1) t = 1;
   return (h4_raw[k][col] + t * (h4_raw[k + 1][col] - h4_raw[k][col])) + I * (h4_raw[k][col + 1] + t * (h4_raw[k + 1][col + 1] - h4_raw[k][col + 1]));
 }
+// offset_board: a bridge whose raw readings carry a large fixed offset and a poor source match, like
+// two original NanoVNA-F units of issue #52 (hardware 3.1): raw = d + t G / (1 - es G), d = 5 at 40
+// degrees, es = 0.7 at 20 degrees, t = 0.93. The calibration takes all three out, so a part reads right.
+static int offset_board;
 static double complex raw_reading(int part, double f) {
+  if (offset_board) {
+    double complex g = part_gamma(part, f) * cexp(-I * 2 * M_PI * f * 1.2e-9);
+    return 5.0 * cexp(I * M_PI * 40 / 180) + 0.93 * g / (1 - 0.7 * cexp(I * M_PI * 20 / 180) * g);
+  }
   if (real_h4 && part == PART_OPEN) return h4_reading(1, f);
   if (real_h4 && part == PART_SHORT) return h4_reading(3, f);
   if (real_h4 && part == PART_LOAD) return load_scale * h4_reading(5, f);
@@ -625,15 +633,59 @@ static int dt_sim_fv2(void) {
 
   printf("Calibrate\n");
   dt_go(V_CAL_SETUP, 0); dt_build_model();
+#ifdef DT_F1
+  expect("four ranges, the fourth 1 to 1.3 GHz", M.n_items == 4 && !strcmp(M.items[3].label, "1 to 1.3 GHz"));
+#else
   expect("four ranges, the fourth 1 to 3 GHz", M.n_items == 4 && !strcmp(M.items[3].label, "1 to 3 GHz"));
+#endif
   snap("fv2_cal_setup");
   dt_select(); expect_view(V_CAL_STEP, -1);
   expect("sweep set to 1.5-31 MHz, 201 points", frequency0 == 1500000 && frequency1 == 31000000 && sweep_points == 201);
   snap("fv2_cal_open");
   attached = PART_LOAD; push(); expect("a LOAD on the OPEN step is not judged alone on the F V2", U.cal_step == 1 && !U.cal_warn);
+#ifdef DT_F1
+  // The original NanoVNA-F judges only what holds on any board (issue #52): the SHORT step says nothing
+  // about a LOAD at the OPEN step, and the LOAD step catches it.
+  attached = PART_SHORT; push(); expect("...and the SHORT step does not name it on the original NanoVNA-F", U.cal_step == 2 && !U.cal_warn);
+  attached = PART_LOAD; push(); dt_build_model();
+  expect("...the LOAD step catches it: OPEN and LOAD match, REDO OPEN", U.cal_warn == 4 && !strcmp(M.keys[2], "REDO OPEN"));
+  snap("fv2_cal_open_was_load");
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push(); attached = PART_LOAD; push(); expect("a LOAD on the SHORT step is not named there either", U.cal_step == 2 && !U.cal_warn);
+  attached = PART_LOAD; push(); dt_build_model();
+  expect("...the LOAD step catches it: SHORT and LOAD match, REDO OPEN and no IGNORE", U.cal_warn == 8 && !strcmp(M.keys[1], "REDO OPEN") && !M.keys[2]);
+  snap("f1_cal_short_load_match");
+  keyl("REDO OPEN"); expect("REDO OPEN starts again at the OPEN step", U.cal_step == 0 && !U.cal_warn);
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push(); attached = PART_LOAD; push(); attached = PART_SHORT; push();
+  expect("LOAD and SHORT the wrong way round is refused", U.cal_warn == 5);
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push(); attached = PART_SHORT; push(); attached = PART_OPEN; push();
+  expect("the OPEN again on the LOAD step is caught", U.cal_warn == 1);
+  attached = PART_SHORT; push(); expect("the SHORT again on the LOAD step is caught", U.cal_warn == 2);
+  // A unit like the two of issue #52, with the right parts on: no warning at any step
+  offset_board = 1;
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push(); expect("offset board: OPEN accepted", U.cal_step == 1 && !U.cal_warn);
+  attached = PART_SHORT; push(); expect("offset board: the SHORT is not called an OPEN or a LOAD", U.cal_step == 2 && !U.cal_warn);
+  attached = PART_LOAD; push(); expect("offset board: the LOAD is not called a SHORT, and it saves", U.view == V_CAL_DONE);
+  // ...and wrong parts are still caught on it
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push(); attached = PART_OPEN; push(); expect("offset board: OPEN again on the SHORT step is caught", U.cal_warn == 1);
+  attached = PART_SHORT; push(); attached = PART_SHORT; push(); expect("offset board: SHORT again on the LOAD step is caught", U.cal_warn == 8);
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_LOAD; push(); attached = PART_SHORT; push(); attached = PART_LOAD; push(); expect("offset board: a LOAD on the OPEN step is caught at the LOAD step", U.cal_warn == 4);
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push(); attached = PART_LOAD; push(); attached = PART_LOAD; push(); expect("offset board: a LOAD on the SHORT step is caught at the LOAD step", U.cal_warn == 8);
+  dt_go(V_CAL_SETUP, 0); dt_select();
+  attached = PART_OPEN; push(); attached = PART_LOAD; push(); attached = PART_SHORT; push(); expect("offset board: LOAD and SHORT the wrong way round is refused", U.cal_warn == 5);
+  offset_board = 0;
+  dt_go(V_CAL_SETUP, 0); dt_select();
+#else
   attached = PART_SHORT; push(); expect("...the SHORT step catches it", U.cal_warn == 4);
   snap("fv2_cal_open_was_load");
   dt_go(V_CAL_SETUP, 0); dt_select();
+#endif
   attached = PART_OPEN; push();
   attached = PART_OPEN; push(); expect("OPEN again on the SHORT step is caught", U.cal_warn == 1);
   snap("fv2_cal_wrong_part");
@@ -735,7 +787,7 @@ static int dt_sim_fv2(void) {
   expect("touch calibration is the F V2's own", !strcmp(M.items[S_TOUCH].value, "3 crosses"));
   snap("fv2_settings");
   dt_go(V_ABOUT, 0); dt_build_model();
-#ifdef DT_FV2_REVC
+#if defined(DT_FV2_REVC) && !defined(DT_F1)
   expect("About names the F V2 revision", strstr(M.version, "Rev.C") != NULL);
 #endif
   expect("About names the F V2 port and its version", strstr(M.version, DT_FV2_NAME) && strstr(M.version, DT_FV2_VERSION));

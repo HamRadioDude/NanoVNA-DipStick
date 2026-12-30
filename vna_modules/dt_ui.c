@@ -213,6 +213,13 @@ static struct {
   uint8_t kp_target;                   // the keypad was opened from Antenna Check, to type the TARGET (issue #68)
   const char *kp_err;
 } U;
+// A calibration warning with no IGNORE, because nothing usable can come of it: 5 = OPEN and SHORT match.
+// The original NanoVNA-F also has 8 = SHORT and LOAD match (see dt_cal_check).
+#ifdef DT_F1
+#define DT_CAL_REFUSED(w) ((w) == 5 || (w) == 8)
+#else
+#define DT_CAL_REFUSED(w) ((w) == 5)
+#endif
 static char dt_cal_warn[64];                       // what dt_cal_start() found ("Replaces what " + band + " and others use. START again.")
 
 static const freq_t dt_tune_steps[] = {100, 1000, 10000, 100000, 1000000};
@@ -666,7 +673,7 @@ static void dt_build_model(void) {
     M.cal_step = U.cal_step; M.cal_done_mask = U.cal_done; M.cal_warn = U.cal_warn; M.cal_busy = U.cal_busy;
     M.key_wide_last = 1;
     if (U.cal_busy)      dt_set_keys("BACK", "MEASURING", NULL, NULL);
-    else if (U.cal_warn == 5) dt_set_keys("BACK", "REDO OPEN", NULL, NULL);
+    else if (DT_CAL_REFUSED(U.cal_warn)) dt_set_keys("BACK", "REDO OPEN", NULL, NULL);
     else if (U.cal_warn == 4) dt_set_keys("BACK", "IGNORE", "REDO OPEN", NULL);
     else if (U.cal_warn) dt_set_keys("BACK", "IGNORE", "MEASURE AGAIN", NULL);
     else                 dt_set_keys("BACK", "MEASURE", NULL, NULL);
@@ -1115,6 +1122,56 @@ static void dt_cal_begin(uint8_t range) {
 // a weak 2.8" H near 1 GHz read a correct pair as high as 0.58 (issue #72, measured on Lite, same
 // rule), while another unit reads a LOAD at the OPEN step as low as 0.59. The LOAD step settles it:
 // a LOAD that reads the same as the OPEN step did means one of the two was the wrong part.
+#ifdef DT_F1
+// The original NanoVNA-F gets its own rule (issue #52). The rule below takes a real OPEN and SHORT to read
+// about equal and opposite, and a real LOAD to read about half way between them. That holds on the H4 it
+// was measured on, and not on every original NanoVNA-F: two hardware 3.1 units were warned at the SHORT
+// and LOAD steps with the right parts on, and both then read a load correctly once the warning was
+// ignored, as the stock firmware does on them. Their raw readings carry a large fixed offset, and the
+// calibration takes that out, so it is no sign of a wrong part.
+// So here only what holds on any board is judged:
+//  - two steps that read the same had the same part on (within 5% of the larger reading at the SHORT
+//    step, where there are only two readings, and within 5% of the widest gap at the LOAD step);
+//  - three different parts in the wrong places give a source match over 1, which no real bridge has.
+// A LOAD at the OPEN or SHORT step is no longer named at the SHORT step: the LOAD step catches it, as
+// "OPEN and LOAD match" or as 8 = "SHORT and LOAD match" (no IGNORE, REDO OPEN starts again).
+static uint8_t dt_cal_check(uint8_t step) {
+  int n = sweep_points, same_os = 0, same_ol = 0, same_sl = 0, pair = 0, es_bad = 0, judged = 0;
+  if (step == 0) return 0;
+  for (int i = 0; i < n; i++) {
+    const float *o = cal_data[CAL_OPEN][i], *s = cal_data[CAL_SHORT][i], *l = cal_data[CAL_LOAD][i];
+    float dos = (o[0] - s[0]) * (o[0] - s[0]) + (o[1] - s[1]) * (o[1] - s[1]);
+    judged++;
+    if (step == 1) {
+      float mo2 = o[0] * o[0] + o[1] * o[1], ms2 = s[0] * s[0] + s[1] * s[1];
+      if (dos < 0.0025f * (mo2 > ms2 ? mo2 : ms2)) same_os++;          // within 5%: the same part twice
+    } else {
+      float dol = (o[0] - l[0]) * (o[0] - l[0]) + (o[1] - l[1]) * (o[1] - l[1]);
+      float dsl = (s[0] - l[0]) * (s[0] - l[0]) + (s[1] - l[1]) * (s[1] - l[1]);
+      float span = dos > dol ? dos : dol;
+      if (dsl > span) span = dsl;
+      float sum2 = (o[0] + s[0]) * (o[0] + s[0]) + (o[1] + s[1]) * (o[1] + s[1]);
+      if (sum2 <= 0.16f * dos) pair++;                                 // OPEN and SHORT were a clear pair
+      if (dos < 0.0025f * span) same_os++;
+      else if (dol < 0.0025f * span) same_ol++;
+      else if (dsl < 0.0025f * span) same_sl++;
+      else {
+        float op0 = o[0] - l[0], op1 = o[1] - l[1], sp0 = s[0] - l[0], sp1 = s[1] - l[1];
+        if ((op0 + sp0) * (op0 + sp0) + (op1 + sp1) * (op1 + sp1) >
+            (op0 - sp0) * (op0 - sp0) + (op1 - sp1) * (op1 - sp1)) es_bad++;
+      }
+    }
+  }
+  int half = judged / 2;
+  if (!judged) return 0;
+  if (step == 1) return same_os > half ? 1 : 0;
+  if (same_os > half) return 5;                      // OPEN and SHORT read alike: no IGNORE for this one
+  if (same_ol > half) return pair > half ? 1 : 4;    // a clear pair: the OPEN is on again; else one of the two was wrong
+  if (same_sl > half) return pair > half ? 2 : 8;    // a clear pair: the SHORT is on again; else one of the two was wrong
+  if (es_bad > half) return 5;
+  return 0;
+}
+#else
 static uint8_t dt_cal_check(uint8_t step) {
   int n = sweep_points, votes_load = 0, votes_open = 0, votes_short = 0, votes_open_load = 0, judged = 0, es_bad = 0;
   if (step == 0) return 0;
@@ -1160,6 +1217,7 @@ static uint8_t dt_cal_check(uint8_t step) {
   if (step == 2 && es_bad > half) return 5;          // OPEN and SHORT read alike: no IGNORE for this one
   return 0;
 }
+#endif
 
 #ifndef DT_V2
 // Where "This band only" saves; the preset ranges keep slots 0 to DT_CAL_PRESETS - 1. It used to
@@ -2010,7 +2068,7 @@ static void dt_key(int k) {
   case V_CAL_STEP:
     if (U.cal_busy) break;
     if (k == 0) dt_back();
-    else if (U.cal_warn == 5) dt_cal_redo_open();
+    else if (DT_CAL_REFUSED(U.cal_warn)) dt_cal_redo_open();
     else if (U.cal_warn && k == 1) dt_cal_advance();
     else if (U.cal_warn == 4) dt_cal_redo_open();
     else dt_cal_measure();
@@ -2225,7 +2283,7 @@ static void dt_ui_input(void) {
     if (status & EVT_BUTTON_SINGLE_CLICK) {
       if (btn_wait_release() == EVT_BUTTON_DOWN_LONG) dt_back();
       else if (U.view == V_CHECK) { dt_mode_cycle(1); U.dirty = true; }   // jog push: next MODE (hold or MENU: back)
-      else if (U.view == V_CAL_STEP && (U.cal_warn == 4 || U.cal_warn == 5)) dt_cal_redo_open();
+      else if (U.view == V_CAL_STEP && (U.cal_warn == 4 || DT_CAL_REFUSED(U.cal_warn))) dt_cal_redo_open();
       else if (U.view == V_CAL_STEP && U.cal_warn) dt_cal_measure();
       else dt_select();
     }
