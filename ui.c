@@ -48,6 +48,32 @@
 #define BUTTON_UP                   (1<<GPIOA_LEVER2)
 #define READ_BUTTONS()              (palReadPort(GPIOA) & (BUTTON_DOWN | BUTTON_PUSH | BUTTON_UP))
 
+// The regular H4 (a lever with a push) notes when the push is let go. Without that a press
+// could be taken for the one before it and ignored: Antenna Check missed every other press
+// of MODE (kb8fjo, #147). The cause and the three changes are those of the H4 PLUS dial fix
+// (#322). Only the H4 build gets this for now: the 2.8" H shares this file, has the same
+// weakness, and is left as it is until the change has run on real units.
+#if defined(NANOVNA_F303) && !defined(DT_JOG_ENCODER)
+#define DT_PUSH_RELEASE_NOTED
+#endif
+#ifdef DT_PUSH_RELEASE_NOTED
+// After a request is handled: a push that was let go while the request was being handled
+// asks for another round. btn_check() must see it up once, or it takes the next press for
+// the old one. The request is cleared first and the push read after it, both as volatile so
+// the compiler keeps that order: an edge that arrives in between is then either still in
+// operation_requested or already on the pin, never lost. Only the push is looked at. The
+// lever's two sides are as before: dt_jog_hold() notes where they are let go, except on
+// Cable Check, which steps once and does not wait. There a second step to the same side
+// can still be taken for the first (seen in the host simulation, not changed here).
+#define OP_REQUESTED                (*(volatile uint8_t *)&operation_requested)
+#define OP_DONE()                   do { OP_REQUESTED = OP_NONE; \
+                                         if (last_button & ~READ_BUTTONS() & BUTTON_PUSH) \
+                                           OP_REQUESTED|= OP_LEVER; \
+                                    } while (0)
+#else
+#define OP_DONE()                   (operation_requested = OP_NONE)
+#endif
+
 static uint16_t  last_button = 0b0000;
 static systime_t last_button_down_ticks;
 static systime_t last_button_repeat_ticks;
@@ -301,6 +327,21 @@ static uint16_t btn_wait_release(void) {
     uint16_t changed = last_button ^ cur_button;
     if (dt >= BUTTON_DOWN_LONG_TICKS && (cur_button & BUTTON_PUSH))
       return EVT_BUTTON_DOWN_LONG;
+#ifdef DT_PUSH_RELEASE_NOTED
+    // Note the release here, where it is seen. Left as "still down", the next press looked
+    // like no change to btn_check() and did nothing (#147, found by kb8fjo; on the H4 PLUS
+    // #322, found by highground88). It is read a second time first: a contact still settling
+    // after the press must not count as let go, now that this is remembered. Only the push
+    // bit is noted, so the lever's sides stay as they were. The time is noted as well, so
+    // btn_check() gives the contact its 20 ms.
+    if (changed & BUTTON_PUSH) {
+      chThdSleepMilliseconds(10);
+      cur_button = get_buttons();
+      if (!((last_button ^ cur_button) & BUTTON_PUSH)) continue;
+      last_button = (last_button & ~BUTTON_PUSH) | (cur_button & BUTTON_PUSH);
+      last_button_down_ticks = chVTGetSystemTimeX();
+    }
+#endif
     if (changed & BUTTON_PUSH) // release
       return EVT_BUTTON_SINGLE_CLICK;
 
@@ -3877,7 +3918,7 @@ void ui_process(void) {
 #ifdef __DT_ONLY__
   dt_ui_input();
   touch_start_watchdog();
-  operation_requested = OP_NONE;
+  OP_DONE();
   return;
 #endif
 //if (ui_mode >= UI_END) return; // for safe
@@ -3885,7 +3926,7 @@ void ui_process(void) {
   if (dt_ui_active()) {
     dt_ui_input();
     touch_start_watchdog();
-    operation_requested = OP_NONE;
+    OP_DONE();
     return;
   }
 #endif
@@ -3896,7 +3937,7 @@ void ui_process(void) {
     ui_process_touch();
 
   touch_start_watchdog();
-  operation_requested = OP_NONE;
+  OP_DONE();
 #endif
 }
 
@@ -3957,7 +3998,11 @@ static void init_EXT(void) {
   // Activates the EXT driver 1.
   extStart();
   ext_channel_enable(1, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
+#ifdef DT_PUSH_RELEASE_NOTED
+  ext_channel_enable(2, EXT_CH_MODE_BOTH_EDGES  | EXT_MODE_GPIOA);   // push: the release too, for a press held long (the UI has moved on by then)
+#else
   ext_channel_enable(2, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
+#endif
   ext_channel_enable(3, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
 }
 #endif
