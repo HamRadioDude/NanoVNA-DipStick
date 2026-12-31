@@ -67,6 +67,8 @@ and is still in beta.
   [H4](doc/DipStick-User-Manual.pdf),
   [2.8" H](doc/DipStick-Lite-User-Manual.pdf),
   [NanoVNA-F V2](doc/DipStick-FV2-User-Manual.pdf).
+- The book, **DipStick for Dipsticks**, is a free PDF written for DipStick on the H4:
+  [download it here](https://hamradiodude.com/documents/dipstick-for-dipsticks.pdf).
 - The videos are on [Dude Tested on YouTube](https://www.youtube.com/@DudeTested).
 - Quick answers are in the [FAQ](FAQ.md).
 - Try it without a NanoVNA: the [interactive demo](https://nanovna-dipstick.com/demo/)
@@ -137,6 +139,8 @@ DT-1.x keeps your calibrations, saved results and settings.
 
 **User manual:** [DipStick User Manual (PDF)](doc/DipStick-User-Manual.pdf),
 with annotated pictures of every screen.
+
+**The book:** [DipStick for Dipsticks (free PDF)](https://hamradiodude.com/documents/dipstick-for-dipsticks.pdf).
 
 **Quick answers:** the [FAQ](FAQ.md) covers which unit takes which file, going
 back to stock, calibrations, and the questions asked most often.

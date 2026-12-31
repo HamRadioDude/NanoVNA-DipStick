@@ -4,6 +4,7 @@ The questions that come up most in the YouTube comments and in Issues. The
 manuals go deeper: [H4](doc/DipStick-User-Manual.pdf),
 [2.8" H (Lite)](doc/DipStick-Lite-User-Manual.pdf),
 [NanoVNA-F V2](doc/DipStick-FV2-User-Manual.pdf).
+The book, [DipStick for Dipsticks](https://hamradiodude.com/documents/dipstick-for-dipsticks.pdf), is a free PDF for the H4.
 
 ## Which NanoVNA do I need?
 
