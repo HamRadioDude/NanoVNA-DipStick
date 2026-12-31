@@ -27,7 +27,7 @@ installer at nanovna-dipstick.com, are run by their own authors.
 | **NanoVNA-F** (the original) or **DeepVNA 101** | Yes, but still experimental | [V0.2](../../releases/tag/f-0.2). In testing for the DeepVNA 101: [V0.5 test 6](../../releases/tag/deepvna-0.5-test6). Three keys and left and right do nothing? [V0.3 test 1](../../releases/tag/f-0.3-test1). Calibration warns with the right part on? [V0.2.1 test 1](../../releases/tag/f-0.2.1-test1) | [Read this first](#other-hardware-the-original-nanovna-f-experimental) |
 | **SAA-2N** (NanoVNA V2_2) | Yes, ukbodypilot's port, released here | [2.0](../../releases/tag/saa2n-2.0) | [Read this first](#other-hardware-nanovna-v2_2-saa-2n) |
 | **LiteVNA 64** | Yes. Three units have passed it; nobody on the project owns one | [2.0](../../releases/tag/litevna64-2.0). In testing: [2.1 test 3](../../releases/tag/litevna64-2.1-test3), to 6.3 GHz | [Read this first](../../releases/tag/litevna64-2.0) |
-| **NanoVNA-H4 PLUS** | In testing. Two units report the dial and the colors working | [DT-2.01 test 1](../../releases/tag/h4plus-2.01-test1), with the dial working. Not the regular H4 file | [Follow it here](../../issues/223) |
+| **NanoVNA-H4 PLUS** | In testing. Two units report the dial and the colors working | [DT-2.01 test 2](../../releases/tag/h4plus-2.01-test2), with the dial working and a fix for the dial press. Not the regular H4 file | [Follow it here](../../issues/223) |
 | Anything else | No | | |
 
 DipStick 2.0 (the PORT 2 screens and Custom range) is released on the H4, the NanoVNA-F V2 (Rev.D and Rev.C), the NanoVNA-F V3, the LiteVNA 64 and the SAA-2N.
@@ -100,7 +100,7 @@ everything works counts as much as a bug report.
 | A NanoVNA-F V3 | Try [2.1 test 1](../../releases/tag/fv3-2.1-test1), eight fixes plus the new readout at the chart marker, and say how it goes. It has not run on a unit yet. Only LMX-type V3s have reported so far: a MAX-type report is welcome | A [new issue](../../issues/new/choose) |
 | An original NanoVNA-F or a DeepVNA 101 | Run [V0.2](../../releases/tag/f-0.2) and say what works. On a DeepVNA 101, try [V0.5 test 6](../../releases/tag/deepvna-0.5-test6), inksmudge16's port with the PORT 2 screens. Left and right keys dead on a three-key unit? Try [V0.3 test 1](../../releases/tag/f-0.3-test1) and report on [#339](../../issues/339). Calibration warns with the right part on? Try [V0.2.1 test 1](../../releases/tag/f-0.2.1-test1). Colors inverted? Run the [check file](../../releases/tag/f-check-1) | [#52](../../issues/52) |
 | A LiteVNA 64 | [2.0](../../releases/tag/litevna64-2.0) is released, with the PORT 2 screens. Read its warning about going back to the stock firmware first. Reports on Filter Check and Choke Check are welcome. [2.1 test 3](../../releases/tag/litevna64-2.1-test3) adds tuning to 6.3 GHz and thirteen fixes, and needs units to run it | [#25](../../issues/25) |
-| An H4 PLUS | Run [DT-2.01 test 1](../../releases/tag/h4plus-2.01-test1), ceotjoe's work for the dial, and say what works: the dial, colors, touch, the battery reading against a meter, a calibration | [#322](../../pull/322) |
+| An H4 PLUS | Run [DT-2.01 test 2](../../releases/tag/h4plus-2.01-test2), ceotjoe's work for the dial with a fix for the dial press, and say what works: ten presses of the dial in a row, colors, touch, the battery reading against a meter, a calibration | [#322](../../pull/322) |
 
 How to report a test, in plain steps: [RELEASING.md](RELEASING.md).
 
