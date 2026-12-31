@@ -72,8 +72,16 @@ static void encoder_step(void) {
   if ((e & 0x30) == 0x20 && enc_pending <  8) enc_pending++;
   if ((e & 0x30) == 0x10 && enc_pending > -8) enc_pending--;
 }
-// After a request is handled: steps still waiting ask for another round
-#define OP_DONE()                   (operation_requested = enc_pending ? OP_LEVER : OP_NONE)
+// After a request is handled: steps still waiting ask for another round. So does a push that
+// was let go while the request was being handled: btn_check() must see it up once, or it takes
+// the next press for the old one and ignores it (#322). The request is cleared first and the
+// push read after it, both as volatile so the compiler keeps that order: an edge that arrives
+// in between is then either still in operation_requested or already on the pin, never lost.
+#define OP_REQUESTED                (*(volatile uint8_t *)&operation_requested)
+#define OP_DONE()                   do { OP_REQUESTED = OP_NONE; \
+                                         if (enc_pending || (last_button & ~READ_BUTTONS() & BUTTON_PUSH)) \
+                                           OP_REQUESTED|= OP_LEVER; \
+                                    } while (0)
 #else
 #define OP_DONE()                   (operation_requested = OP_NONE)
 #endif
@@ -338,6 +346,20 @@ static uint16_t btn_wait_release(void) {
     uint16_t changed = last_button ^ cur_button;
     if (dt >= BUTTON_DOWN_LONG_TICKS && (cur_button & BUTTON_PUSH))
       return EVT_BUTTON_DOWN_LONG;
+#ifdef DT_JOG_ENCODER
+    // H4 PLUS: note the release here, where it is seen. Left as "still down", the next press
+    // of the dial looked like no change to btn_check() and did nothing until the dial was
+    // turned (#322, found by highground88; RUFFI01 saw it too). It is read a second time first:
+    // a contact still settling after the press must not count as let go, now that this is
+    // remembered. The time is noted as well, so btn_check() gives the contact its 20 ms.
+    if (changed & BUTTON_PUSH) {
+      chThdSleepMilliseconds(10);
+      cur_button = get_buttons();
+      if (!((last_button ^ cur_button) & BUTTON_PUSH)) continue;
+      last_button = cur_button;
+      last_button_down_ticks = chVTGetSystemTimeX();
+    }
+#endif
     if (changed & BUTTON_PUSH) // release
       return EVT_BUTTON_SINGLE_CLICK;
 
@@ -4002,7 +4024,7 @@ static void init_EXT(void) {
 #ifdef DT_JOG_ENCODER
   enc_state = 0;
   ext_channel_enable(1, EXT_CH_MODE_BOTH_EDGES  | EXT_MODE_GPIOA);   // dial A
-  ext_channel_enable(2, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);   // push
+  ext_channel_enable(2, EXT_CH_MODE_BOTH_EDGES  | EXT_MODE_GPIOA);   // push: the release too, for a press held long (the UI has moved on by then)
   ext_channel_enable(3, EXT_CH_MODE_BOTH_EDGES  | EXT_MODE_GPIOA);   // dial B
 #else
   ext_channel_enable(1, EXT_CH_MODE_RISING_EDGE | EXT_MODE_GPIOA);
