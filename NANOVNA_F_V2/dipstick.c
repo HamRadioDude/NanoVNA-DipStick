@@ -96,6 +96,7 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define CALSTAT_ER    0x040
 #define CALSTAT_ET    0x080
 #define CALSTAT_APPLY 0x100
+#define CALSTAT_ADAPTER 0x800
 #define REDRAW_PLOT 0x01
 #define REDRAW_ALL  0x02
 #define REDRAW_BATTERY 0x04

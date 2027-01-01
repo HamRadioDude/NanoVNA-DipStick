@@ -996,6 +996,131 @@ int dt_cal_repair(void) {
 }
 #endif // !DT_V2
 
+//------------------------------------------------------------------------------
+// Adapter Compensation: measure the one-way delay (s) of an open-ended adapter
+// on PORT 1 from a calibrated reflection sweep, and bake it into ES and ER so
+// there is zero runtime sweep overhead and no properties_t layout change.
+//------------------------------------------------------------------------------
+#ifdef CALSTAT_ADAPTER
+#define DT_ADAPTER_MIN_S  5e-12f     // 5 ps: below this, assume no adapter
+#define DT_ADAPTER_MAX_S  2e-9f      // 2 ns (~40 cm coax): calibrate at far end instead
+
+#if defined(VNA_PI) && !defined(DT_V2)
+  // Reuse NanoVNA-D's vna_atan2f and vna_sincosf on F303/F072 so libm trig is not pulled into flash0.
+  #define DT_ADAPT_ATAN2F(y, x)        vna_atan2f((y), (x))
+  #define DT_ADAPT_SINCOS_CYC(a, s, c) vna_sincosf((a), (s), (c))
+#else
+  // Tiny self-contained trig helpers so F V2/Rev.C (no VNA math tables) avoids pulling in libm atan2f/sinf/cosf.
+  static float dt_adapt_sin_halfpi(float t) {
+    float t2 = t * t;
+    return t * (1.0f + t2 * (-0.16666667f + t2 * (0.00833333f - 0.00019841f * t2)));
+  }
+  static float dt_adapt_atan2f(float y, float x) {
+    static const float hp = 1.57079633f, pi = 3.14159265f;
+    float ax = fabsf(x), ay = fabsf(y);
+    if (ax == 0.0f && ay == 0.0f) return 0.0f;
+    float r = ay > ax ? ax / ay : ay / ax;
+    float s = r * r;
+    float a = r * (0.995354f + s * (-0.288679f + 0.079331f * s));
+    if (ay > ax) a = hp - a;
+    if (x < 0.0f) a = pi - a;
+    return y < 0.0f ? -a : a;
+  }
+  static void dt_adapt_sincos_cyc(float cyc, float *s, float *c) {
+    static const float hp = 1.57079633f;
+    float f = cyc - (float)(int32_t)cyc;
+    if (f < 0.0f) f += 1.0f;
+    int q = (int)(f * 4.0f);
+    float u = (f * 4.0f - (float)q) * hp;
+    float a = dt_adapt_sin_halfpi(u);
+    float b = dt_adapt_sin_halfpi(hp - u);
+    if (q == 0)      { *s =  a; *c =  b; }
+    else if (q == 1) { *s =  b; *c = -a; }
+    else if (q == 2) { *s = -a; *c = -b; }
+    else             { *s = -b; *c =  a; }
+  }
+  #define DT_ADAPT_ATAN2F(y, x)        dt_adapt_atan2f((y), (x))
+  #define DT_ADAPT_SINCOS_CYC(a, s, c) dt_adapt_sincos_cyc((a), (s), (c))
+#endif
+
+int dt_adapter_measure(int n, freq_t f0, freq_t f1, const float (*gamma)[2], float *out_delay_s) {
+  static const float pi = 3.14159265f;
+  if (n < 2 || f1 <= f0 || !gamma || !out_delay_s) return 8;
+  int open_cnt = 0, valid_cnt = 0, first = -1;
+  float prev_raw = 0.0f, unwrapped = 0.0f;
+  float sum_f = 0.0f, sum_p = 0.0f, sum_ff = 0.0f, sum_fp = 0.0f;
+  float df = (float)(f1 - f0) / (float)(n - 1);
+  for (int i = 0; i < n; i++) {
+    float re = gamma[i][0], im = gamma[i][1];
+    float mag2 = re * re + im * im;
+    if (mag2 >= 0.45f * 0.45f) open_cnt++;
+    if (mag2 < 0.2f * 0.2f) continue;
+    float raw = DT_ADAPT_ATAN2F(im, re);
+    if (first < 0) {
+      // Short check only when f0 is low enough that even a 2 ns adapter hasn't wrapped past ±126°
+      if (f0 < 100000000u && fabsf(raw) > 2.2f) return 8;
+      first = i;
+      prev_raw = raw;
+      unwrapped = raw;
+    } else {
+      float d = raw - prev_raw;
+      while (d > pi) d -= 2.0f * pi;
+      while (d < -pi) d += 2.0f * pi;
+      unwrapped += d;
+      prev_raw = raw;
+    }
+    float f = (float)f0 + df * (float)i;
+    sum_f += f;
+    sum_p += unwrapped;
+    sum_ff += f * f;
+    sum_fp += f * unwrapped;
+    valid_cnt++;
+  }
+  if (open_cnt * 2 < n || valid_cnt < 2) return 8;
+  float num = sum_fp, den = sum_ff;
+  if (f0 * 2 > f1) {
+    // Narrow high-frequency band: centered slope handles arbitrary initial phase wrap
+    float inv = 1.0f / (float)valid_cnt;
+    num -= sum_f * sum_p * inv;
+    den -= sum_f * sum_f * inv;
+  }
+  if (!(den > 0.0f)) return 8;
+  float tau = -num / (4.0f * pi * den);
+  if (tau < DT_ADAPTER_MIN_S) return 9;
+  if (tau > DT_ADAPTER_MAX_S) return 10;
+  *out_delay_s = tau;
+  return 0;
+}
+
+void dt_adapter_apply(float delay_s) {
+  int n = cal_sweep_points;
+  if (n < 2) return;
+  // F V2 Rev.C/Rev.D (when revd_mirror is set) and F V3 read the phase mirrored; apply_cal()
+  // turns it back after the error terms, so ES and ER must rotate the opposite way here.
+#if (defined(DT_FV2_REVC) && !defined(DT_F1)) || defined(DT_FV3)
+  const float dir = 2.0f;
+#elif defined(DT_FV2) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+  const float dir = revd_mirror ? 2.0f : -2.0f;
+#else
+  const float dir = -2.0f;
+#endif
+  float f0 = (float)cal_frequency0, f1 = (float)cal_frequency1;
+  float df = (f1 - f0) / (float)(n - 1);
+  for (int i = 0; i < n; i++) {
+    float f = f0 + df * (float)i;
+    float s, c;
+    DT_ADAPT_SINCOS_CYC(dir * f * delay_s, &s, &c);
+    float es0 = cal_data[CAL_OPEN][i][0], es1 = cal_data[CAL_OPEN][i][1];
+    cal_data[CAL_OPEN][i][0] = es0 * c - es1 * s;
+    cal_data[CAL_OPEN][i][1] = es0 * s + es1 * c;
+    float er0 = cal_data[CAL_SHORT][i][0], er1 = cal_data[CAL_SHORT][i][1];
+    cal_data[CAL_SHORT][i][0] = er0 * c - er1 * s;
+    cal_data[CAL_SHORT][i][1] = er0 * s + er1 * c;
+  }
+  cal_status |= CALSTAT_ADAPTER;
+}
+#endif // CALSTAT_ADAPTER
+
 // Returns saved slot that was loaded, or -1 if none matched
 int dt_select_band(int b) {
   if (b < 0 || b >= DT_BANDS_ALL) return -1;

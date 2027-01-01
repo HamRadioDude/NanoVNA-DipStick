@@ -312,6 +312,8 @@ static struct {
   freq_t cu_lo, cu_hi;                 // 0 = not typed yet
   uint8_t cu_err;                      // why "Use this range" said no (the notes in V_CUSTOM), 0 = it did not
 #endif
+  int8_t adapter_slot;                 // the calibration the optional ADAPTER step applies to
+  uint16_t cal_adapter_ps;             // measured one-way adapter delay in ps
 #ifdef DT_CAL_MANAGE
   uint8_t clr_armed;                   // Calibrate: CLEAR pressed once on the highlighted row, press again to remove it
 #endif
@@ -372,7 +374,11 @@ static int8_t dt_battery_pct(void) {
 
 static bool dt_cal_ok(void) { return (cal_status & CALSTAT_APPLY) != 0; }
 // For the status bar: 1 calibrated, 2 a built-in starter (approximate), 0 none
-static int dt_cal_state(void) { return !dt_cal_ok() ? 0 : current_props._reserved == DT_CAL_STARTER ? 2 : 1; }
+static int dt_cal_state(void) {
+  if (!dt_cal_ok()) return 0;
+  if (current_props._reserved == DT_CAL_STARTER) return 2;
+  return (cal_status & CALSTAT_ADAPTER) ? 3 : 1;
+}
 // The same for a saved slot (-1: none)
 static int dt_slot_state(int slot) {
   const properties_t *p = slot >= 0 ? get_properties(slot) : NULL;
@@ -894,8 +900,8 @@ static void dt_build_model(void) {
       else M.items[M_SAVED].value = "none"; }
     M.items[M_SWR].value = dt_band >= 0 ? dt_bands[dt_band].name : NULL;
     M.items[M_ADV].value = "charts, coax";
-    M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_state() == 1 ? "OK" : "NEEDED";
-    M.items[M_CAL].value_good = any_cal && dt_cal_state() == 1;
+    M.items[M_CAL].value = !any_cal ? "START HERE" : dt_cal_state() == 3 ? "OK +A" : dt_cal_state() == 1 ? "OK" : "NEEDED";
+    M.items[M_CAL].value_good = any_cal && (dt_cal_state() == 1 || dt_cal_state() == 3);
     M.items[M_CAL].value_warn = !M.items[M_CAL].value_good;
     M.n_items = M_COUNT;
 #ifdef DT_FV2
@@ -1128,6 +1134,11 @@ static void dt_build_model(void) {
     M.screen = DT_SCR_CAL_STEP; M.cal_name = dt_cal_name;
     M.cal_step = U.cal_step; M.cal_done_mask = U.cal_done; M.cal_warn = U.cal_warn; M.cal_busy = U.cal_busy;
     M.key_wide_last = 1;
+    if (U.cal_step == 4) {                         // optional ADAPTER compensation step on PORT 1
+      M.cal_adapter = 1;
+      dt_set_keys("SKIP", U.cal_busy ? "MEASURING" : U.cal_warn ? "MEASURE AGAIN" : "MEASURE", NULL, NULL);
+      break;
+    }
 #ifdef DT_S21
     if (U.cal_step == 3) {                         // the THRU step: PORT 1 joined to PORT 2
       M.cal_thru = 1;
@@ -1148,7 +1159,9 @@ static void dt_build_model(void) {
     else                 dt_set_keys("BACK", "MEASURE", NULL, NULL);
     break;
   case V_CAL_DONE: {
-    M.screen = DT_SCR_CAL_DONE; M.title = "CALIBRATE"; M.cal = 1; M.cal_save_bad = U.cal_save_bad;
+    M.screen = DT_SCR_CAL_DONE; M.title = "CALIBRATE"; M.cal = dt_cal_state(); M.cal_save_bad = U.cal_save_bad;
+    M.cal_adapter = (cal_status & CALSTAT_ADAPTER) != 0;
+    M.cal_adapter_ps = U.cal_adapter_ps;
 #ifdef DT_S21
     M.cal_thru = (cal_status & CALSTAT_ET) != 0;
 #endif
@@ -1813,6 +1826,7 @@ static void dt_cal_begin(uint8_t range) {
   set_sweep_frequency(ST_STOP, hi);
   cal_status = 0;
   U.cal_step = U.cal_done = U.cal_warn = U.cal_busy = 0;
+  U.cal_adapter_ps = 0;
 #ifdef DT_CAL_MANAGE
   U.cal_inner = 0;
 #endif
@@ -1960,14 +1974,14 @@ static void dt_cal_advance(void) {
     if (id != slot && (U.cal_inner >> id & 1)) caldata_clear(id);
   U.cal_inner = 0;
 #endif
-#ifdef DT_S21
-  // PORT 2: the THRU step comes next, and may be skipped. The calibration is complete and saved
-  // already, so skipping it (or switching off here) loses nothing.
-#ifdef DT_DEEPVNA
-  if (cal_frequency1 > DT_S21_MAX_HZ) { dt_go(V_CAL_DONE, 0); return; }   // no THRU where PORT 2 cannot hear
-#endif
-  if (!U.cal_save_bad) { U.thru_slot = (int8_t)slot; U.thru_ret = 0; U.cal_step = 3; U.dirty = true; return; }
-#endif
+  if (!U.cal_save_bad) {
+    U.adapter_slot = (int8_t)slot;
+    U.cal_adapter_ps = 0;
+    U.cal_warn = 0;
+    U.cal_step = 4;
+    U.dirty = true;
+    return;
+  }
   dt_go(V_CAL_DONE, 0);
 }
 
@@ -2106,10 +2120,48 @@ static void dt_cal_redo_open(void) {
   U.dirty = true;
 }
 
+static void dt_adapter_leave(void) {
+  U.cal_warn = 0;
+#ifdef DT_S21
+#ifdef DT_DEEPVNA
+  if (cal_frequency1 > DT_S21_MAX_HZ) { dt_go(V_CAL_DONE, 0); return; }
+#endif
+  if (!U.cal_save_bad) { U.thru_slot = U.adapter_slot; U.thru_ret = 0; U.cal_step = 3; U.dirty = true; return; }
+#endif
+  dt_go(V_CAL_DONE, 0);
+}
+
+static void dt_adapter_skip(void) {
+  load_properties(U.adapter_slot);
+  U.cal_adapter_ps = 0;
+  dt_adapter_leave();
+}
+
+static void dt_cal_adapter_measure(void) {
+  U.cal_busy = 1; U.cal_warn = 0;
+  dt_render();
+  last_button = 0;
+  load_properties(U.adapter_slot);
+  dt_sweep_now(cal_frequency0, cal_frequency1, cal_sweep_points);
+  U.cal_busy = 0;
+#ifdef DT_DEEPVNA
+  if (!dt_sweep_fresh) { U.cal_warn = 8; U.dirty = true; return; }
+#endif
+  float delay_s = 0.0f;
+  int w = dt_adapter_measure(cal_sweep_points, cal_frequency0, cal_frequency1, measured[0], &delay_s);
+  if (w) { U.cal_warn = (uint8_t)w; U.dirty = true; return; }
+  dt_adapter_apply(delay_s);
+  U.cal_adapter_ps = (uint16_t)(delay_s * 1e12f + 0.5f);
+  U.cal_save_bad = caldata_save(U.adapter_slot) != 0 || !caldata_verify(U.adapter_slot);
+  if (U.cal_save_bad) { dt_go(V_CAL_DONE, 0); return; }
+  dt_adapter_leave();
+}
+
 #ifdef DT_S21
 static void dt_thru_measure(void);
 #endif
 static void dt_cal_measure(void) {
+  if (U.cal_step == 4) { dt_cal_adapter_measure(); return; }
 #ifdef DT_S21
   if (U.cal_step == 3) { dt_thru_measure(); return; }
 #endif
@@ -2812,6 +2864,7 @@ static void dt_back(void) {
     // again (as Lite does). Without this the menu said NEEDED and readings were uncalibrated
     // until a band was opened, though the saved calibration was untouched.
     case V_CAL_STEP:
+      if (U.cal_step == 4) { dt_adapter_skip(); break; }
 #ifdef DT_S21
       if (U.cal_step == 3) { dt_thru_skip(); break; }   // the THRU step: its way out is SKIP, or BACK to a PORT 2 screen
 #endif
@@ -3490,6 +3543,7 @@ static void dt_key(int k) {
 #endif
   case V_CAL_STEP:
     if (U.cal_busy) break;
+    if (U.cal_step == 4) { if (k == 0) dt_adapter_skip(); else dt_cal_adapter_measure(); break; }
 #ifdef DT_S21
     if (U.cal_step == 3) { if (k == 0) dt_thru_skip(); else dt_thru_measure(); break; }   // SKIP, MEASURE
 #endif
@@ -3696,7 +3750,8 @@ static void dt_touch(int lx, int ly) {
   // Calibration steps: a tap on the highlighted step measures, as MEASURE and the jog push do.
   // The row carries a "now" arrow and looks like a button; a tap on it used to do nothing, and
   // a calibration that was tapped through instead of measured was never made.
-  if (U.view == V_CAL_STEP && y >= DT_CAL_ROWS_Y + U.cal_step * DT_CAL_ROW_H && y < DT_CAL_ROWS_Y + (U.cal_step + 1) * DT_CAL_ROW_H) {
+  int cal_row = U.cal_step == 4 ? 3 : U.cal_step;
+  if (U.view == V_CAL_STEP && y >= DT_CAL_ROWS_Y + cal_row * DT_CAL_ROW_H && y < DT_CAL_ROWS_Y + (cal_row + 1) * DT_CAL_ROW_H) {
     if (U.cal_busy) return;
     if (U.cal_warn == 4 || U.cal_warn == 5) dt_cal_redo_open(); else dt_cal_measure();
     return;
