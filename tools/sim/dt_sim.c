@@ -46,7 +46,11 @@ typedef uint32_t systime_t;
 #define __LCD_BRIGHTNESS__
 enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
 #define SWEEP_POINTS_MIN 21
+#ifdef DT_FV2
+#define FREQUENCY_MIN 50000U
+#else
 #define FREQUENCY_MIN 600
+#endif
 #define FREQUENCY_MAX 2700000000U
 enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define MEASURE_NONE 0
@@ -1224,6 +1228,8 @@ static int dt_sim_fv2(void) {
   tap(290, DT_STATUS_H + 100 + 25); expect_view(V_KEYPAD, 0);
   expect("tapping Tune Mode's frequency types nothing, not even over the 3 key (#292)", U.kp[0] == 0);
   keyl("BACK"); expect_view(V_TUNE, 0); keyl("FREQ");
+  strcpy(U.kp, "25"); keyl("kHz"); dt_build_model();
+  expect("25 kHz refused on F V2 (50 kHz min)", U.view == V_KEYPAD && U.kp_err && strstr(U.kp_err, "50 kHz"));
   strcpy(U.kp, "9000"); keyl("MHz"); dt_build_model();
   expect("too high a frequency: the message does not name the H4", U.view == V_KEYPAD && U.kp_err && !strstr(U.kp_err, "H4"));
   keyl("BACK");
@@ -1231,6 +1237,24 @@ static int dt_sim_fv2(void) {
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
   fv2_callsign();
   pc_mode();
+
+  // 75 ohm reference near an open, and a short span high in the UHF range (#165).
+  DT_CFG_FLAGS |= DT_FLAG_Z75;
+  float ref[2];
+  dt_rereference((float[2]){1, 0.5e-6f}, ref);
+  expect("75 ohm keeps the phase near OPEN", fabsf(ref[1] - 0.75e-6f) < 1e-10f);
+  dt_rereference((float[2]){0, 1}, ref);
+  expect("j50 ohms at 75 ohms", fabsf(ref[0] + 5.0f/13) < 1e-6f && fabsf(ref[1] - 12.0f/13) < 1e-6f);
+  DT_CFG_FLAGS &= ~DT_FLAG_Z75;
+  frequency0 = 859000000; frequency1 = 860000000; sweep_points = 201;
+  for (int i = 0; i < sweep_points; i++) {
+    double a = -2 * M_PI * getFrequency(i) * 40e-9;
+    measured[0][i][0] = cos(a);
+    measured[0][i][1] = sin(a);
+  }
+  dt_cable_t cable;
+  dt_cable_analyze(&cable, frequency0, frequency1);
+  expect("859 to 860 MHz, 40 ns round trip", (cable.flags & DT_CABLE_VALID) && fabsf(cable.delay - 40e-9f) < 0.1e-9f);
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
