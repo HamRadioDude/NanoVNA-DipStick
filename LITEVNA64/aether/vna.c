@@ -491,6 +491,12 @@ int measure_point(int i, uint64_t f)
         if (k && sweep_cfg.retune) tune(f, &tuned);   /* a fresh synthesizer state per capture */
         int miss = capture3(sweep_cfg.settle, adc_buf, &n, &clip, z);
         for (int t = 0; miss > 0 && t < 3; t++) { capture_retries++; miss = capture3(sweep_cfg.settle, adc_buf, &n, &clip, z); }
+        if (clip && sweep_cfg.gain == GAIN_AUTO && gain_for(f)) {   /* DipStick: clipped, so again one gain step lower (x8 > x3 > x1.9 > x1); the ratio stays */
+            static const uint8_t lower[4] = { 0, 2, 0, 1 };
+            gain_set(lower[gain_for(f)]); delay_us(SETTLE_HIGH_US);
+            miss = capture3(sweep_cfg.settle, adc_buf, &n, &clip, z);
+            for (int t = 0; miss > 0 && t < 3; t++) { capture_retries++; miss = capture3(sweep_cfg.settle, adc_buf, &n, &clip, z); }
+        }
         if (miss) fl |= PF_MISSED;                            /* still short of samples after three tries */
         float r2 = c_abs2(z[0]);
         if (clip) fl |= PF_CLIP;
