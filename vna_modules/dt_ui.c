@@ -2744,6 +2744,21 @@ static void dt_saved_compare(int i) {
 #define DT_SD_PROPS_OK(p) ((p)->magic == PROPERTIES_MAGIC && \
                            dt_old_checksum((const uint32_t *)(p), sizeof(properties_t) - 4) == (p)->checksum)
 #endif
+#ifdef DT_LITEVNA
+// Files are read into current_props. Afterwards it must hold a calibration of the unit again, or none:
+// never what was left of a file that turned out to be no good.
+typedef struct { freq_t f0, f1; uint16_t n; } dt_sweep_range_t;
+static dt_sweep_range_t dt_sweep_range(void) {
+  return (dt_sweep_range_t){current_props._frequency0, current_props._frequency1, current_props._sweep_points};
+}
+static void dt_cal_reselect(dt_sweep_range_t r) {
+  int sl = dt_any_cal_slot();
+  current_props._cal_status = 0;
+  current_props._frequency0 = r.f0; current_props._frequency1 = r.f1; current_props._sweep_points = r.n;
+  if (dt_band >= 0) dt_select_band(dt_band);
+  else if (sl >= 0) load_properties(sl);
+}
+#endif
 static void dt_sd_name(char *n, int id) { strcpy(n, "DIPSTICK/SLOT0.CAL"); n[13] = '0' + id; }
 
 // Returns the number of slots written, or -1 with no card
@@ -2777,6 +2792,9 @@ static int dt_sd_restore(uint8_t mark) {
   char name[20];
   if (f_mount(fs_volume, "", 1) != FR_OK) return -1;
   int n = 0;
+#ifdef DT_LITEVNA
+  dt_sweep_range_t keep = dt_sweep_range();
+#endif
   for (int id = 0; id < SAVEAREA_MAX; id++) {
     UINT r = 0;
     dt_sd_name(name, id);
@@ -2798,8 +2816,12 @@ static int dt_sd_restore(uint8_t mark) {
     n++;
   }
   // Back to a calibration that matches what is on screen
+#ifdef DT_LITEVNA
+  dt_cal_reselect(keep);
+#else
   if (dt_band >= 0) dt_select_band(dt_band);
   else { int sl = dt_any_cal_slot(); if (sl >= 0) load_properties(sl); }
+#endif
   return n;
 }
 #else
