@@ -8,10 +8,13 @@ own size, so they are drawn one to one in the H4's fonts.
 The LiteVNA ships with closed firmware. This port stands on
 [AetherVNA](https://github.com/aethersdr/AetherVNA), the AetherSDR project's
 clean-room open firmware for the LiteVNA 64: its start-up code, USB, signal
-sources, sampling and screen driver are used here (`aether/`) with two small
-changes in `vna.c`: a switch that skips the PORT 2 part of a reading, and a second
-reading one gain step lower when a point clips. The antenna screens use the switch
-to sweep faster; the PORT 2 screens read PORT 2 as AetherVNA does. DipStick
+sources, sampling and screen driver are used here (`aether/`) with small
+changes in `vna.c` (a switch that skips the PORT 2 part of a reading, and a
+second reading one gain step lower when a point clips) and in `usb.c` / `hw.h`
+(raw byte RX/TX helpers for the native V2 binary PC link, VID/PID
+`0x04B4:0x0008` with manufacturer `"DipStick"`, and Windows 11 `usbser.sys`
+fixes). The antenna screens use the switch to sweep faster; the PORT 2 screens
+read PORT 2 as AetherVNA does. DipStick
 takes the place of AetherVNA's own screens. See
 [issue #25](https://github.com/HamRadioDude/NanoVNA-DipStick/issues/25).
 
@@ -201,7 +204,7 @@ prefix, for example `CROSS=~/.platformio/packages/toolchain-gccarmnoneeabi/bin/a
 
 | File | What it is |
 |---|---|
-| `aether/` | AetherVNA's files, unchanged, from commit `552a04f` (GPL-3.0-or-later, see `aether/LICENSE`): `main.c` (start-up, clocks, watchdog, boot guard, main loop), `usb.c`, `vna.c` (signal sources, sampling), `lcd.c` (screen, touch controller), `gpio.c`, `font5x7.c` and headers |
+| `aether/` | AetherVNA's files from commit `552a04f` (GPL-3.0-or-later, see `aether/LICENSE`): `main.c` (start-up, clocks, watchdog, boot guard, main loop), `usb.c` and `hw.h` (modified for raw V2 binary RX/TX helpers, `0x04B4:0x0008` / `"DipStick"` USB strings, and Windows 11 CDC setup requests), `vna.c` (signal sources, sampling, with `capture_s11_only`), `lcd.c` (screen, touch controller), `gpio.c`, `font5x7.c` and headers |
 | `board.c`, `board.h` | The only code that touches AetherVNA's: one raw S11 reading at a frequency, the screen turned upright, jog, touch, battery, flash. It also supplies the two functions AetherVNA's main loop calls for its own screens, which is how DipStick gets to run |
 | `dipstick.c` | The NanoVNA-D names DipStick is written against (sweep, calibration with the THRU step, storage, input), after `NANOVNA_F_V2/dipstick.c` |
 | `console.c` | The USB console |
