@@ -370,6 +370,10 @@ Each is its maker's own build, with its own version numbers.
   [manucb31/NanoVNA-DipStick-deutsch](https://github.com/manucb31/NanoVNA-DipStick-deutsch),
   DipStick in German for the NanoVNA-H4, with extras of its own
   ([issue #481](../../issues/481)).
+- **French, H4, by Steff84300:**
+  [Steff84300/NanoVNA-DipStick_FR](https://github.com/Steff84300/NanoVNA-DipStick_FR),
+  DipStick in French for the NanoVNA-H4, based on DT-2.01
+  ([issue #490](../../issues/490)).
 - **Italian, Lite, by iv3ote:**
   [iv3ote/NanoVNA-DipStick-IT](https://github.com/iv3ote/NanoVNA-DipStick-IT),
   DipStick Lite in Italian with an RLC mode of his own
@@ -507,7 +511,8 @@ third-party firmware, you install it **at your own risk**.
    - From DipStick: Settings → Firmware update (press twice).
    - From the stock firmware, for a first install: CONFIG → EXPERT SETTINGS →
      DFU → RESET AND ENTER DFU.
-   - Or hold the jog button in while switching on.
+   - Or hold the jog button in while switching on. Some older stock versions
+     have no DFU entry in the menu (reported on 1.2.14): use this way there.
    - Or, with it plugged in and running, open its serial port in a terminal
      program (for example `screen /dev/cu.usbmodem*` on a Mac) and type
      `reset dfu`, then Enter. This works from stock NanoVNA-D and from DipStick.
