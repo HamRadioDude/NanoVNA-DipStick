@@ -23,6 +23,32 @@
 #include "chprintf.h"
 #include "spi.h"
 
+#define SPI_WAIT_TIMEOUT_MS 10U
+#define DMA_WAIT_TIMEOUT_MS 100U
+#if defined(__DT_PART_B__) && defined(__USE_SD_CARD__)
+#define LCD_SD_PARTB __attribute__((section(".text.dtapi_partb"), noinline))
+#else
+#define LCD_SD_PARTB
+#endif
+#ifdef __USE_SD_CARD__
+static bool spi_io_error;
+#define SPI_NOTE_ERROR() do { spi_io_error = true; } while (0)
+#else
+#define SPI_NOTE_ERROR() do { } while (0)
+#endif
+
+static bool spi_wait_sr(SPI_TypeDef *spi, uint32_t mask, uint32_t expected) {
+  if ((spi->SR & mask) == expected) return true;
+  systime_t start = chVTGetSystemTimeX();
+  while ((spi->SR & mask) != expected) {
+    if (chVTGetSystemTimeX() - start >= MS2ST(SPI_WAIT_TIMEOUT_MS)) {
+      SPI_NOTE_ERROR();
+      return false;
+    }
+  }
+  return true;
+}
+
 // Pin macros for LCD
 #define LCD_CS_LOW        palClearPad(GPIOB, GPIOB_LCD_CS)
 #define LCD_CS_HIGH       palSetPad(GPIOB, GPIOB_LCD_CS)
@@ -33,6 +59,11 @@
 
 // SPI bus for LCD
 #define LCD_SPI           SPI1
+#if defined(LCD_DRIVER_ST7796S)
+#define LCD_SPI_MODE      0U
+#else
+#define LCD_SPI_MODE      (SPI_CR1_CPOL | SPI_CR1_CPHA)
+#endif
 #ifdef __USE_DISPLAY_DMA__
 // DMA channels for used in LCD SPI bus
 #define LCD_DMA_RX        DMA1_Channel2    // DMA1 channel 2 use for SPI1 rx
@@ -80,13 +111,13 @@ pixel_t background_color = 0;
 // SPI functions, settings and data
 //*****************************************************
 void spi_TxByte(const uint8_t data) {
-  while (SPI_TX_IS_NOT_EMPTY(LCD_SPI));
+  if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) return;
   SPI_WRITE_8BIT(LCD_SPI, data);
 }
 // Transmit buffer to SPI bus  (len should be > 0)
 void spi_TxBuffer(const uint8_t *buffer, uint16_t len) {
   while(len--) {
-    while (SPI_TX_IS_NOT_EMPTY(LCD_SPI));
+    if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) return;
     SPI_WRITE_8BIT(LCD_SPI, *buffer++);
   }
 }
@@ -94,31 +125,32 @@ void spi_TxBuffer(const uint8_t *buffer, uint16_t len) {
 // Receive byte from SPI bus
 uint8_t spi_RxByte(void) {
   // Start RX clock (by sending data)
+  if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) return 0xFF;
   SPI_WRITE_8BIT(LCD_SPI, 0xFF);
-  while (SPI_RX_IS_EMPTY(LCD_SPI));
+  if (!spi_wait_sr(LCD_SPI, SPI_SR_RXNE, SPI_SR_RXNE)) return 0xFF;
   return SPI_READ_8BIT(LCD_SPI);
 }
 
 // Receive buffer from SPI bus (len should be > 0)
 void spi_RxBuffer(uint8_t *buffer, uint16_t len) {
-  do{
+  while (len) {
+    if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) {
+      return;
+    }
     SPI_WRITE_8BIT(LCD_SPI, 0xFF);
-    while (SPI_RX_IS_EMPTY(LCD_SPI));
+    if (!spi_wait_sr(LCD_SPI, SPI_SR_RXNE, SPI_SR_RXNE)) {
+      return;
+    }
     *buffer++ = SPI_READ_8BIT(LCD_SPI);
-  }while(--len);
+    len--;
+  }
 }
 
 void spi_DropRx(void) {
   // Drop Rx buffer after tx and wait tx complete
-#if 1
-  while (SPI_RX_IS_NOT_EMPTY(LCD_SPI)||SPI_IS_BUSY(LCD_SPI))
-    (void)SPI_READ_8BIT(LCD_SPI);
+  if (!spi_wait_sr(LCD_SPI, SPI_SR_BSY, 0)) return;
   (void)SPI_READ_8BIT(LCD_SPI);
-#else
-  while(SPI_IS_BUSY(LCD_SPI));
-  (void)SPI_READ_16BIT(LCD_SPI);
-  (void)SPI_READ_16BIT(LCD_SPI);
-#endif
+  (void)LCD_SPI->SR;
 }
 
 //*****************************************************
@@ -133,20 +165,35 @@ static const uint32_t rxdmamode = 0
     | STM32_DMA_CR_PL(STM32_SPI_SPI1_DMA_PRIORITY)  // Set priority
     | STM32_DMA_CR_DIR_P2M;                         // SPI to Memory
 
+static bool dma_wait_complete(DMA_Channel_TypeDef *ch) {
+  if (!ch->CNDTR) { ch->CCR = 0; return true; }
+  systime_t start = chVTGetSystemTimeX();
+  while (ch->CNDTR) {
+    if (chVTGetSystemTimeX() - start >= MS2ST(DMA_WAIT_TIMEOUT_MS)) {
+      dmaChannelDisable(ch);
+      SPI_NOTE_ERROR();
+      return false;
+    }
+  }
+  ch->CCR = 0;
+  return true;
+}
+
 // SPI transmit byte buffer use DMA (65535 bytes limit)
 static inline void spi_DMATxBuffer(const uint8_t *buffer, uint16_t len, bool wait) {
   dmaChannelSetMemory(LCD_DMA_TX, buffer);
   dmaChannelSetTransactionSize(LCD_DMA_TX, len);
   dmaChannelSetMode(LCD_DMA_TX, txdmamode | STM32_DMA_CR_BYTE | STM32_DMA_CR_MINC | STM32_DMA_CR_EN);
   if (wait)
-    dmaChannelWaitCompletion(LCD_DMA_TX);
+    (void)dma_wait_complete(LCD_DMA_TX);
 }
 
 // Wait DMA Rx completion
-static void dmaChannelWaitCompletionRxTx(void) {
-  dmaChannelWaitCompletion(LCD_DMA_TX);
-  dmaChannelWaitCompletion(LCD_DMA_RX);
+static bool dmaChannelWaitCompletionRxTx(void) {
+  bool tx_done = dma_wait_complete(LCD_DMA_TX);
+  bool rx_done = dma_wait_complete(LCD_DMA_RX);
 //  while (SPI_IS_BUSY(LCD_SPI));   // Wait SPI tx/rx
+  return tx_done && rx_done;
 }
 
 // SPI receive byte buffer use DMA
@@ -161,11 +208,11 @@ static inline void spi_DMARxBuffer(uint8_t *buffer, uint16_t len, bool wait) {
   dmaChannelSetTransactionSize(LCD_DMA_TX, len);
   dmaChannelSetMode(LCD_DMA_TX, txdmamode | STM32_DMA_CR_BYTE | STM32_DMA_CR_EN);
   if (wait)
-    dmaChannelWaitCompletionRxTx();
+    (void)dmaChannelWaitCompletionRxTx();
 }
 #else
 // Replace DMA function vs no DMA
-#define dmaChannelWaitCompletionRxTx() {}
+#define dmaChannelWaitCompletionRxTx() (true)
 #define spi_DMATxBuffer(buffer, len, flag) spi_TxBuffer(buffer, len)
 #define spi_DMARxBuffer(buffer, len, flag) spi_RxBuffer(buffer, len)
 #endif // __USE_DISPLAY_DMA__
@@ -177,8 +224,7 @@ static void spi_init(void) {
                | SPI_CR1_SSM       // Software slave management (The external NSS pin is free for other application uses)
                | SPI_CR1_SSI       // Internal slave select (This bit has an effect only when the SSM bit is set. Allow use NSS pin as I/O)
                | LCD_SPI_SPEED     // Baud rate control
-               | SPI_CR1_CPHA      // Clock Phase
-               | SPI_CR1_CPOL      // Clock Polarity
+               | LCD_SPI_MODE      // Clock mode for selected LCD controller
                ;
   LCD_SPI->CR2 = SPI_CR2_8BIT      // SPI data size, set to 8 bit
                | SPI_CR2_FRXTH     // SPI_SR_RXNE generated every 8 bit data
@@ -200,6 +246,19 @@ static void spi_init(void) {
   // Enable DMA on SPI
   LCD_SPI->CR1|= SPI_CR1_SPE;       //SPI enable
 }
+
+#ifdef __USE_SD_CARD__
+#define SD_SPI_MODE  0U
+
+static void LCD_SD_PARTB spi_configure(uint32_t mode, uint32_t speed) {
+  LCD_SPI->CR1 &= ~SPI_CR1_SPE;
+  for (int i = 0; i < 4 && SPI_RX_IS_NOT_EMPTY(LCD_SPI); i++)
+    (void)SPI_READ_8BIT(LCD_SPI);
+  (void)LCD_SPI->SR;
+  LCD_SPI->CR1 = (LCD_SPI->CR1 & ~(SPI_CR1_CPOL | SPI_CR1_CPHA | SPI_CR1_BR)) | mode | speed;
+  LCD_SPI->CR1 |= SPI_CR1_SPE;
+}
+#endif
 
 //******************************************************************************
 //           All LCD (ILI9341, ST7789V, ST9996s) level 1 commands
@@ -398,12 +457,12 @@ pixel_t *lcd_get_cell_buffer(void) {
 // Disable inline for this function
 static void lcd_send_command(uint8_t cmd, uint16_t len, const uint8_t *data) {
 // Uncomment on low speed SPI (possible get here before previous tx complete)
-  while (SPI_IS_BUSY(LCD_SPI));
+  if (!spi_wait_sr(LCD_SPI, SPI_SR_BSY, 0)) return;
   LCD_CS_LOW;
   LCD_DC_CMD;
   SPI_WRITE_8BIT(LCD_SPI, cmd);
   // Need wait transfer complete and set data bit
-  while (SPI_IS_BUSY(LCD_SPI));
+  if (!spi_wait_sr(LCD_SPI, SPI_SR_BSY, 0)) { LCD_CS_HIGH; return; }
   LCD_DC_DATA;
   spi_TxBuffer(data, len);
 //  while (SPI_IN_TX_RX(LCD_SPI));
@@ -584,7 +643,7 @@ void lcd_init(void) {
 
 void lcd_setWindow(int x, int y, int w, int h, uint16_t cmd) {
 // Any LCD exchange start from this
-  dmaChannelWaitCompletionRxTx();
+  if (!dmaChannelWaitCompletionRxTx()) { LCD_CS_HIGH; return; }
 //uint8_t xx[4] = { x >> 8, x, (x+w-1) >> 8, (x+w-1) };
 //uint8_t yy[4] = { y >> 8, y, (y+h-1) >> 8, (y+h-1) };
   uint32_t xx = __REV16(x | ((x + w - 1) << 16));
@@ -620,16 +679,24 @@ void lcd_read_memory(int x, int y, int w, int h, uint16_t *out) {
 #else
   len*= LCD_RX_PIXEL_SIZE;                     // Set data size for DMA read
   spi_DMARxBuffer(rgbbuf, len, false);         // Start DMA read, and not wait completion
+  systime_t dma_start = chVTGetSystemTimeX();
   do {                                         // Parse received data to RGB565 format while data receive by DMA
     uint16_t left = dmaChannelGetTransactionSize(LCD_DMA_RX)+LCD_RX_PIXEL_SIZE; // Get DMA data left
-    if (left > len) continue;                  // Next pixel RGB data not ready
+    if (left > len) {
+      if (chVTGetSystemTimeX() - dma_start >= MS2ST(DMA_WAIT_TIMEOUT_MS)) {
+        (void)dmaChannelWaitCompletionRxTx();
+        LCD_CS_HIGH;
+        return;
+      }
+      continue;                                // Next pixel RGB data not ready
+    }
     do {                                       // Process completed by DMA data
       *out++ = RGB565(rgbbuf[0], rgbbuf[1], rgbbuf[2]);
       rgbbuf+= LCD_RX_PIXEL_SIZE;
       len   -= LCD_RX_PIXEL_SIZE;
     } while (left < len);
   } while(len);
-  dmaChannelWaitCompletionRxTx();              // Stop DMA transfer
+  if (!dmaChannelWaitCompletionRxTx()) { LCD_CS_HIGH; return; } // Stop DMA transfer
 #endif
   SPI_BR_SET(LCD_SPI, LCD_SPI_SPEED);          // restore SPI speed
   LCD_CS_HIGH;                                 // stop read
@@ -656,14 +723,17 @@ void lcd_read_memory(int x, int y, int w, int h, uint16_t *out) {
 #endif
 
 void lcd_set_flip(bool flip) {
-  dmaChannelWaitCompletionRxTx();
+  if (!dmaChannelWaitCompletionRxTx()) return;
   lcd_set_rotation(flip ? DISPLAY_ROTATION_180 : DISPLAY_ROTATION_0);
 }
 
 // Wait completion before next data send
 #ifndef lcd_bulk_finish
 void lcd_bulk_finish(void) {
-  dmaChannelWaitCompletion(LCD_DMA_TX);  // Wait DMA
+#ifdef __USE_DISPLAY_DMA__
+  if (!dma_wait_complete(LCD_DMA_TX)) return;
+#endif
+  if (!spi_wait_sr(LCD_SPI, SPI_SR_BSY, 0)) return;
 //while (SPI_IN_TX_RX(LCD_SPI));         // Wait tx
 }
 #endif
@@ -713,13 +783,12 @@ void lcd_fill(int x, int y, int w, int h) {
     uint32_t delta = len > 0xFFFF ? 0xFFFF : len; // DMA can send only 65535 data in one run
     dmaChannelSetTransactionSize(LCD_DMA_TX, delta);
     dmaChannelSetMode(LCD_DMA_TX, txdmamode | LCD_DMA_MODE | STM32_DMA_CR_EN);
-    dmaChannelWaitCompletion(LCD_DMA_TX);
+    if (!dma_wait_complete(LCD_DMA_TX)) return;
     len-=delta;
   }
 #else
   do {
-    while (SPI_TX_IS_NOT_EMPTY(LCD_SPI))
-      ;
+    if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) return;
     if (LCD_PIXEL_SIZE == 2) SPI_WRITE_16BIT(LCD_SPI, background_color);
     else                     SPI_WRITE_8BIT(LCD_SPI,  background_color);
   } while(--len);
@@ -736,7 +805,7 @@ void lcd_fill(int x, int y, int w, int h) {
 #if 0
 static void lcd_pixel(int x, int y, uint16_t color) {
   lcd_setWindow(x, y, 1, 1, LCD_RAMWR);
-  while (SPI_TX_IS_NOT_EMPTY(LCD_SPI));
+  if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) return;
   SPI_WRITE_16BIT(LCD_SPI, color);
 }
 #endif
@@ -750,7 +819,7 @@ void lcd_line(int x0, int y0, int x1, int y1) {
   while (1) {
     lcd_setWindow(x0, y0, LCD_WIDTH-x0, 1, LCD_RAMWR);        // prepare send Horizontal line
     while (1) {
-      while (SPI_TX_IS_NOT_EMPTY(LCD_SPI));
+      if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) return;
       SPI_WRITE_16BIT(LCD_SPI, foreground_color);             // Send color
       if (x0 == x1 && y0 == y1)
         return;
@@ -796,7 +865,7 @@ void lcd_blitBitmap(uint16_t x, uint16_t y, uint16_t width, uint16_t height, con
   for (uint32_t c = 0; c < height; c++) {
     for (uint32_t r = 0; r < width; r++) {
       if ((r&7) == 0) bits = *b++;
-      while (SPI_TX_IS_NOT_EMPTY(LCD_SPI));
+      if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) return;
       SPI_WRITE_16BIT(LCD_SPI, (0x80 & bits) ? foreground_color : background_color);
       bits <<= 1;
     }
@@ -922,7 +991,7 @@ void lcd_blitBitmapScale(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_
       for (int r = 0; r < w; r++, bits <<= 1) {
         if ((r&7) == 0) bits = *ptr++;
         for (int j = 0; j < size; j++) {
-          while (SPI_TX_IS_NOT_EMPTY(LCD_SPI));
+          if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) return;
           SPI_WRITE_16BIT(LCD_SPI, (0x80 & bits) ? foreground_color : background_color);
         }
       }
@@ -952,7 +1021,7 @@ int lcd_drawchar_size(uint8_t ch, int x, int y, uint8_t size) {
       uint8_t bits = *char_buf;
       for (int r = 0; r < w; r++, bits <<= 1)
         for (int j = 0; j < size; j++) {
-          while (SPI_TX_IS_NOT_EMPTY(LCD_SPI));
+          if (!spi_wait_sr(LCD_SPI, SPI_SR_TXE, SPI_SR_TXE)) return 0;
           SPI_WRITE_16BIT(LCD_SPI, (0x80 & bits) ? foreground_color : background_color);
         }
     }
@@ -1181,9 +1250,9 @@ void ili9341_test(int mode) {
 #define SD_DMA_RX           DMA1_Channel2    // DMA1 channel 2 use for SPI1 rx
 #define SD_DMA_TX           DMA1_Channel3    // DMA1 channel 3 use for SPI1 tx
 // Define SD SPI speed on work
-#define SD_SPI_SPEED        SPI_BR_DIV2
+#define SD_SPI_SPEED        SPI_BR_DIV4
 // div4 give less error and high speed for Rx
-#define SD_SPI_RX_SPEED     SPI_BR_DIV2
+#define SD_SPI_RX_SPEED     SPI_BR_DIV4
 
 // Define SD SPI speed on initialization (100-400kHz need)
 #define SD_INIT_SPI_SPEED   SPI_BR_DIV256
@@ -1216,18 +1285,42 @@ void testLog(void){
 #define SD_CS_LOW     palClearPad(GPIOB, GPIOB_SD_CS)
 #define SD_CS_HIGH    palSetPad(GPIOB, GPIOB_SD_CS)
 
-static void SD_Select_SPI(uint32_t speed) {
-  while (SPI_IS_BUSY(LCD_SPI));
+static bool LCD_SD_PARTB SD_Select_SPI(uint32_t speed) {
+  if (!dmaChannelWaitCompletionRxTx() || !spi_wait_sr(LCD_SPI, SPI_SR_BSY, 0)) {
+    SPI_NOTE_ERROR();
+    return false;
+  }
   LCD_CS_HIGH;               // Unselect LCD
-  SPI_BR_SET(SD_SPI, speed); // Set Baud rate control for SD card
+  SD_CS_HIGH;
+  spi_configure(SD_SPI_MODE, speed);
   SD_CS_LOW;                 // Select SD Card
+  return true;
 }
 
-static void SD_Unselect_SPI(void) {
-  while (SPI_IS_BUSY(SD_SPI));
-  SD_CS_HIGH;                         // Unselect SD Card
-  spi_RxByte();                       // Dummy read/write one Byte recommend for SD after CS up
-  SPI_BR_SET(LCD_SPI, LCD_SPI_SPEED); // Restore Baud rate for LCD
+static void LCD_SD_PARTB SD_Recover_SPI(void) {
+  spi_init();
+  (void)LCD_SPI->DR;
+  (void)LCD_SPI->SR;
+}
+
+static bool LCD_SD_PARTB SD_Unselect_SPI(void) {
+  bool ok = !spi_io_error && spi_wait_sr(SD_SPI, SPI_SR_BSY, 0);
+  SD_CS_HIGH;
+  if (ok) {
+    spi_RxByte();                       // Dummy read/write one byte after CS rises
+    ok = !spi_io_error;
+  }
+  LCD_CS_HIGH;
+  if (ok) {
+    ok = spi_wait_sr(SD_SPI, SPI_SR_BSY, 0);
+    if (ok) spi_configure(LCD_SPI_MODE, LCD_SPI_SPEED);
+  }
+  if (!ok) {
+    SD_Recover_SPI();
+    CardStatus = 0;
+  }
+  spi_io_error = false;
+  return ok;
 }
 
 //*******************************************************
@@ -1306,7 +1399,7 @@ static bool SD_WaitDataToken(uint8_t token, uint32_t wait_time) {
   uint8_t res;
   uint32_t time = chVTGetSystemTimeX();
   spi_DropRx();
-  while((res = spi_RxByte()) != token && chVTGetSystemTimeX() - time < wait_time)
+  while((res = spi_RxByte()) != token && !spi_io_error && chVTGetSystemTimeX() - time < wait_time)
     ;
   return res == token;
 }
@@ -1320,7 +1413,7 @@ static uint8_t SD_WaitDataAccept(uint32_t cnt) {
 }
 
 // Wait no Busy answer from SD (wait time in systick)
-static uint8_t SD_WaitNotBusy(uint32_t wait_time) {
+static uint8_t LCD_SD_PARTB SD_WaitNotBusy(uint32_t wait_time) {
   uint8_t res;
   uint32_t time = chVTGetSystemTimeX();
   spi_DropRx();
@@ -1332,7 +1425,7 @@ static uint8_t SD_WaitNotBusy(uint32_t wait_time) {
 }
 
 // Receive data block from SD
-static bool SD_RxDataBlock(uint8_t *buff, uint16_t len, uint8_t token) {
+static bool LCD_SD_PARTB SD_RxDataBlock(uint8_t *buff, uint16_t len, uint8_t token) {
   // loop until receive read response token or timeout ~100ms
   if (!SD_WaitDataToken(token, MS2ST(100))) {
     DEBUG_PRINT(" rx SD_WaitDataToken err\r\n");
@@ -1344,6 +1437,7 @@ static bool SD_RxDataBlock(uint8_t *buff, uint16_t len, uint8_t token) {
 #else
   spi_RxBuffer(buff, len);
 #endif
+  if (spi_io_error) return FALSE;
   // Read and check CRC (if enabled)
   uint16_t crc; spi_RxBuffer((uint8_t*)&crc, 2);
 #ifdef SD_USE_DATA_CRC
@@ -1353,11 +1447,11 @@ static bool SD_RxDataBlock(uint8_t *buff, uint16_t len, uint8_t token) {
     return FALSE;
   }
 #endif
-  return TRUE;
+  return !spi_io_error;
 }
 
 // Transmit data block to SD
-static bool SD_TxDataBlock(const uint8_t *buff, uint16_t len, uint8_t token) {
+static bool LCD_SD_PARTB SD_TxDataBlock(const uint8_t *buff, uint16_t len, uint8_t token) {
   uint8_t r1;
   // Transmit token
   spi_TxByte(token);
@@ -1373,8 +1467,9 @@ static bool SD_TxDataBlock(const uint8_t *buff, uint16_t len, uint8_t token) {
   uint16_t bcrc = 0xFFFF;
 #endif
 #ifdef __USE_SDCARD_DMA__
-  dmaChannelWaitCompletion(SD_DMA_TX);
+  if (!dma_wait_complete(SD_DMA_TX)) return FALSE;
 #endif
+  if (spi_io_error) return FALSE;
   spi_TxByte((bcrc>>0) & 0xFF); // Send CRC
   spi_TxByte((bcrc>>8) & 0xFF);
   // Receive transmit data response token on next 8 bytes
@@ -1396,6 +1491,7 @@ static bool SD_TxDataBlock(const uint8_t *buff, uint16_t len, uint8_t token) {
 static uint8_t SD_SendCmd(uint8_t cmd, uint32_t arg) {
   uint8_t buf[6];
   uint8_t r1;
+  if (spi_io_error) return 0xFF;
   // Advanced command (ACMD__), need send CMD55 before
   if ((cmd & 0x80) && (r1 = SD_SendCmd(CMD55, 0)) > 1) return r1;
   // wait SD ready after last Tx (recommended timeout is 250ms (500ms for SDXC) set 250ms
@@ -1418,10 +1514,12 @@ static uint8_t SD_SendCmd(uint8_t cmd, uint32_t arg) {
   buf[5] = crc;
 #endif
   spi_TxBuffer(buf, 6);
+  if (spi_io_error) return 0xFF;
 // Skip a stuff byte when STOP_TRANSMISSION
   if (cmd == CMD12) spi_RxByte();
   // Receive response register r1 (need max 8 cycles, in tests answer on next read)
   r1 = SD_ReadR1(100);
+  if (spi_io_error) return 0xFF;
   if (r1&(SD_R1_NOT_R1|SD_R1_CRC_ERROR|SD_R1_ERASE_RESET|SD_R1_ERR_ERASE_CLR)){
     DEBUG_PRINT(" SD_SendCmd err CMD%d, 0x%x, 0x%08x\r\n", (uint32_t)cmd-0x40, (uint32_t)r1, arg);
     return r1;
@@ -1451,7 +1549,7 @@ DWORD get_fattime (void) {
 #endif
 
 // diskio.c - Initialize SD
-DSTATUS disk_initialize(BYTE pdrv) {
+DSTATUS LCD_SD_PARTB disk_initialize(BYTE pdrv) {
 // Debug counters
 #if DEBUG == 1
   w_cnt = 0;
@@ -1464,18 +1562,24 @@ DSTATUS disk_initialize(BYTE pdrv) {
   if (pdrv != 0) return disk_status(pdrv);
   // Start init SD card
   CardStatus = 0;
+  uint8_t type = 0;
+  uint32_t cnt = 100;
+  spi_io_error = false;
+  if (!dmaChannelWaitCompletionRxTx() || !spi_wait_sr(SD_SPI, SPI_SR_BSY, 0))
+    spi_io_error = true;
   LCD_CS_HIGH;
+  SD_CS_HIGH;
+  if (!spi_io_error)
+    spi_configure(SD_SPI_MODE, SD_INIT_SPI_SPEED);
   // Power on, try detect on bus, set card to idle state:
   //   Dummy TxRx 80 bits for power up SD
-  for(int n = 0; n < 10; n++)
+  for (int n = 0; n < 10 && !spi_io_error; n++)
     spi_RxByte();
-  // check disk type
-  uint8_t  type = 0;
-  uint32_t cnt = 100;
   // Set low SPI bus speed = PLL/256 (on 72MHz =281.250kHz)
-  SD_Select_SPI(SD_INIT_SPI_SPEED);
+  if (!spi_io_error && !SD_Select_SPI(SD_INIT_SPI_SPEED))
+    spi_io_error = true;
   // send GO_IDLE_STATE command
-  if (SD_SendCmd(CMD0, 0) == SD_R1_IDLE) {
+  if (!spi_io_error && SD_SendCmd(CMD0, 0) == SD_R1_IDLE) {
     DEBUG_PRINT(" CMD0 Ok\r\n");
     // SDC V2+ accept CMD8 command, http://elm-chan.org/docs/mmc/mmc_e.html
     if (SD_SendCmd(CMD8, 0x00001AAU) == SD_R1_IDLE) {
@@ -1484,7 +1588,7 @@ DSTATUS disk_initialize(BYTE pdrv) {
       // operation condition register voltage range 2.7-3.6V
       if (ocr == _OCR(0x00001AAU)) {
         // ACMD41 with HCS bit can be up to 200ms wait
-        while (SD_SendCmd(ACMD41, SD_OCR_CAPACITY) != 0 && --cnt)   // Check OCR
+        while (!spi_io_error && SD_SendCmd(ACMD41, SD_OCR_CAPACITY) != 0 && --cnt) // Check OCR
           chThdSleepMilliseconds(10);
         DEBUG_PRINT(" ACMD41 %d\r\n", cnt);
         // READ_OCR
@@ -1501,7 +1605,7 @@ DSTATUS disk_initialize(BYTE pdrv) {
     } else { // SDC V1 or MMC
       uint8_t cmd = (SD_SendCmd(ACMD41, 0) <= 1) ? ACMD41 : CMD1; // cmd for idle state
       DEBUG_PRINT(" CMD8 Fail, cmd = 0x%02x\r\n", cmd);
-      while(SD_SendCmd(cmd, 0) && --cnt)                          // Wait idle state (depend from card type)
+      while(!spi_io_error && SD_SendCmd(cmd, 0) && --cnt)          // Wait idle state (depend from card type)
         chThdSleepMilliseconds(10);
       if (cnt && SD_SendCmd(CMD16, SD_SECTOR_SIZE) == 0)          // SET_BLOCKLEN and set type
         type = cmd == ACMD41 ? CT_SD1 : CT_MMC;
@@ -1541,7 +1645,7 @@ DSTATUS disk_initialize(BYTE pdrv) {
     }
 #endif
   }
-  SD_Unselect_SPI();
+  if (!SD_Unselect_SPI()) type = 0;
   DEBUG_PRINT("CardType %d\r\n", type);
   if (type)
     CardStatus = CT_POWER_ON | type;
@@ -1555,14 +1659,18 @@ DSTATUS disk_status(BYTE pdrv) {
 }
 
 // diskio.c - Read sector
-DRESULT disk_read(BYTE pdrv, BYTE* buff, DWORD sector, UINT count) {
+DRESULT LCD_SD_PARTB disk_read(BYTE pdrv, BYTE* buff, DWORD sector, UINT count) {
   // No disk or wrong block count
   if (pdrv != 0 || !(CardStatus & CT_POWER_ON)) return RES_NOTRDY;
 #if DEBUG == 1
   r_cnt+= count;
   r_time-= chVTGetSystemTimeX();
 #endif
-  SD_Select_SPI(SD_SPI_RX_SPEED);
+  spi_io_error = false;
+  if (!SD_Select_SPI(SD_SPI_RX_SPEED)) {
+    (void)SD_Unselect_SPI();
+    return RES_ERROR;
+  }
   // convert to byte address if no block mode
   if (!(CardStatus & CT_BLOCK)) sector*= SD_SECTOR_SIZE;
   if (count == 1) {                               // Read single block
@@ -1573,7 +1681,7 @@ DRESULT disk_read(BYTE pdrv, BYTE* buff, DWORD sector, UINT count) {
       buff+= SD_SECTOR_SIZE;
     SD_SendCmd(CMD12, 0);                         // Finish multiple block read
   }
-  SD_Unselect_SPI();
+  bool io_ok = SD_Unselect_SPI();
 #if DEBUG == 1
   r_time+= chVTGetSystemTimeX();
   if (count)
@@ -1589,11 +1697,11 @@ DRESULT disk_read(BYTE pdrv, BYTE* buff, DWORD sector, UINT count) {
   }
 #endif
 #endif
-  return count ? RES_ERROR : RES_OK;
+  return count || !io_ok ? RES_ERROR : RES_OK;
 }
 
 // diskio.c - Write sector
-DRESULT disk_write(BYTE pdrv, const BYTE* buff, DWORD sector, UINT count) {
+DRESULT LCD_SD_PARTB disk_write(BYTE pdrv, const BYTE* buff, DWORD sector, UINT count) {
   // No disk or wrong block count
   if (pdrv != 0 || !(CardStatus & CT_POWER_ON)) return RES_NOTRDY;
   // Write protection
@@ -1610,7 +1718,11 @@ DRESULT disk_write(BYTE pdrv, const BYTE* buff, DWORD sector, UINT count) {
   w_cnt+=count;
   w_time-= chVTGetSystemTimeX();
 #endif
-  SD_Select_SPI(SD_SPI_SPEED);
+  spi_io_error = false;
+  if (!SD_Select_SPI(SD_SPI_SPEED)) {
+    (void)SD_Unselect_SPI();
+    return RES_ERROR;
+  }
 #if 1                                                 // Write multiple block mode
   // convert to byte address if no block mode
   if (!(CardStatus & CT_BLOCK)) sector*= SD_SECTOR_SIZE;
@@ -1629,14 +1741,14 @@ DRESULT disk_write(BYTE pdrv, const BYTE* buff, DWORD sector, UINT count) {
     buff+= SD_SECTOR_SIZE;
   }
 #endif
-  SD_Unselect_SPI();
+  bool io_ok = SD_Unselect_SPI();
 #if DEBUG == 1
   w_time+= chVTGetSystemTimeX();
   if (count)
     DEBUG_PRINT(" WRITE_BLOCK %d 0x%08x\r\n", count, sector);
 #endif
 
-  return count ? RES_ERROR : RES_OK;
+  return count || !io_ok ? RES_ERROR : RES_OK;
 }
 
 // The disk_ioctl function is called to control device specific features and miscellaneous functions other than generic read/write.
@@ -1646,7 +1758,11 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
   DRESULT res = RES_PARERR;
   // No disk or not ready
   if (pdrv != 0 || !(CardStatus & CT_POWER_ON)) return RES_NOTRDY;
-  SD_Select_SPI(SD_SPI_RX_SPEED);
+  spi_io_error = false;
+  if (!SD_Select_SPI(SD_SPI_RX_SPEED)) {
+    (void)SD_Unselect_SPI();
+    return RES_ERROR;
+  }
   switch (cmd){
     // Makes sure that the device has finished pending write process.
     // If the disk I/O layer or storage device has a write-back cache,
@@ -1694,7 +1810,7 @@ DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
     break;
 #endif
   }
-  SD_Unselect_SPI();
+  if (!SD_Unselect_SPI()) res = RES_ERROR;
   DEBUG_PRINT("disk_ioctl(%d) = %d,\r\n", cmd, res);
 #if DEBUG == 1
   testLog();
