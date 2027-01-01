@@ -527,6 +527,10 @@ int main(int argc, char **argv) {
         attached = PART_LOAD; keyl("MEASURE"); expect(T("...and is caught at the LOAD step"), L.cal_step == 2 && L.cal_warn == 4);
         keyl("REDO"); expect(T("...REDO goes back to OPEN"), L.cal_step == 0 && !L.cal_warn);
       }
+      CALSTART(); attached = PART_LOAD; keyl("MEASURE"); attached = PART_SHORT; keyl("MEASURE");
+      if (L.cal_warn == 4) keyl("IGNORE");           // ignore step-2 warning to test OPEN/LOAD swap at step 3
+      attached = PART_OPEN; keyl("MEASURE");
+      expect(T("swapped OPEN and LOAD caught at LOAD step"), L.cal_step == 2 && L.cal_warn == 4);
       CALSTART(); attached = PART_OPEN; keyl("MEASURE"); attached = PART_LOAD; keyl("MEASURE");
       expect(T("LOAD at the SHORT step caught"), L.cal_warn == 3);
       CALSTART(); attached = PART_OPEN; keyl("MEASURE"); keyl("MEASURE"); expect(T("OPEN left on at the SHORT step caught"), L.cal_warn == 1);
