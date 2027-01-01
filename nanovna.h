@@ -106,6 +106,10 @@
 // the NanoVNA-D graph engine, menus and keypads are not built (see dt_plot.c)
 #ifdef NANOVNA_F303
 #define __DT_ONLY__
+// Antenna Check on the H4 from DT-2.03: a single stray point is not taken for the dip, and a target
+// whose SWR is as good as the best point's counts as on target, so a flat curve gives one steady
+// answer (#488). Here for dt_analyzer.c; dt_screens.h has the same line for the screens.
+#define DT_DIP_STEADY
 #else
 // DipStick Lite for the 2.8" NanoVNA-H: landscape, the stock LCD code and fonts
 #define __DT_LITE__

@@ -691,6 +691,13 @@ static void build_check(const dt_model_t *m) {
     else if (pct < 0.3f)               { what = "ON TARGET"; b1[0] = 0; }
     else { what = ratio < 1.0f ? "SHORTEN " : "LENGTHEN "; dir = ratio < 1.0f ? -1 : 1;
            char *p = dt_fmt_fixed(b1, pct, 1); cat(p, "%"); }
+#ifdef DT_DIP_STEADY
+    // The SWR at the target is within a tenth of the best point's: a trim could win nothing, so the
+    // antenna counts as on the target. Without this the lowest point of a flat curve wanders from one
+    // sweep to the next, and the advice with it, from SHORTEN to LENGTHEN and back (#488). A dip at
+    // the sweep's edge keeps its arrow: the real dip is outside and the curve still falls towards it.
+    if (dir && !(m->flags & (DTM_DIP_BELOW | DTM_DIP_ABOVE)) && m->t_swr <= 1.1f * m->swr) { what = "ON TARGET"; dir = 0; b1[0] = 0; }
+#endif
     // The dip is on the target, but the SWR there is still over 2:1 (the tag above says HIGH): the
     // length is right and the match is not. No tick and no green, and it says what to look at: the
     // green ON TARGET read as "all good" at SWR 3 (#457)

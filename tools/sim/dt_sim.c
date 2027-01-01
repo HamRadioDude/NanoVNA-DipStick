@@ -105,6 +105,7 @@ typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #define DT_CUSTOM_RANGE         // as nanovna.h: the H4 has the custom range, the ports do not yet
 #define DT_S21                  // and the PORT 2 screens
 #define DT_TUNE_UNCAL           // as nanovna.h: Tune Mode drops another range's calibration where none covers f (#165)
+#define DT_DIP_STEADY           // as nanovna.h: a stray point is not the dip, a target as good as the best point is on target (#488)
 #define DT_BUILD_DAY "2026-12-15"   // the build time, as the Makefile gives it to the H4. Fixed here,
 #define DT_BUILD_HM "20:07"         // so the About fingerprints do not change with the clock
 #define DT_RES_MARK             // and the resonance marks on the Smith and R + jX charts
@@ -409,12 +410,14 @@ static double complex et_at(double f) {
 static int glitch;
 // Nothing connected, through an imperfect calibration: |G| nothing_g, and stray_g on every stray_k-th point
 static double nothing_g = 1, stray_g = 1; static int stray_k;
+static int low_i = -1; static double low_g = 1;   // one reading (point low_i) with |G| scaled by low_g: a stray low SWR (#488)
 static void sim_sweep(void) {
   for (int i = 0; i < sweep_points; i++) {
     double f = getFrequency(i);
     double complex g = (cal_status & CALSTAT_APPLY) ? part_gamma(attached, f) : raw_reading(attached, f);
     if (glitch && sweep_points > 50 && (i == 23 || i == 117)) g = -g;   // one-point spikes, as at a generator mode change
     if (attached == PART_NOTHING) g *= stray_k && i % stray_k == stray_k - 1 ? stray_g : nothing_g;
+    if (i == low_i) g *= low_g;
     measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
     double complex t = raw_s21(attached, f);         // PORT 2: every sweep measures it
     if (cal_status & CALSTAT_APPLY) t *= et_at(f);
@@ -1759,6 +1762,37 @@ int main(int argc, char **argv) {
            && fabs((double)M.f_dip - 14.175e6) < 0.003 * 14.175e6 && M.t_swr > 2.0f && M.t_swr < 9.995f);
     expect("it fits", !dt_gfx_overflow()); shot("check_on_target_high");
     dt_target_freq = t0; }
+#ifdef DT_DIP_STEADY
+  printf("6e. A flat curve gives one steady answer, and a stray point is not the dip (#488)\n");
+  { freq_t t0 = dt_target_freq;
+    // 2.8:1 and nearly flat across the band, its lowest point 2 % under the target: a trim could win nothing
+    attached = PART_ANTENNA; res[0] = (typeof(res[0])){13.9e6, 140, 2};
+    dt_target_freq = 14175000; loop_once(); dt_build_model(); dt_render();
+    expect("a flat 2.8:1 curve: the lowest point is off the target, and the target is as good as it",
+           (M.flags & DTM_VALID) && !(M.flags & (DTM_OPEN | DTM_FLAT | DTM_DIP_BELOW | DTM_DIP_ABOVE)) && !M.uncal
+           && fabs((double)M.f_dip - 14.175e6) > 0.003 * 14.175e6 && M.t_swr <= 1.1f * M.swr && M.t_swr > 2.0f);
+    expect("it fits", !dt_gfx_overflow()); shot("check_level_high");          // CHECK MATCH, and no SHORTEN or LENGTHEN
+    res[0] = (typeof(res[0])){13.9e6, 60, 2};                                // the same curve at 1.2:1: ON TARGET
+    loop_once(); dt_build_model(); dt_render();
+    expect("a flat 1.2:1 curve: the target is as good as the best point",
+           !(M.flags & (DTM_OPEN | DTM_FLAT | DTM_DIP_BELOW | DTM_DIP_ABOVE))
+           && fabs((double)M.f_dip - 14.175e6) > 0.003 * 14.175e6 && M.t_swr <= 1.1f * M.swr && M.t_swr < 2.0f);
+    expect("it fits", !dt_gfx_overflow()); shot("check_level_on_target");
+    res[0] = (typeof(res[0])){13.9e6, 52, 12};                               // a real dip 2 % off the target keeps its advice
+    loop_once(); dt_build_model(); dt_render();
+    expect("a real dip off the target: the target is clearly worse than the dip, so the advice stays",
+           fabs((double)M.f_dip - 13.9e6) < 20e3 && M.t_swr > 1.1f * M.swr);
+    expect("it fits", !dt_gfx_overflow()); shot("check_real_dip_off_target");
+    res[0] = (typeof(res[0])){13.9e6, 140, 2};                               // one stray low reading on the 2.8:1 curve
+    loop_once(); dt_build_model(); float best = M.swr; freq_t fbest = M.f_dip;
+    low_i = sweep_points - 12; low_g = 0.6; loop_once(); dt_build_model();
+    expect("a stray point at about 1.8:1 on a 2.8:1 curve does not become the best SWR", fabs(M.swr - best) < 0.01f && M.f_dip == fbest);
+    low_i = -1; low_g = 1;
+    res[0] = (typeof(res[0])){14.2e6, 50, 400};                              // a very sharp real dip, a point or two wide
+    loop_once(); dt_build_model();
+    expect("a very sharp real dip is still found", M.swr < 1.6f && fabs((double)M.f_dip - 14.2e6) < 15e3);
+    dt_target_freq = t0; }
+#endif
   attached = PART_ANTENNA; res[0] = (typeof(res[0])){14.05e6, 60, 12};
 
   printf("7. Multi-band scan: fan dipole on 40/20/15m\n");

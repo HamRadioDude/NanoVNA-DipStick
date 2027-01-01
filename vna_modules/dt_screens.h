@@ -35,6 +35,8 @@
 #ifndef DT_V2
 #define DT_CAL_EVERYTHING     // a fourth range in Calibrate: one rough calibration over 1.5 to 1000 MHz
 #define DT_CAL_MANAGE         // Calibrate marks what is done, CLEAR removes one, a whole range replaces what is inside it
+#define DT_DIP_STEADY         // Antenna Check: a stray point is not the dip, and a target as good as the best point
+                              // is on target, so a flat curve gives one steady answer (#488; as nanovna.h)
 #define DT_ADVICE_GATE        // Antenna Check: no trim advice while the best SWR is still HI (10 or more): the
                               // lowest noisy point of an antenna that matches nowhere is not a dip (#324, found
                               // and fixed on Lite by Slushy90)

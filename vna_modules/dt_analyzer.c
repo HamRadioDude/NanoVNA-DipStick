@@ -312,6 +312,21 @@ static freq_t dt_cross(int i, int j, float level) {
   return fj >= fi ? fi + (freq_t)(t * (float)(fj - fi)) : fi - (freq_t)(t * (float)(fi - fj));
 }
 
+#ifdef DT_DIP_STEADY
+// A single point well under both its neighbours, on a curve that does not fall towards it, is a
+// stray reading and not a dip. A real dip, however sharp, has skirts: the points beside it are
+// lower than the ones beyond them. Found on 70cm, where one point outside the band read 1.77 on a
+// curve of 2.6 to 2.9 and became the "best SWR" (#488).
+static bool dt_stray(int i, int n, float s) {
+  if (i < 1 || i > n - 2) return false;               // the first and last point have one neighbour: left alone
+  float l1 = dt_swr_at(i - 1), r1 = dt_swr_at(i + 1);
+  if (!(l1 >= 1.25f * s) || !(r1 >= 1.25f * s)) return false;   // not a fifth under both: nothing to doubt
+  bool skirt_l = i >= 2     && dt_swr_at(i - 2) >= 1.08f * l1;
+  bool skirt_r = i <= n - 3 && dt_swr_at(i + 2) >= 1.08f * r1;
+  return !skirt_l && !skirt_r;
+}
+#endif
+
 static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
   (void)type;
   if (!(update_mask & MEASURE_UPD_SWEEP)) return;
@@ -320,7 +335,11 @@ static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
   for (int i = 0; i < n; i++) {
     float s = dt_swr_at(i);
     if (vna_isinff(s)) nfull++;                      // reflects everything
+#ifdef DT_DIP_STEADY
+    if (s < smin && !dt_stray(i, n, s)) { smin = s; imin = i; }
+#else
     if (s < smin) { smin = s; imin = i; }
+#endif
     if (s > smax) smax = s;
   }
   dt.flags = DT_VALID;
