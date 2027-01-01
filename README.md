@@ -344,6 +344,12 @@ not a recommendation. To add a project, open an issue with a link to it.
 - **Original NanoVNA-F, by alvarezschanz-wq:**
   [DipStick-F RF Toolbox](https://github.com/alvarezschanz-wq/NanoVNA-DipStick),
   his own extended edition for the first-generation NanoVNA-F.
+- **DeepVNA 101, by SP6VWN:**
+  [VNAxis](https://sp6vwn.pages.dev/projects/sp6vwn-vna/), his own firmware
+  for the DeepVNA 101 with hardware 3.2, built on DipStick and NanoVNA-D, with
+  S21 measurements and a Polish and English screen. A public beta, with
+  [its source on GitHub](https://github.com/SP6VWN/VNAxis)
+  ([issue #52](../../issues/52)).
 
 **Other editions**
 
