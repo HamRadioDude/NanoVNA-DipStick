@@ -165,7 +165,7 @@ int main(void) {
 
   /* Stage 1: what DipStick V0.1 does */
   read_id(id_first);
-  lcd_init();
+  lcd_init(0);
   beeps(1);
   draw(1, "The screen as DipStick V0.1 uses it");
   wait_blink(10);

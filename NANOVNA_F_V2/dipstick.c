@@ -1316,7 +1316,8 @@ int main(void) {
   delay_ms(2);                              // the key's pull-down has settled
   safe_start = (buttons() & BTN_LEFT) != 0;
 #endif
-  lcd_init();
+  config_load();
+  lcd_init(!safe_start && (DT_CFG_FLAGS & DT_FLAG_ROT_ALT));
   dt_fv2_set_lcd(lcd_id);
 #if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1) && !defined(DT_DEEPVNA)
   // Every Rev.D, as every Rev.C. It was first turned back for screen 00 80 00 only (#192), on the
@@ -1376,7 +1377,6 @@ int main(void) {
   }
 #endif
 
-  config_load();
 #ifdef DT_DEEPVNA
   journal_replay(); // recover a committed save before loading any calibration
   if (journal_pending >= 0) {
@@ -1405,7 +1405,12 @@ int main(void) {
     set_sweep_points(101);
     frequency0 = 13825000; frequency1 = 14525000;
   }
-  if (!config.touch_ok) ui_touch_cal_exec();
+  if (!config.touch_ok) {
+#ifdef DT_DEEPVNA
+    lcd_set_flipped(0);
+#endif
+    ui_touch_cal_exec();
+  }
 
 #if !defined(DT_FV3) && !defined(DT_F1)     // how the V3's and the original F's drive chips are wired has not been checked
   callsign_read(drive_sector, (uint8_t *)spi_buffer);
