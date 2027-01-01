@@ -38,7 +38,8 @@ static int mock_usb_configured = 1;
 static int mock_sweep_begins = 0;
 static int mock_pc_cal_begins = 0;
 static int mock_pc_cal_calls = 0;
-static int mock_fail_first_meas = 0;
+static int mock_fail_meas_count = 0;
+static int mock_meas_attempts = 0;
 static uint64_t mock_meas_hz[16];
 static int mock_meas_count = 0;
 
@@ -79,8 +80,9 @@ void dipstick_erase_all(void) {}
 void dipstick_pc_sweep_begin(void) { mock_pc_cal_begins++; }
 
 int lv_measure_s11_s21(uint64_t hz, float *re, float *im, float *tre, float *tim) {
-    if (mock_fail_first_meas) {
-        mock_fail_first_meas = 0;
+    mock_meas_attempts++;
+    if (mock_fail_meas_count > 0) {
+        mock_fail_meas_count--;
         return -1;
     }
     mock_avg_during_meas = mock_avg_last;
@@ -189,9 +191,9 @@ int main(void) {
         check("lv_pc_active() == 1 after setup", lv_pc_active() == 1);
     }
 
-    /* 5. Multi-chunk calibrated READFIFO (3 + 2 points) with retry on first point */
-    mock_sweep_begins = mock_pc_cal_begins = mock_pc_cal_calls = mock_meas_count = 0;
-    mock_fail_first_meas = 1;
+    /* 5. Multi-chunk calibrated READFIFO (3 + 2 points) with 2 retries on first point */
+    mock_sweep_begins = mock_pc_cal_begins = mock_pc_cal_calls = mock_meas_count = mock_meas_attempts = 0;
+    mock_fail_meas_count = 2; /* 1st & 2nd fail, 3rd attempt succeeds */
     rx_reset(); tx_reset();
     {
         const uint8_t c1[] = { 0x18, 0x30, 3 };
@@ -219,6 +221,38 @@ int main(void) {
               mock_meas_hz[0] == 5170000000ULL &&
               mock_meas_hz[4] == 5370000000ULL);
         check("Cal applied to all 5 points", mock_pc_cal_calls == 5);
+    }
+
+    /* 5b. Unrecoverable measurement failure fallback (never emit fake SWR 1.00 = 0+0j) */
+    mock_pc_cal_calls = 0;
+    mock_meas_attempts = 0;
+    mock_fail_meas_count = 3; /* Point 0 fails all 3 attempts -> full reflection (1+0j) */
+    rx_reset(); tx_reset();
+    {
+        const uint8_t cmd[] = { 0x20, 0x30, 0x00, 0x18, 0x30, 0x02 };
+        rx_push(cmd, sizeof cmd);
+        console_poll();
+        check("Point 0 total failure retries 3x and emits open reflection S11=(1,0), S21=(0,0)",
+              tx_len == 64 && mock_meas_attempts == 4 && mock_pc_cal_calls == 1 &&
+              rd_le32(tx_buf + 8) == (1 << 24) && rd_le32(tx_buf + 12) == 0 &&
+              rd_le32(tx_buf + 16) == 0 && rd_le32(tx_buf + 20) == 0);
+        check("Point 1 succeeds normally after point 0 fallback",
+              rd_le32(tx_buf + 32 + 8) == -(1 << 23) && rd_le32(tx_buf + 32 + 12) == (1 << 22));
+    }
+
+    /* Point 2 fails all 3 attempts -> repeats point 1's last valid calibrated sample */
+    mock_pc_cal_calls = 0;
+    mock_meas_attempts = 0;
+    mock_fail_meas_count = 3;
+    rx_reset(); tx_reset();
+    {
+        const uint8_t cmd[] = { 0x18, 0x30, 0x01 };
+        rx_push(cmd, sizeof cmd);
+        console_poll();
+        check("Mid-sweep total failure retries 3x and repeats previous valid point",
+              tx_len == 32 && mock_meas_attempts == 3 && mock_pc_cal_calls == 0 &&
+              rd_le32(tx_buf + 8) == -(1 << 23) && rd_le32(tx_buf + 12) == (1 << 22) &&
+              rd_le32(tx_buf + 16) == (1 << 21) && rd_le32(tx_buf + 20) == -(1 << 20));
     }
 
     /* 6. Text console coexistence: pccal off -> raw FIFO -> pccal on -> INDICATE */

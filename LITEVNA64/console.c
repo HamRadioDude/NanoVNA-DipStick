@@ -60,6 +60,9 @@ static uint8_t  v2_active   = 0;
 static uint32_t v2_last_ms  = 0;
 static uint8_t  v2_txpower_dirty = 0;
 static int      v2_saved_txpower = 0;
+static uint8_t  v2_has_last = 0;
+static float    v2_last_s11[2] = {1.0f, 0.0f};
+static float    v2_last_s21[2] = {0.0f, 0.0f};
 
 static char rx_line[160];
 static uint16_t rx_len;
@@ -178,6 +181,7 @@ static void v2_handle_write(uint8_t cmd, uint8_t addr, const uint8_t *val)
         } else if (addr == V2_REG_VALUES_FIFO) {
             v2_fifo_idx = 0;
             v2_val_sub = 0;
+            v2_has_last = 0;
             v2_active = 1;
             v2_last_ms = lv_ms();
         } else if (addr == V2_REG_AVERAGE) {
@@ -233,6 +237,7 @@ static void v2_handle_readfifo(uint8_t addr, uint8_t count)
     v2_active = 1;
     v2_last_ms = lv_ms();
     if (v2_fifo_idx == 0 && v2_val_sub == 0) {
+        v2_has_last = 0;
         lv_sweep_begin();
         dipstick_pc_sweep_begin();
     }
@@ -244,8 +249,28 @@ static void v2_handle_readfifo(uint8_t addr, uint8_t count)
         if (hz > V2_FREQ_MAX) hz = V2_FREQ_MAX;
         float s11[2] = {0.0f, 0.0f}, s21[2] = {0.0f, 0.0f};
         int ok = lv_measure_s11_s21(hz, &s11[0], &s11[1], &s21[0], &s21[1]);
-        if (ok < 0) lv_measure_s11_s21(hz, &s11[0], &s11[1], &s21[0], &s21[1]);
-        if (v2_apply_cal) dipstick_pc_apply_cal(hz, s11, s21);
+        for (int retry = 0; ok < 0 && retry < 2; retry++) {
+            ok = lv_measure_s11_s21(hz, &s11[0], &s11[1], &s21[0], &s21[1]);
+        }
+        if (ok >= 0) {
+            if (v2_apply_cal) dipstick_pc_apply_cal(hz, s11, s21);
+            v2_last_s11[0] = s11[0];
+            v2_last_s11[1] = s11[1];
+            v2_last_s21[0] = s21[0];
+            v2_last_s21[1] = s21[1];
+            v2_has_last = 1;
+        } else if (v2_has_last) {
+            s11[0] = v2_last_s11[0];
+            s11[1] = v2_last_s11[1];
+            s21[0] = v2_last_s21[0];
+            s21[1] = v2_last_s21[1];
+        } else {
+            /* No valid sample yet in this sweep: emit full reflection, never a fake SWR 1.00 */
+            s11[0] = 1.0f;
+            s11[1] = 0.0f;
+            s21[0] = 0.0f;
+            s21[1] = 0.0f;
+        }
 
         put_le32(pkt + 0,  (uint32_t)(1 << 24));          /* fwd_real */
         put_le32(pkt + 4,  0u);                           /* fwd_imag */
