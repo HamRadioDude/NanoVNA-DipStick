@@ -2749,6 +2749,12 @@ static void dt_sd_name(char *n, int id) { strcpy(n, "DIPSTICK/SLOT0.CAL"); n[13]
 // Returns the number of slots written, or -1 with no card
 static int dt_sd_backup(void) {
   char name[20];
+#ifdef DT_LITEVNA
+  // Nothing calibrated on the unit (just after a firmware change, say): leave an earlier backup on the card alone
+  int have = 0;
+  for (int id = 0; id < SAVEAREA_MAX; id++) have += get_properties(id) != NULL;
+  if (!have) return 0;
+#endif
   if (f_mount(fs_volume, "", 1) != FR_OK) return -1;
   f_mkdir("DIPSTICK");                             // fine if it is already there
   int n = 0;
