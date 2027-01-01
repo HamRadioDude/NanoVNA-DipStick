@@ -82,7 +82,11 @@ This port drives exactly the same pins, so the same limit applies.
   (an estimate, not yet timed on a unit), so a 201-point
   sweep takes 4 to 5 seconds. Tune Mode (one frequency) updates many times a
   second.
-- Not there yet: SD card backup, brightness setting.
+- **SD card backup:** Settings > Back up to SD / Restore from SD, as on the other DipStick units: the five
+  calibration slots go to `DIPSTICK/SLOTn.CAL` on a FAT32 or exFAT card. Put the card in before switching on, or
+  wait a moment after pushing it in. One card tried here (a Lexar microSDHC E-Series 32 GB) held the touch controller's data line high once it was
+  started, so every tap read as the corner: the result line then says "card blocks touch"; use the jog, or take
+  the card out. A Philips 32 GB V30 A2 did not do that.
 
 ## Install
 
@@ -207,7 +211,7 @@ prefix, for example `CROSS=~/.platformio/packages/toolchain-gccarmnoneeabi/bin/a
 | `lv_flash.py` | Sends a firmware file through Zeenko's bootloader |
 | `dt_port_arrow.h` | The calibration wizard's "PORT 1" heading |
 
-AetherVNA's own calibration, screens, SD card and console are left out; the
+AetherVNA's own calibration, screens, SD file browser and console are left out; the
 linker drops what `vna.c` then no longer needs. To move to a newer AetherVNA,
 copy the same files over `aether/` and rebuild.
 

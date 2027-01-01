@@ -28,8 +28,11 @@ OBJS=
 for f in main gpio usb vna lcd font5x7; do
   ${CROSS}gcc $AETHER -c aether/$f.c -o build/$f.o; OBJS="$OBJS build/$f.o"
 done
-for f in board console dipstick; do
+for f in board console dipstick sd; do
   ${CROSS}gcc $DT -c $f.c -o build/$f.o; OBJS="$OBJS build/$f.o"
+done
+for f in ff ffunicode; do                 # FatFs, for the microSD slot (sd.c)
+  ${CROSS}gcc $DT -Wno-sign-compare -Wno-implicit-fallthrough -Wno-cast-function-type -c ../FatFs/$f.c -o build/$f.o; OBJS="$OBJS build/$f.o"
 done
 for f in dt_screens dt_gfx dt_fonts; do
   ${CROSS}gcc $DT -c ../vna_modules/$f.c -o build/$f.o; OBJS="$OBJS build/$f.o"
