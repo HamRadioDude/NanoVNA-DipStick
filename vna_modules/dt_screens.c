@@ -1489,19 +1489,6 @@ static void build_rx_chart(const dt_model_t *m) {
 #ifdef DT_S21
 // What a PORT 2 screen says when it cannot measure yet: the band's calibration has no THRU step
 // (need 1), or nothing calibrated covers the band (need 2)
-#if !defined(DT_V2) || !defined(DT_FV2)   // the plain V2 ports (the SAA-2N) too: as released in their 2.0, fixed at their next version
-// The H4, as released in DT-2.0. (It has the fault described below as well: its first message
-// takes three lines too. Left as released here; to be fixed in the H4's next version.)
-static void s21_need(const dt_model_t *m, int y) {
-  dt_text(18, y, &dt_font_big, T->warn, DT_LEFT, m->s21_need == 1 ? "Needs the THRU step" : "Not calibrated");
-  int h = wrap(18, y + 34, DT_W - 36, &dt_font_body, T->para, m->s21_need == 1 ?
-               "PORT 1 and PORT 2 have not been calibrated together. Press THRU: one reading, with a cable joining the two ports." :
-               "No calibration covers this band. Press CAL: the three steps on PORT 1, then the THRU step.", 18);
-  if (m->s21_need == 1 && m->s21_cal) row(y + 34 + h + 14, 29, "IT IS ADDED TO", m->s21_cal, T->text);
-}
-#define S21_NEED_CHART(m, y, h)  s21_need(m, (y) + 12)
-#define S21_NEED_FILTER(m, y, h) do { highlight(y, h, T->warn); s21_need(m, (y) + 12); } while (0)
-#else
 // The card behind it is as tall as the text needs: on the F V2's screen the first message takes
 // three lines, and the third ran out of a card made for two (found on a Rev.D, 2.0 test 1). The
 // text is laid out once to learn its height, the card goes over that, and then it is drawn.
@@ -1530,7 +1517,6 @@ static void s21_need(const dt_model_t *m, int top, int card_h, dt_color_t bar) {
 }
 #define S21_NEED_CHART(m, y, h)  s21_need(m, y, h, T->accent)
 #define S21_NEED_FILTER(m, y, h) s21_need(m, y, h, T->warn)
-#endif
 
 // A reading over 0 dB is a gain only from half a dB up: a bare cable can read +0.1 dB, and that
 // is 0.0 dB of loss, not an amplifier.
