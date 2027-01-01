@@ -2790,7 +2790,11 @@ static int dt_sd_restore(uint8_t mark) {
     DT_LOG("sd restore %d: %s", id, ok ? "ok" : "skip");
     if (!ok) continue;
     if (mark) current_props._reserved = mark;
+#ifdef DT_LITEVNA
+    if (caldata_save(id) != 0) continue;           // not written to the flash: not restored
+#else
     caldata_save(id);
+#endif
     n++;
   }
   // Back to a calibration that matches what is on screen
