@@ -32,7 +32,15 @@
 //------------------------------------------------------------------------------
 typedef uint32_t freq_t;
 typedef uint32_t systime_t;
+// The F V2 (Rev.D and Rev.C) keeps its calibrations in 16-bit floats (cal_store.h, cal16.h), which
+// fits 301 points in the slots where 201 were (#369). The F V3, DeepVNA 101 and original NanoVNA-F
+// keep 32-bit calibrations and 201 points, as before.
+#if !defined(DT_FV3) && !defined(DT_DEEPVNA) && !defined(DT_F1)
+#define DT_CAL16
+#define SWEEP_POINTS_MAX 301
+#else
 #define SWEEP_POINTS_MAX 201
+#endif
 #define SWEEP_POINTS_MIN 21
 #if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_F1)
 #define SAVEAREA_MAX 6                      // Rev.D (second flash bank) and the V3 (hw.h): the sixth slot is the rough range's
@@ -182,11 +190,26 @@ float dt_port_z(void);
 //------------------------------------------------------------------------------
 // What is kept in flash (addresses in hw.h, clear of the stock firmware's own data)
 //------------------------------------------------------------------------------
-#define FV2_MAGIC      0x44543246u                  // "F2TD"
 #define CONFIG_ADDR    (FLASH2_BASE)                // 1 sector
 #define RESULTS_ADDR   (FLASH2_BASE + 0x0800u)      // 1 sector: saved results
 #define SLOT_ADDR(i)   (FLASH2_BASE + 0x1000u + (uint32_t)(i) * 0x2000u)   // 4 sectors a calibration
 #define DT_RESULTS_SIZE 0x800
+
+// CAL() reads a calibration term as a float, CAL_SET() stores one, CAL_PUT() a sweep's readings.
+// On the F V2 the terms are 16-bit floats (cal_store.h): 301 points in the room DT-2.0's 201 took;
+// what 16 bits change in a corrected reading is under 0.05 dB, the screens show 0.1 dB
+// (tools/test_cal16.c). On the other models they are the plain accesses they replace.
+#ifdef DT_CAL16
+#include "cal_store.h"                              // properties_t, FV2_MAGIC, PROPS_MAGIC, checksum()
+#define CAL(k, i, j)        dt_h2f(cal_data[k][i][j])
+#define CAL_SET(k, i, j, v) (cal_data[k][i][j] = dt_f2h(v))
+#define CAL_PUT(k, src)     cal16_put(cal_data[k], src)
+#else
+#define CAL(k, i, j)        cal_data[k][i][j]
+#define CAL_SET(k, i, j, v) (cal_data[k][i][j] = (v))
+#define CAL_PUT(k, src)     memcpy(cal_data[k], src, sizeof src)
+#define PROPS_MAGIC         FV2_MAGIC
+#define FV2_MAGIC      0x44543246u                  // "F2TD"
 
 typedef struct {
   uint32_t magic;
@@ -197,6 +220,7 @@ typedef struct {
   uint32_t checksum;
 } properties_t;
 _Static_assert(sizeof(properties_t) <= 0x2000, "a calibration fits its four sectors");
+#endif
 
 typedef struct {
   uint32_t magic;
@@ -219,6 +243,11 @@ static config_t config = {FV2_MAGIC, {0}, 70, 0, 0, 0, {0}, 0};
 #define cal_data         current_props._cal_data
 
 static float measured[2][SWEEP_POINTS_MAX][2];
+#ifdef DT_CAL16
+static void cal16_put(cal_t (*dst)[2], const float (*src)[2]) {
+  for (int i = 0; i < SWEEP_POINTS_MAX; i++) { dst[i][0] = dt_f2h(src[i][0]); dst[i][1] = dt_f2h(src[i][1]); }
+}
+#endif
 // As main.c: true from a completed sweep until what is swept changes, so the DT screens
 // (dt_ui_draw) never analyse the previous range's data as the new one's.
 // set_sweep_frequency() and load_properties() always clear it, set_sweep_points() when the count changes.
@@ -232,12 +261,14 @@ static uint16_t operation_requested, redraw_request, last_button;
 static systime_t last_button_down_ticks;
 static uint16_t spi_buffer[SPI_BUFFER_SIZE];
 
+#ifndef DT_CAL16                                    // the F V2's is in cal_store.h
 static uint32_t checksum(const void *p, uint32_t len) {
   const uint32_t *w = (const uint32_t *)p;
   uint32_t v = 0;
   for (uint32_t i = 0; i < len / 4; i++) v = ((v << 5) | (v >> 27)) + w[i];
   return v;
 }
+#endif
 
 static int config_save(void) {
   config.magic = FV2_MAGIC;
@@ -329,13 +360,17 @@ static const properties_t *get_properties(int id) {
   if (journal_pending == id) return &CAL_JOURNAL_PTR->props;
 #endif
   const properties_t *p = (const properties_t *)(uintptr_t)SLOT_ADDR(id);
+#ifdef DT_CAL16
+  if (!cal_props_ok(p)) return NULL;
+#else
   if (p->magic != FV2_MAGIC || p->checksum != checksum(p, offsetof(properties_t, checksum))) return NULL;
+#endif
   return p;
 }
 static bool caldata_verify(int id) { return get_properties(id) != NULL; }
 static int caldata_save(int id) {
   if (id < 0 || id >= SAVEAREA_MAX) return -1;
-  current_props.magic = FV2_MAGIC;
+  current_props.magic = PROPS_MAGIC;
   current_props.checksum = checksum(&current_props, offsetof(properties_t, checksum));
 #ifdef DT_DEEPVNA
   return journal_save(id);
@@ -394,6 +429,24 @@ static bool dt_osl_saved_matches(int slot) {
 }
 #endif
 static int dt_import_old_cal(void) { return 0; }    // nothing from another firmware to bring in
+#ifdef DT_CAL16
+// Calibrations saved by DT-2.0 and earlier (32-bit floats, 201 points at most, FV2_MAGIC) are
+// turned into the 16-bit form once, at start-up, each in its own slot, so they load as before and
+// nobody has to calibrate again after updating. A slot that is not a whole, checked DT-2.0
+// calibration is left as it is: it does not load, and the screens show it as NO CAL. A slot in
+// the new form has its own magic, so it is never taken for an old one, nor converted twice.
+static int cal16_upgrade(void) {
+  int n = 0;
+  for (int id = 0; id < SAVEAREA_MAX; id++) {
+    const properties_f32_t *o = (const properties_f32_t *)(uintptr_t)SLOT_ADDR(id);
+    if (!cal16_old_ok(o)) continue;
+    cal16_from_old(&current_props, o);              // into RAM first, then the slot is rewritten
+    if (caldata_save(id) == 0) n++;
+  }
+  memset(&current_props, 0, sizeof current_props);
+  return n;
+}
+#endif
 
 #ifdef DT_DEEPVNA
 // Saved Results' page. True when flash holds what was written (read back: robiaman's #241 reports a
@@ -546,7 +599,7 @@ static void cal_interpolate(freq_t f, float c[3][2]) {
   }
   for (int k = 0; k < 3; k++)
     for (int j = 0; j < 2; j++) {
-      float a = cal_data[k][i][j], b = n > 1 ? cal_data[k][i + 1][j] : a;
+      float a = CAL(k, i, j), b = n > 1 ? CAL(k, i + 1, j) : a;
       c[k][j] = a + (b - a) * t;
     }
 }
@@ -575,7 +628,7 @@ static int cal_pos(freq_t f, float *tp) {
 }
 static void cal_term(int k, int i, float t, float out[2]) {
   for (int j = 0; j < 2; j++) {
-    float a = cal_data[k][i][j], b = cal_sweep_points > 1 ? cal_data[k][i + 1][j] : a;
+    float a = CAL(k, i, j), b = cal_sweep_points > 1 ? CAL(k, i + 1, j) : a;
     out[j] = a + (b - a) * t;
   }
 }
@@ -633,7 +686,7 @@ static bool sweep(bool break_on_operation) {
       if (et) {
         float e[2], t = 0;
         int k = same_grid ? i : cal_pos(f, &t);
-        if (same_grid) { e[0] = cal_data[ETERM_ET][i][0]; e[1] = cal_data[ETERM_ET][i][1]; }
+        if (same_grid) { e[0] = CAL(ETERM_ET, i, 0); e[1] = CAL(ETERM_ET, i, 1); }
         else cal_term(ETERM_ET, k, t, e);
         float re = th.re * e[0] - th.im * e[1];
         th.im = th.re * e[1] + th.im * e[0]; th.re = re;
@@ -655,8 +708,8 @@ static bool sweep(bool break_on_operation) {
     float d[2] = {g.re, g.im};
     if (apply) {
       float c[3][2];
-      if (same_grid) memcpy(c, (float[3][2]){{cal_data[0][i][0], cal_data[0][i][1]}, {cal_data[1][i][0], cal_data[1][i][1]},
-                                             {cal_data[2][i][0], cal_data[2][i][1]}}, sizeof c);
+      if (same_grid) memcpy(c, (float[3][2]){{CAL(0, i, 0), CAL(0, i, 1)}, {CAL(1, i, 0), CAL(1, i, 1)},
+                                             {CAL(2, i, 0), CAL(2, i, 1)}}, sizeof c);
       else cal_interpolate(f, c);
 #ifdef DT_DEEPVNA
       if (!apply_error_term(d, c)) return false;
@@ -691,17 +744,17 @@ static void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
 }
 
 static void eterm_set(int term, float re, float im) {
-  for (int i = 0; i < sweep_points; i++) { cal_data[term][i][0] = re; cal_data[term][i][1] = im; }
+  for (int i = 0; i < sweep_points; i++) { CAL_SET(term, i, 0, re); CAL_SET(term, i, 1, im); }
 }
 // Es = (S11mo' + S11ms') / (S11mo' - S11ms'), with S11m' = S11m - Ed
 static void eterm_calc_es(void) {
   for (int i = 0; i < sweep_points; i++) {
-    float or_ = cal_data[CAL_OPEN][i][0] - cal_data[ETERM_ED][i][0], oi = cal_data[CAL_OPEN][i][1] - cal_data[ETERM_ED][i][1];
-    float sr = cal_data[CAL_SHORT][i][0] - cal_data[ETERM_ED][i][0], si = cal_data[CAL_SHORT][i][1] - cal_data[ETERM_ED][i][1];
+    float or_ = CAL(CAL_OPEN, i, 0) - CAL(ETERM_ED, i, 0), oi = CAL(CAL_OPEN, i, 1) - CAL(ETERM_ED, i, 1);
+    float sr = CAL(CAL_SHORT, i, 0) - CAL(ETERM_ED, i, 0), si = CAL(CAL_SHORT, i, 1) - CAL(ETERM_ED, i, 1);
     float nr = sr + or_, ni = si + oi, dr = or_ - sr, di = oi - si, d = dr * dr + di * di;
     if (d <= 0) d = 1e-12f;
-    cal_data[ETERM_ES][i][0] = (nr * dr + ni * di) / d;
-    cal_data[ETERM_ES][i][1] = (ni * dr - nr * di) / d;
+    CAL_SET(ETERM_ES, i, 0, (nr * dr + ni * di) / d);
+    CAL_SET(ETERM_ES, i, 1, (ni * dr - nr * di) / d);
   }
   cal_status &= ~CALSTAT_OPEN;
   cal_status |= CALSTAT_ES;
@@ -709,14 +762,14 @@ static void eterm_calc_es(void) {
 // Er = sign * (1 - sign * Es) * S11ms'
 static void eterm_calc_er(int sign) {
   for (int i = 0; i < sweep_points; i++) {
-    float sr = cal_data[CAL_SHORT][i][0] - cal_data[ETERM_ED][i][0], si = cal_data[CAL_SHORT][i][1] - cal_data[ETERM_ED][i][1];
-    float esr = cal_data[ETERM_ES][i][0], esi = cal_data[ETERM_ES][i][1];
+    float sr = CAL(CAL_SHORT, i, 0) - CAL(ETERM_ED, i, 0), si = CAL(CAL_SHORT, i, 1) - CAL(ETERM_ED, i, 1);
+    float esr = CAL(ETERM_ES, i, 0), esi = CAL(ETERM_ES, i, 1);
     if (sign > 0) { esr = -esr; esi = -esi; }
     esr = 1 + esr;
     float err = esr * sr - esi * si, eri = esr * si + esi * sr;
     if (sign < 0) { err = -err; eri = -eri; }
-    cal_data[ETERM_ER][i][0] = err;
-    cal_data[ETERM_ER][i][1] = eri;
+    CAL_SET(ETERM_ER, i, 0, err);
+    CAL_SET(ETERM_ER, i, 1, eri);
   }
   cal_status &= ~CALSTAT_SHORT;
   cal_status |= CALSTAT_ER;
@@ -740,7 +793,7 @@ static bool cal_collect(int type) {
     if (!ok) return false;                              // nothing changes until the sweep has succeeded
     cal_status &= (uint16_t)~CALSTAT_ET;
     cal_status |= CALSTAT_THRU;
-    memcpy(cal_data[CAL_THRU], measured[1], sizeof measured[1]);
+    CAL_PUT(CAL_THRU, measured[1]);
     return true;
   }
 #endif
@@ -760,7 +813,7 @@ static bool cal_collect(int type) {
   }
   cal_status &= how[type].clr;
   cal_status |= how[type].set;
-  memcpy(cal_data[type], measured[0], sizeof measured[0]);
+  CAL_PUT(type, measured[0]);
   return true;
 }
 #else
@@ -780,7 +833,7 @@ static void cal_collect(int type) {
     sweep_nsamp = NSAMP_CAL; sweep_s21_raw = true;
     sweep(false);
     sweep_s21_raw = false; sweep_nsamp = NSAMP_SWEEP;
-    memcpy(cal_data[CAL_THRU], measured[1], sizeof measured[1]);
+    CAL_PUT(CAL_THRU, measured[1]);
     return;
   }
 #endif
@@ -794,7 +847,7 @@ static void cal_collect(int type) {
   sweep_nsamp = NSAMP_CAL;
   sweep(false);                                        // APPLY is off: raw readings
   sweep_nsamp = NSAMP_SWEEP;
-  memcpy(cal_data[type], measured[0], sizeof measured[0]);
+  CAL_PUT(type, measured[0]);
 }
 #endif
 #ifdef DT_DEEPVNA
@@ -814,10 +867,10 @@ static bool cal_done(void) {
   if (!osl) return false;
 #endif
   for (int i = 0; osl && i < sweep_points; ++i) {
-    float or_ = cal_data[CAL_OPEN][i][0] - cal_data[CAL_LOAD][i][0];
-    float oi = cal_data[CAL_OPEN][i][1] - cal_data[CAL_LOAD][i][1];
-    float sr = cal_data[CAL_SHORT][i][0] - cal_data[CAL_LOAD][i][0];
-    float si = cal_data[CAL_SHORT][i][1] - cal_data[CAL_LOAD][i][1];
+    float or_ = CAL(CAL_OPEN, i, 0) - CAL(CAL_LOAD, i, 0);
+    float oi = CAL(CAL_OPEN, i, 1) - CAL(CAL_LOAD, i, 1);
+    float sr = CAL(CAL_SHORT, i, 0) - CAL(CAL_LOAD, i, 0);
+    float si = CAL(CAL_SHORT, i, 1) - CAL(CAL_LOAD, i, 1);
     float dr = or_ - sr, di = oi - si, den = dr*dr + di*di;
     if (!(den > 0) || !isfinite(den)) return false;
     float nr = or_ + sr, ni = oi + si;
@@ -838,10 +891,10 @@ static bool cal_done(void) {
   // A point where nothing reached PORT 2 fails the step instead of being made up.
   if (cal_status & CALSTAT_THRU) {
     for (int i = 0; i < sweep_points; i++) {
-      float r = cal_data[CAL_THRU][i][0], im = cal_data[CAL_THRU][i][1], sq = r * r + im * im;
+      float r = CAL(CAL_THRU, i, 0), im = CAL(CAL_THRU, i, 1), sq = r * r + im * im;
       if (!(sq > 0) || !isfinite(sq)) return false;
-      cal_data[ETERM_ET][i][0] = r / sq;
-      cal_data[ETERM_ET][i][1] = -im / sq;
+      CAL_SET(ETERM_ET, i, 0, r / sq);
+      CAL_SET(ETERM_ET, i, 1, -im / sq);
     }
     cal_status &= (uint16_t)~CALSTAT_THRU;
     cal_status |= CALSTAT_ET;
@@ -865,10 +918,10 @@ static void cal_done(void) {
 #ifdef DT_S21
   if (cal_status & CALSTAT_THRU) {                     // Et = 1 / S21 of the bare cable, kept inverted as in NanoVNA-D
     for (int i = 0; i < sweep_points; i++) {
-      float r = cal_data[CAL_THRU][i][0], im = cal_data[CAL_THRU][i][1], sq = r * r + im * im;
+      float r = CAL(CAL_THRU, i, 0), im = CAL(CAL_THRU, i, 1), sq = r * r + im * im;
       if (sq <= 0) sq = 1e-12f;
-      cal_data[ETERM_ET][i][0] = r / sq;
-      cal_data[ETERM_ET][i][1] = -im / sq;
+      CAL_SET(ETERM_ET, i, 0, r / sq);
+      CAL_SET(ETERM_ET, i, 1, -im / sq);
     }
     cal_status &= (uint16_t)~CALSTAT_THRU;
     cal_status |= CALSTAT_ET;
@@ -1377,6 +1430,9 @@ int main(void) {
 #endif
 
   config_load();
+#ifdef DT_CAL16
+  cal16_upgrade();                                  // DT-2.0's calibrations into the 16-bit form, once
+#endif
 #ifdef DT_DEEPVNA
   journal_replay(); // recover a committed save before loading any calibration
   if (journal_pending >= 0) {
