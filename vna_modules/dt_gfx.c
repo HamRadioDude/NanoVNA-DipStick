@@ -4,10 +4,26 @@
  */
 #include <string.h>
 #include "dt_gfx.h"
+#ifdef SD_ASSETS
+#include "dt_font_cache.h"
+#else
+static const dt_font_t *dt_font_source(const dt_font_t *font) {
+  return font->fallback ? font->fallback : font;
+}
+
+static const uint8_t *dt_font_glyph_bitmap(const dt_font_t *font, const dt_glyph_t *glyph) {
+  return font->bits ? &font->bits[glyph->off] : NULL;
+}
+#endif
 
 #define DT_MAX_PRIMS   150
 #define DT_MAX_POINTS  1200                     // Smith chart: grid circles plus a 101-point trace
 #define DT_TEXT_POOL  2048
+#if defined(SD_ASSETS) && defined(__DT_PART_B__)
+#define DT_FONT_GFX_CODE __attribute__((section(".text.dt_partb"), noinline))
+#else
+#define DT_FONT_GFX_CODE
+#endif
 
 enum { P_RECT, P_TEXT, P_POLY, P_LINE, P_HDASH, P_VDASH, P_BITS };
 
@@ -150,17 +166,47 @@ void dt_polyline(const int16_t *xy, int n, int thick, dt_color_t c) {
   p->x -= thick; p->y -= thick; p->w += 2 * thick; p->h += 2 * thick;
 }
 
-static const dt_glyph_t *glyph(const dt_font_t *f, uint8_t ch) {
+static const dt_glyph_t *DT_FONT_GFX_CODE glyph(const dt_font_t *f, uint8_t ch) {
   if (ch < f->first || ch > f->last) ch = '?';
   if (ch < f->first || ch > f->last) return NULL;
   return &f->g[ch - f->first];
 }
 
-static int text_width_px(const dt_font_t *f, const char *s) {
+static void DT_FONT_GFX_CODE font_scale(const dt_font_t *font, const dt_font_t *source, int *num, int *den) {
+  *num = *den = 1;
+  if (font != source && font->fallback_num && font->fallback_den) {
+    *num = font->fallback_num;
+    *den = font->fallback_den;
+  }
+}
+
+static int scale_coord(int value, int num, int den) {
+  if (value < 0) return -((-value * num + den / 2) / den);
+  return (value * num + den / 2) / den;
+}
+
+static int scale_extent(int value, int num, int den) {
+  return (value * num + den - 1) / den;
+}
+
+static int DT_FONT_GFX_CODE glyph_advance(const dt_font_t *layout_font, const dt_font_t *source, uint8_t ch,
+                                          int scale_num, int scale_den) {
+  if (source != layout_font) {
+    const dt_glyph_t *layout_glyph = glyph(layout_font, ch);
+    if (layout_glyph && layout_glyph->adv) return layout_glyph->adv;
+  }
+  const dt_glyph_t *source_glyph = glyph(source, ch);
+  return source_glyph ? scale_coord(source_glyph->adv, scale_num, scale_den) : 0;
+}
+
+static int DT_FONT_GFX_CODE text_width_px(const dt_font_t *f, const char *s) {
+  if (!f || !s) return 0;
+  const dt_font_t *source = dt_font_source(f);
+  int scale_num, scale_den;
+  font_scale(f, source, &scale_num, &scale_den);
   int w = 0;
   for (; *s; s++) {
-    const dt_glyph_t *g = glyph(f, (uint8_t)*s);
-    if (g) w += g->adv;
+    w += glyph_advance(f, source, (uint8_t)*s, scale_num, scale_den);
   }
   return w;
 }
@@ -227,46 +273,86 @@ static inline void blend(int x, int y, dt_color_t c, int a) {
   *d = SWAP16((uint16_t)((r << 11) | (g << 5) | bl));
 }
 
-static void draw_glyph(int gx, int gy, const dt_font_t *f, const dt_glyph_t *g, dt_color_t c) {
-  int w = g->w, h = g->h;
-  if (w == 0 || h == 0) return;
-  int r0 = band_y - gy, r1 = band_y + band_h - gy;    // rows inside this band
+static void draw_glyph(int gx, int gy, const dt_font_t *f, const dt_glyph_t *g, const uint8_t *bitmap,
+                       int scale_num, int scale_den, dt_color_t c) {
+  int sw = g->w, sh = g->h;
+  if (!sw || !sh) return;
+  int w = scale_extent(sw, scale_num, scale_den), h = scale_extent(sh, scale_num, scale_den);
+  int r0 = band_y - gy, r1 = band_y + band_h - gy;
   if (r0 < 0) r0 = 0;
   if (r1 > h) r1 = h;
   if (r0 >= r1) return;
-  const uint8_t *d = f->bits + g->off;
-  if (!f->rle) {
-    for (int r = r0; r < r1; r++)
-      for (int col = 0; col < w; col++) {
-        int i = r * w + col;
-        int a = (i & 1) ? (d[i >> 1] & 15) : (d[i >> 1] >> 4);
-        if (a) blend(gx + col, gy + r, c, a);
+  const uint8_t *d = bitmap ? bitmap : f->bits + g->off;
+  if (f->rle && scale_num == scale_den) {
+    int start = r0 * sw, end = r1 * sw, pos = 0;
+    while (pos < end) {
+      uint8_t v = *d++;
+      int alpha = v >> 4, run = (v & 15) + 1;
+      if (alpha && pos + run > start) {
+        for (int k = 0; k < run; k++) {
+          int i = pos + k;
+          if (i >= start && i < end) blend(gx + i % sw, gy + i / sw, c, alpha);
+        }
       }
+      pos += run;
+    }
     return;
   }
-  // Run-length: byte = value << 4 | (run - 1); decode from the start, skip rows above the band
-  int pos = 0, end = r1 * w, start = r0 * w;
-  while (pos < end) {
-    uint8_t v = *d++;
-    int a = v >> 4, n = (v & 15) + 1;
-    if (a && pos + n > start) {
-      for (int k = 0; k < n; k++) {
-        int i = pos + k;
-        if (i < start || i >= end) continue;
-        blend(gx + i % w, gy + i / w, c, a);
+  if (f->rle) {
+    int pos = 0, total = sw * sh;
+    while (pos < total) {
+      uint8_t v = *d++;
+      int alpha = v >> 4, run = (v & 15) + 1;
+      for (int k = 0; k < run && pos < total; k++, pos++) {
+        if (!alpha) continue;
+        int sx = pos % sw, sy = pos / sw;
+        int x0 = sx * scale_num / scale_den;
+        int x1 = ((sx + 1) * scale_num + scale_den - 1) / scale_den;
+        int y0 = sy * scale_num / scale_den;
+        int y1 = ((sy + 1) * scale_num + scale_den - 1) / scale_den;
+        if (y0 < r0) y0 = r0;
+        if (y1 > r1) y1 = r1;
+        for (int y = y0; y < y1; y++)
+          for (int x = x0; x < x1; x++) blend(gx + x, gy + y, c, alpha);
       }
     }
-    pos += n;
+    return;
+  }
+  for (int r = r0; r < r1; r++) {
+    int source_r = r * scale_den / scale_num;
+    for (int col = 0; col < w; col++) {
+      int source_col = col * scale_den / scale_num;
+      int i = source_r * sw + source_col;
+      int alpha = (i & 1) ? (d[i >> 1] & 15) : (d[i >> 1] >> 4);
+      if (alpha) blend(gx + col, gy + r, c, alpha);
+    }
   }
 }
 
 static void draw_text(const dt_prim_t *p) {
   int x = p->x;
+  const dt_font_t *layout_font = p->u.t.f;
   for (const char *s = p->u.t.s; *s; s++) {
-    const dt_glyph_t *g = glyph(p->u.t.f, (uint8_t)*s);
+    const dt_font_t *source = dt_font_source(layout_font);
+    int scale_num, scale_den;
+    font_scale(layout_font, source, &scale_num, &scale_den);
+    const dt_glyph_t *g = glyph(source, (uint8_t)*s);
     if (!g) continue;
-    draw_glyph(x + g->xo, p->y + g->yo, p->u.t.f, g, p->c);
-    x += g->adv;
+    const uint8_t *bitmap = dt_font_glyph_bitmap(source, g);
+    if (!bitmap) {
+      source = dt_font_source(layout_font);
+      if (source == layout_font) source = layout_font->fallback;
+      if (!source) continue;
+      font_scale(layout_font, source, &scale_num, &scale_den);
+      g = glyph(source, (uint8_t)*s);
+      if (!g) continue;
+      bitmap = dt_font_glyph_bitmap(source, g);
+      if (!bitmap) continue;
+    }
+    draw_glyph(x + scale_coord(g->xo, scale_num, scale_den),
+               p->y + scale_coord(g->yo, scale_num, scale_den), source, g, bitmap,
+               scale_num, scale_den, p->c);
+    x += glyph_advance(layout_font, source, (uint8_t)*s, scale_num, scale_den);
   }
 }
 
@@ -343,7 +429,7 @@ static void draw_bits(const dt_prim_t *p) {
   }
 }
 
-void dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush) {
+void DT_FONT_GFX_CODE dt_gfx_render(int y0, int y1, uint16_t *buf, int buf_pixels, dt_flush_t flush) {
   int bh = buf_pixels / DT_DW;
   if (bh < 1 || !prims) return;
   if (y0 < 0) y0 = 0;

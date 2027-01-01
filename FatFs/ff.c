@@ -5896,6 +5896,9 @@ static FRESULT create_partition (
 
 
 
+#ifdef SD_ASSETS
+__attribute__((section(".text.dt_partb"), noinline))
+#endif
 FRESULT f_mkfs (
 	const TCHAR* path,		/* Logical drive number */
 	const MKFS_PARM* opt,	/* Format options */

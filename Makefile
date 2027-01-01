@@ -10,6 +10,19 @@ export TZ := UTC
 ifeq ($(TARGET),)
   TARGET = F072
 endif
+ifeq ($(TARGET),F303)
+ifeq ($(SD_ASSETS),)
+  SD_ASSETS = 1
+endif
+endif
+ifeq ($(SD_SPI_OVERCLOCK),1)
+ifneq ($(TARGET),F303)
+$(error SD_SPI_OVERCLOCK is only supported for TARGET=F303)
+endif
+ifneq ($(SD_ASSETS),1)
+$(error SD_SPI_OVERCLOCK requires SD_ASSETS=1)
+endif
+endif
 #TARGET=F303
 
 # Compiler options here.
@@ -178,6 +191,12 @@ CSRC = $(STARTUPSRC) \
        main.c common.c si5351.c tlv320aic3204.c dsp.c plot.c ui.c lcd.c data_storage.c hardware.c vna_math.c \
        vna_modules/dt_gfx.c vna_modules/dt_fonts.c vna_modules/dt_screens.c
 
+ifeq ($(TARGET),F303)
+ifeq ($(SD_ASSETS),1)
+CSRC += vna_modules/dt_font_assets.c vna_modules/dt_font_cache.c vna_modules/dt_sd_refresh.c vna_modules/sd_manager.c
+endif
+endif
+
 # C++ sources that can be compiled in ARM or THUMB mode depending on the global
 # setting.
 CPPSRC =
@@ -264,6 +283,12 @@ CPPWARN = -Wall -Wextra -Wundef
 # List all user C define here, like -D_DEBUG=1
 ifeq ($(TARGET),F303)
  UDEFS = -DARM_MATH_CM4 -DVERSION=\"$(VERSION)\" -DNANOVNA_F303
+ifeq ($(SD_ASSETS),1)
+ UDEFS += -DSD_ASSETS
+ifeq ($(SD_SPI_OVERCLOCK),1)
+ UDEFS += -DSD_SPI_OVERCLOCK
+endif
+endif
 else
  UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\" 
 endif
