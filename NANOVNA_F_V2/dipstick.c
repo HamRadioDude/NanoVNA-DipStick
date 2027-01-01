@@ -1063,10 +1063,14 @@ static void cross(int x, int y, uint16_t c) { fill(x - 24, y - 2, 49, 5, c); fil
 static void ui_touch_cal_exec(void) {
   static const int16_t tx[3] = {TC_X0, TC_X1, TC_X0}, ty[3] = {TC_Y0, TC_Y0, TC_Y1};
   int raw[3][2];
+  int flipped = 0;
+#if !defined(DT_FV3) && !defined(DT_F1)
+  flipped = (DT_CFG_FLAGS_RAW & 0x01u) != 0; // DT_FLAG_ROT_ALT
 #ifdef DT_DEEPVNA
-  lcd_set_flipped(0);                               // calibrated upright, as on the F V2 (203193e)
-#elif !defined(DT_FV3) && !defined(DT_F1)
-  lcd_set_orient(0);
+  lcd_set_flipped(flipped);
+#else
+  lcd_set_orient(flipped);
+#endif
 #endif
   fill(0, 0, LCD_W, LCD_H, C_BG);
   text(LCD_W / 2, 300, &dt_font_big, C_ACCENT, C_BG, 1, "Touch calibration");
@@ -1082,7 +1086,11 @@ static void ui_touch_cal_exec(void) {
     chThdSleepMilliseconds(150);
   }
   for (int s = 0; s < 3; s++) {
-    cross(tx[s], ty[s], C_ACCENT);
+    // Draw targets in the current orientation while retaining native
+    // physical calibration reference coordinates.
+    int cx = flipped ? LCD_W - 1 - (TC_X0 + TC_X1 - tx[s]) : tx[s];
+    int cy = flipped ? LCD_H - 1 - (TC_Y0 + TC_Y1 - ty[s]) : ty[s];
+    cross(cx, cy, C_ACCENT);
     int held = 0, x = 0, y = 0, sx = 0, sy = 0;
     while (held < 8) {
       if (buttons()) { while (buttons()) chThdSleepMilliseconds(10); goto out; }
@@ -1094,7 +1102,7 @@ static void ui_touch_cal_exec(void) {
       chThdSleepMilliseconds(8);
     }
     raw[s][0] = sx / 8; raw[s][1] = sy / 8;
-    cross(tx[s], ty[s], C_GOOD);
+    cross(cx, cy, C_GOOD);
     int rx, ry;
     while (touch_raw(&rx, &ry)) chThdSleepMilliseconds(10);
     chThdSleepMilliseconds(150);
@@ -1103,10 +1111,14 @@ static void ui_touch_cal_exec(void) {
     // which raw axis moved between the two top targets?
     int swap = abs(raw[1][0] - raw[0][0]) < abs(raw[1][1] - raw[0][1]);
     int ux = swap ? 1 : 0, uy = swap ? 0 : 1;
-    int bx = raw[1][ux] - raw[0][ux], by = raw[2][uy] - raw[0][uy];
+    // Store calibration coefficients in native physical coordinates.
+    int x0 = flipped ? 1 : 0, x1 = flipped ? 0 : 1;
+    int y0 = flipped ? 2 : 0, y1 = flipped ? 0 : 2;
+    int bx = raw[x1][ux] - raw[x0][ux];
+    int by = raw[y1][uy] - raw[y0][uy];
     if (abs(bx) > 400 && abs(by) > 400) {
-      config.touch[0] = swap; config.touch[1] = raw[0][ux]; config.touch[2] = bx;
-      config.touch[3] = raw[0][uy]; config.touch[4] = by;
+      config.touch[0] = swap; config.touch[1] = raw[x0][ux]; config.touch[2] = bx;
+      config.touch[3] = raw[y0][uy]; config.touch[4] = by;
       config.touch_ok = 1;
       config_save();
     } else {
