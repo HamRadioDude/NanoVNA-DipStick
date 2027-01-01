@@ -70,6 +70,13 @@ int main(void) {
   plot_printf(b, sizeof b, "Step %d of %u", 2, 3u);
   expect_str("int + uint", b, "Step 2 of 3");
 
+  plot_printf(b, sizeof b, "S,%d,%d,%d,%U,%d,%u,%U,%U", 3, 0, 0,
+              (uint32_t)1900000, 0, 0u, (uint32_t)1900000, (uint32_t)1900000);
+  expect_str("DTAPI uint32 fields", b, "S,3,0,0,1900000,0,0,1900000,1900000");
+
+  plot_printf(b, sizeof b, "%D,%D", (int32_t)-2147483647, (int32_t)2147483000);
+  expect_str("DTAPI int32 fields", b, "-2147483647,2147483000");
+
   plot_printf(b, sizeof b, "%.2f", ARG_F(INFINITY));
   expect_str("INFINITY", b, "\x19 ");
 

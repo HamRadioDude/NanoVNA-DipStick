@@ -27,13 +27,17 @@
 
 #include <chprintf.h>
 #include <string.h>
+#ifdef DTAPI
+#include "vna_modules/dtapi.h"
+#endif
 
 /*
  *  Shell settings
  */
-// If need run shell as thread (use more amount of memory fore stack), after
-// enable this need reduce spi_buffer size, by default shell run in main thread
-// #define VNA_SHELL_THREAD
+// Run the H4 serial shell in its own thread so it can service the DTAPI link.
+#ifdef DTAPI
+#define VNA_SHELL_THREAD
+#endif
 
 static BaseSequentialStream *shell_stream = 0;
 threads_queue_t shell_thread;
@@ -43,9 +47,13 @@ threads_queue_t shell_thread;
 // Shell command promt
 #define VNA_SHELL_PROMPT_STR     "ch> "
 // Shell max arguments
+#ifdef DTAPI
+#define VNA_SHELL_MAX_ARGUMENTS  10
+#define VNA_SHELL_MAX_LENGTH    192
+#else
 #define VNA_SHELL_MAX_ARGUMENTS   4
-// Shell max command line size
 #define VNA_SHELL_MAX_LENGTH     64
+#endif
 // Shell frequency printf format
 //#define VNA_FREQ_FMT_STR         "%lu"
 #define VNA_FREQ_FMT_STR         "%u"
@@ -63,20 +71,30 @@ static volatile vna_shellcmd_t  shell_function = 0;
 #ifdef __DT_ANALYZER__
 // A console command is waiting for the sweep thread. DipStick's wait for a touch to lift ends on
 // this: a remote `touch` is lifted only by `release`, which can be queued behind that command.
-bool dt_console_waiting(void) { return shell_function != 0; }
+bool dt_console_waiting(void) {
+  return shell_function != 0;
+}
 #endif
 
+#ifndef DTAPI
 #define ENABLED_DUMP_COMMAND
+#endif
 // Allow get threads debug info
 //#define ENABLE_THREADS_COMMAND
 // Enable vbat_offset command, allow change battery voltage correction in config
 #define ENABLE_VBAT_OFFSET_COMMAND
 // Info about NanoVNA, need fore soft
+#ifndef DTAPI
 #define ENABLE_INFO_COMMAND
+#endif
 // Enable color command, allow change config color for traces, grid, menu
+#ifndef DTAPI
 #define ENABLE_COLOR_COMMAND
+#endif
 // Enable transform command
+#ifndef DTAPI
 #define ENABLE_TRANSFORM_COMMAND
+#endif
 // Enable sample command
 //#define ENABLE_SAMPLE_COMMAND
 // Enable I2C command for send data to AIC3204, used for debug
@@ -100,7 +118,9 @@ bool dt_console_waiting(void) { return shell_function != 0; }
 // Enable band setting command, used for debug
 //#define ENABLE_BAND_COMMAND
 // Enable scan_bin command (need use ex scan in future)
+#ifndef DTAPI
 #define ENABLE_SCANBIN_COMMAND
+#endif
 // Enable debug for console command
 //#define DEBUG_CONSOLE_SHOW
 // Enable usart command
@@ -288,8 +308,15 @@ static THD_FUNCTION(Thread1, arg)
     // Run Shell command in sweep thread
     while (shell_function) {
       shell_function(shell_nargs - 1, &shell_args[1]);
+#ifdef DTAPI
+      osalSysLock();
+#endif
       shell_function = 0;
       osalThreadDequeueNextI(&shell_thread, MSG_OK);
+#ifdef DTAPI
+      osalOsRescheduleS();
+      osalSysUnlock();
+#endif
     }
 #if defined(__DT_UI__) && defined(NANOVNA_F303)
     // A PC program's `scan` leaves sweeping paused on its own frequencies, and only `resume`
@@ -616,7 +643,7 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #ifdef __USE_SMOOTH__
     "|avg"
 #endif
-#ifdef __USE_SERIAL_CONSOLE__
+#if defined(__USE_SERIAL_CONSOLE__) && !defined(DT_H4_PCLINK) && !defined(DTAPI)
     "|connection"
 #endif
     "|mode"
@@ -634,9 +661,15 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #ifdef __SD_CARD_DUMP_TIFF__
     "|tif"
 #endif
+#if defined(DT_H4_PCLINK) || defined(DTAPI)
+    "|connection"        // last: its bit does not follow the others
+#endif
   ;
   int idx;
   if (argc == 2 && (idx = get_str_index(argv[0], cmd_mode_list)) >= 0) {
+#if defined(DT_H4_PCLINK) || defined(DTAPI)
+    if (idx > VNA_MODE_SEPARATOR) idx = VNA_MODE_CONNECTION;
+#endif
     apply_VNA_mode(idx, my_atoui(argv[1]));
   }
   else
@@ -801,6 +834,7 @@ VNA_SHELL_FUNCTION(cmd_clearconfig)
                "Do reset manually to take effect. Then do touch cal and save." VNA_SHELL_NEWLINE_STR);
 }
 
+#ifndef DTAPI
 VNA_SHELL_FUNCTION(cmd_data)
 {
   int i;
@@ -819,6 +853,7 @@ VNA_SHELL_FUNCTION(cmd_data)
 usage:
   shell_printf("usage: data [array]" VNA_SHELL_NEWLINE_STR);
 }
+#endif
 
 #ifdef __CAPTURE_RLE8__
 void capture_rle8(void) {
@@ -927,7 +962,11 @@ config_t config = {
   ._harmonic_freq_threshold = FREQUENCY_THRESHOLD,
   ._IF_freq    = FREQUENCY_OFFSET,
   ._touch_cal  = DEFAULT_TOUCH_CONFIG,
+#ifdef DTAPI
+  ._vna_mode   = (1 << VNA_MODE_CONNECTION), // Use USART1 for the DTAPI coprocessor
+#else
   ._vna_mode   = 0, // USB mode, search max
+#endif
   ._brightness = DEFAULT_BRIGHTNESS,
   ._dac_value   = 1922,
   ._vbat_offset = 420,
@@ -1446,6 +1485,7 @@ static bool needInterpolate(freq_t start, freq_t stop, uint16_t points){
 #define SCAN_MASK_NO_S21OFFS     0b00100000
 #define SCAN_MASK_BINARY         0b10000000
 
+#ifndef DTAPI
 VNA_SHELL_FUNCTION(cmd_scan)
 {
   freq_t start, stop;
@@ -1519,6 +1559,7 @@ VNA_SHELL_FUNCTION(cmd_scan)
     }
   }
 }
+#endif
 
 #ifdef ENABLE_SCANBIN_COMMAND
 VNA_SHELL_FUNCTION(cmd_scan_bin)
@@ -1588,6 +1629,7 @@ update_marker_index(freq_t fstart, freq_t fstop, uint16_t points)
 // True from a completed sweep until what is swept changes. update_frequencies() also asks for
 // REDRAW_PLOT, so the DT screens use this to tell a new sweep from a frequency change.
 bool dt_sweep_fresh;
+static bool dt_sweep_allow_short_points;
 #endif
 
 static void
@@ -1600,7 +1642,7 @@ update_frequencies(void)
   freq_t stop  = get_sweep_frequency(ST_STOP);
   // Settings restored from backup registers or flash may come from a build with more points
   if (sweep_points > SWEEP_POINTS_MAX) { DT_LOG("clamp pts %d", sweep_points); sweep_points = SWEEP_POINTS_MAX; }
-  if (sweep_points < SWEEP_POINTS_MIN) sweep_points = SWEEP_POINTS_MIN;
+  if (sweep_points < SWEEP_POINTS_MIN && !dt_sweep_allow_short_points) sweep_points = SWEEP_POINTS_MIN;
 
   set_frequencies(start, stop, sweep_points);
 
@@ -2005,11 +2047,17 @@ cal_collect(uint16_t type)
 #ifdef __DT_UI__
 // Sweep [lo, hi] right now (blocking), calibrated if a calibration is loaded.
 // Results are left in measured[]. Used by the multi-band scan.
-void dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
-  set_sweep_points(points);
+bool dt_sweep_now(freq_t lo, freq_t hi, uint16_t points) {
+  if (points < 2 || points > SWEEP_POINTS_MAX || lo < FREQUENCY_MIN ||
+      hi > FREQUENCY_MAX || hi <= lo)
+    return false;
+  bool was_allow_short_points = dt_sweep_allow_short_points;
+  dt_sweep_allow_short_points = true;
+  sweep_points = points;
   set_sweep_frequency(ST_START, lo);
   set_sweep_frequency(ST_STOP, hi);
-  sweep(false, get_sweep_mask());
+  dt_sweep_allow_short_points = was_allow_short_points;
+  return sweep(false, get_sweep_mask());
 }
 #endif
 
@@ -2446,6 +2494,7 @@ VNA_SHELL_FUNCTION(cmd_touchtest)
   ui_touch_draw_test();
 }
 
+#ifndef DTAPI
 VNA_SHELL_FUNCTION(cmd_frequencies)
 {
   int i;
@@ -2455,6 +2504,7 @@ VNA_SHELL_FUNCTION(cmd_frequencies)
     shell_printf(VNA_FREQ_FMT_STR VNA_SHELL_NEWLINE_STR, getFrequency(i));
   }
 }
+#endif
 
 #ifdef ENABLE_TRANSFORM_COMMAND
 static void
@@ -2987,6 +3037,19 @@ VNA_SHELL_FUNCTION(cmd_msg)
 //=============================================================================
 VNA_SHELL_FUNCTION(cmd_help);
 
+#ifdef DTAPI
+void dtapi_tune_measure(uint32_t frequency, int *slot, float *swr, float *r, float *x) {
+  *slot = dt_tune_set(frequency);
+  if (*slot < 0) cal_status &= (uint16_t)~CALSTAT_APPLY;
+  sweep(false, get_sweep_mask());
+  dt_tune_read(swr, r, x);
+}
+
+VNA_SHELL_FUNCTION(cmd_dtapi) {
+  dtapi_command(argc, argv);
+}
+#endif
+
 #pragma pack(push, 2)
 typedef struct {
   const char           *sc_name;
@@ -3018,17 +3081,24 @@ VNA_SHELL_FUNCTION(cmd_dtstack);
 #endif
 static const VNAShellCommand commands[] =
 {
+#ifdef DTAPI
+    {"dtapi"       , cmd_dtapi       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+#endif
 #ifdef DT_DEBUG
     {"dtlog"       , cmd_dtlog       , 0},
     {"dtcal"       , cmd_dtcal       , 0},
     {"dtstack"     , cmd_dtstack     , 0},
 #endif
+#ifndef DTAPI
     {"scan"        , cmd_scan        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
+#endif
 #ifdef ENABLE_SCANBIN_COMMAND
     {"scan_bin"    , cmd_scan_bin    , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #endif
+#ifndef DTAPI
     {"data"        , cmd_data        , 0},
     {"frequencies" , cmd_frequencies , 0},
+#endif
     {"freq"        , cmd_freq        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
     {"sweep"       , cmd_sweep       , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
     {"power"       , cmd_power       , CMD_RUN_IN_LOAD},
@@ -3174,8 +3244,11 @@ VNA_SHELL_FUNCTION(cmd_help)
 // Update Serial connection speed and settings
 void shell_update_speed(uint32_t speed){
   config._serial_speed = speed;
-  // Update Serial speed settings
+  // Update Serial speed settings. Locked: this rewrites CR1, where the port's interrupt
+  // switches its own transmit interrupt on and off
+  osalSysLock();
   sdSetBaudrate(&SD1, speed);
+  osalSysUnlock();
 }
 
 // Check USB connection status
@@ -3185,6 +3258,7 @@ static bool usb_IsActive(void){
 
 // Reset shell I/O queue
 void shell_reset_console(void){
+  osalSysLock();
   // Reset I/O queue over USB (for USB need also connect/disconnect)
   if (usb_IsActive()){
     if (VNA_MODE(VNA_MODE_CONNECTION))
@@ -3195,8 +3269,10 @@ void shell_reset_console(void){
   // Reset I/O queue over Serial
   qResetI(&SD1.oqueue);
   qResetI(&SD1.iqueue);
-  // Prepare I/O for shell_stream
+  // Prepare I/O for shell_stream, before the shell woken by the resets can run
   PREPARE_STREAM;
+  osalOsRescheduleS();
+  osalSysUnlock();
 }
 
 // Check active connection for Shell
@@ -3297,6 +3373,9 @@ static int VNAShell_readLine(char *line, int max_size)
   // send backspace, space for erase, backspace again
   uint8_t c;
   uint16_t j = 0;
+#ifdef DTAPI
+  bool overflow = false;
+#endif
   // Return 0 only if stream not active
   while (shell_read(&c, 1)) {
     // Backspace or Delete
@@ -3307,11 +3386,22 @@ static int VNAShell_readLine(char *line, int max_size)
     // New line (Enter)
     if (c == '\r') {
       shell_printf(VNA_SHELL_NEWLINE_STR);
+#ifdef DTAPI
+      if (overflow) {
+        shell_printf("line too long" VNA_SHELL_NEWLINE_STR);
+        return -1;
+      }
+#endif
       line[j] = 0;
       return 1;
     }
     // Others (skip) or too long - skip
+#ifdef DTAPI
+    if (c < ' ') continue;
+    if (j >= max_size - 1) { overflow = true; continue; }
+#else
     if (c < ' ' || j >= max_size - 1) continue;
+#endif
     shell_write(&c, 1); // Echo
     line[j++] = (char)c;
   }
@@ -3341,9 +3431,15 @@ static void VNAShell_executeLine(char *line)
     if (scp->flags & CMD_BREAK_SWEEP) operation_requested|=OP_CONSOLE;
     // Add function for run on sweep end or on break sweep
     if (cmd_flag & CMD_WAIT_MUTEX) {
+#ifdef DTAPI
+      osalSysLock();
+#endif
       shell_function = scp->sc_function;
       // Wait execute command in sweep thread
       osalThreadEnqueueTimeoutS(&shell_thread, TIME_INFINITE);
+#ifdef DTAPI
+      osalSysUnlock();
+#endif
 //      do {
 //        chThdSleepMilliseconds(10);
 //      } while (shell_function);
@@ -3411,16 +3507,17 @@ bool sd_card_load_config(void){
 #endif
 
 #ifdef VNA_SHELL_THREAD
-static THD_WORKING_AREA(waThread2, /* cmd_* max stack size + alpha */442);
+static THD_WORKING_AREA(waThread2, /* shell command stack */1536);
 THD_FUNCTION(myshellThread, p)
 {
   (void)p;
   chRegSetThreadName("shell");
   while (true) {
     shell_printf(VNA_SHELL_PROMPT_STR);
-    if (VNAShell_readLine(shell_line, VNA_SHELL_MAX_LENGTH))
+    int line_status = VNAShell_readLine(shell_line, VNA_SHELL_MAX_LENGTH);
+    if (line_status == 1)
       VNAShell_executeLine(shell_line);
-    else // Putting a delay in order to avoid an endless loop trying to read an unavailable stream.
+    else if (line_status == 0) // Putting a delay in order to avoid an endless loop trying to read an unavailable stream.
       chThdSleepMilliseconds(100);
   }
 }
@@ -3527,6 +3624,15 @@ int main(void)
  */
   chThdCreateStatic(waThread1, sizeof(waThread1), NORMALPRIO-1, Thread1, NULL);
 
+#ifdef DTAPI
+  while (!shell_check_connect())
+    chThdSleepMilliseconds(100);
+  shell_printf(VNA_SHELL_NEWLINE_STR "NanoVNA Shell" VNA_SHELL_NEWLINE_STR);
+  chThdCreateStatic(waThread2, sizeof(waThread2), NORMALPRIO + 1,
+                    myshellThread, NULL);
+  while (1)
+    chThdSleepMilliseconds(1000);
+#else
   while (1) {
     if (shell_check_connect()) {
       shell_printf(VNA_SHELL_NEWLINE_STR "NanoVNA Shell" VNA_SHELL_NEWLINE_STR);
@@ -3550,6 +3656,7 @@ int main(void)
     }
     chThdSleepMilliseconds(1000);
   }
+#endif
 }
 
 #ifdef DT_DEBUG

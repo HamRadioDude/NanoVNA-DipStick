@@ -12,6 +12,13 @@
 #include <complex.h>
 #include <stddef.h>
 #include "golden.h"
+#if defined(DT_H4_PCLINK)
+#define DT_SIM_SETTINGS_COUNT 14
+#elif defined(DTAPI)
+#define DT_SIM_SETTINGS_COUNT 13
+#else
+#define DT_SIM_SETTINGS_COUNT 12
+#endif
 
 //------------------------------------------------------------------------------
 // Firmware stand-ins
@@ -85,7 +92,27 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define BUTTON_UP   1
 #define BUTTON_DOWN 2
 #define BUTTON_PUSH 4
+#if defined(DT_H4_PCLINK) || defined(DTAPI)
+enum { VNA_MODE_CONNECTION = 11 };
+enum { VNA_MODE_CLR = 0, VNA_MODE_SET, VNA_MODE_TOGGLE };
+static int sim_serial =
+#ifdef DTAPI
+  1;
+#else
+  0;
+#endif
+static int sim_console_resets;
+#define VNA_MODE(x) ((x) == VNA_MODE_CONNECTION ? sim_serial : 0)
+static void apply_VNA_mode(int idx, int op) {
+  if (idx != VNA_MODE_CONNECTION) return;
+  int old = sim_serial;
+  if (op == VNA_MODE_TOGGLE) sim_serial ^= 1;
+  else sim_serial = op == VNA_MODE_SET;
+  if (sim_serial != old) sim_console_resets++;
+}
+#else
 #define VNA_MODE(x) 0
+#endif
 
 typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #ifdef DT_V2
@@ -156,7 +183,11 @@ static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } cu
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
 
-static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 70, 0};
+static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; uint32_t _serial_speed; } config = {{0}, 70, 0, 38400};
+#ifdef DT_H4_PCLINK
+static uint32_t sim_uart_speed;
+static void shell_update_speed(uint32_t v) { config._serial_speed = sim_uart_speed = v; }
+#endif
 static int band_mode_set = -1;
 static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
@@ -201,6 +232,27 @@ static float linear(const float *v) { return sqrtf(v[0] * v[0] + v[1] * v[1]); }
 static inline void vna_sincosf(float a, float *sn, float *cs) { a *= 2 * VNA_PI; *sn = sinf(a); *cs = cosf(a); }
 #define vna_log10f_x_10(x) (10.0f * log10f(x))
 typedef struct { uint8_t flags; float delay; float loss_lo, loss_hi; freq_t f_lo, f_hi; } dt_cable_t;   // as in nanovna.h
+#ifdef DTAPI
+#define DT_API_CABLE_POINTS 12
+#define DT_API_CAL_RANGE_COUNT 4
+enum { DT_API_WIFI_OFF, DT_API_WIFI_STA, DT_API_WIFI_AP, DT_API_WIFI_AP_STA, DT_API_WIFI_UNKNOWN };
+enum { DT_API_SERIAL_IDLE, DT_API_SERIAL_BUSY };
+enum { DT_API_SOURCE_NONE, DT_API_SOURCE_WEBGUI, DT_API_SOURCE_TCP, DT_API_SOURCE_USB };
+enum {
+  DT_API_CFG_THEME, DT_API_CFG_BRIGHTNESS, DT_API_CFG_SCREEN, DT_API_CFG_JOG,
+  DT_API_CFG_REFERENCE, DT_API_CFG_REGION, DT_API_CFG_GENERATOR,
+  DT_API_CFG_CONNECTION, DT_API_CFG_SERIAL_SPEED, DT_API_CFG_COUNT
+};
+typedef struct { uint16_t flags; uint8_t range, step, warning, complete, active; freq_t start, stop; } dt_api_calibration_t;
+typedef struct { uint16_t seq, swr100; uint8_t band, curve_n; freq_t f_dip, f0, f1; } dt_api_saved_result_t;
+typedef struct { uint8_t band, valid; int32_t loss100; uint32_t impedance; } dt_api_choke_result_t;
+typedef struct {
+  uint8_t valid, wifi_mode, rssi_percent, serial_state, serial_source;
+} dt_api_esp32_status_t;
+int dt_api_status_get(dt_api_esp32_status_t *status);
+#define osalSysLock() ((void)0)
+#define osalSysUnlock() ((void)0)
+#endif
 #define DT_CABLE_VALID   0x01
 #define DT_CABLE_SHORT   0x02
 #define DT_CABLE_LOADED  0x04
@@ -485,7 +537,7 @@ static void sim_flash_write(const void *buf) { memcpy(fake_flash, buf, DT_RESULT
 // Test driver
 //------------------------------------------------------------------------------
 static int fails, shot_n;
-static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "CUSTOM", "FILTER", "CHOKE", "PC"};
+static const char *view_name[] = {"MENU", "CHECK", "MULTI", "GROUPS", "BANDS", "CAL_SETUP", "CAL_STEP", "CAL_DONE", "SETTINGS", "ABOUT", "SAVED", "TUNE", "KEYPAD", "CHART", "CABLE", "HELP", "CABLE_TBL", "COAXT", "ADV", "CUSTOM", "FILTER", "CHOKE", "PC", "BUSY"};
 
 // Every soft-key label must be drawable in the key font (dt_screens.c soft_keys: dt_font_bodyb).
 // The fonts are subsets (tools/dtfont.py), and a character outside the subset has an empty glyph,
@@ -539,9 +591,129 @@ static int green_px(int y0, int y1) {
   return n;
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
+#ifdef DTAPI
+static int wifi_layout_screenshots;
+static int status_pixel_is(int x, int y, dt_color_t color) {
+  if (x < 0 || x >= DT_W || y < 0 || y >= DT_H) return 0;
+  int px = DT_PX(x), py = DT_PX(y);
+  int r = ((color >> 11) & 31) * 255 / 31;
+  int g = ((color >> 5) & 63) * 255 / 63;
+  int b = (color & 31) * 255 / 31;
+  return fb[py][px][0] == r && fb[py][px][1] == g && fb[py][px][2] == b;
+}
+static int status_color_bounds(dt_color_t color, int x0, int x1, int *left, int *right) {
+  int r = ((color >> 11) & 31) * 255 / 31;
+  int g = ((color >> 5) & 63) * 255 / 63;
+  int b = (color & 31) * 255 / 31;
+  int count = 0;
+  *left = SIM_DW; *right = 0;
+  if (x0 < 0) x0 = 0;
+  if (x1 > DT_W) x1 = DT_W;
+  for (int y = DT_PX(1); y < DT_PX(DT_STATUS_H - 1); y++)
+    for (int x = DT_PX(x0); x < DT_PX(x1); x++)
+      if (fb[y][x][0] == r && fb[y][x][1] == g && fb[y][x][2] == b) {
+        if (x < *left) *left = x;
+        if (x + 1 > *right) *right = x + 1;
+        count++;
+      }
+  return count;
+}
+static void wifi_layout_test(void) {
+  dt_go(V_MULTI, 0); dt_build_model();
+  M.title = "MULTI-BAND SCAN"; M.help = 1; M.band = "20m"; M.cal = 1;
+  M.battery = -1; M.z75 = 0; M.theme = 0;
+  M.wifi_state = DT_WIFI_CONNECTED;
+  int wifi_right = DT_W - dt_text_width(&dt_font_small, M.band) - 12 -
+                   dt_text_width(&dt_font_small, "CAL OK") - 12;
+  int wifi_left = wifi_right - 26;
+#if DT_SMALL
+  int title_end = dt_title_end(&M);
+#else
+  int title_end = 26 + dt_text_width(&dt_font_small, M.title) + 14 + 17;
+#endif
+  expect("Wi-Fi cell is reserved after the right-hand status fields", wifi_left < wifi_right);
+  expect("title and help marker end before the Wi-Fi cell", title_end <= wifi_left);
+  const dt_color_t wifi_red = DT_RGB(240, 48, 48);
+  const dt_color_t wifi_blue = DT_RGB(48, 128, 240);
+  const dt_color_t wifi_green = DT_RGB(48, 192, 80);
+  const dt_color_t border = dt_themes[M.theme].border;
+  int signal[3], signal_left, signal_right;
+  const uint8_t rssi[] = {0, 40, 100};
+  for (int i = 0; i < 3; i++) {
+    M.wifi_rssi = rssi[i];
+    dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+    if (wifi_layout_screenshots) shot(i == 0 ? "wifi_connected_rssi0" : i == 1 ? "wifi_connected_rssi40" : "wifi_connected_rssi100");
+    signal[i] = status_color_bounds(wifi_green, wifi_left, wifi_right, &signal_left, &signal_right);
+    expect("connected Wi-Fi RSSI renders without display-list overflow", !dt_gfx_overflow());
+  }
+  expect("connected Wi-Fi signal strength grows with RSSI", signal[0] > 0 && signal[1] > signal[0] && signal[2] > signal[1]);
+  expect("Wi-Fi icon keeps 6-pixel cell padding on both sides",
+         signal_left == DT_PX(wifi_left + 6) && signal_right == DT_PX(wifi_left + 20));
+  expect("Wi-Fi cell separator aligns with the band cell boundary",
+         status_pixel_is(wifi_left, 3, border) && status_pixel_is(wifi_right, 3, border));
+  M.wifi_state = DT_WIFI_DISCONNECTED; M.wifi_rssi = 0;
+  dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+  if (wifi_layout_screenshots) shot("wifi_disconnected");
+  int red_left, red_right;
+  int red_pixels = status_color_bounds(wifi_red, wifi_left, wifi_right, &red_left, &red_right);
+  expect("disconnected Wi-Fi keeps its red crossed indicator", red_pixels > 6 && red_left >= DT_PX(wifi_left + 6) && red_right <= DT_PX(wifi_right - 6));
+  expect("disconnected Wi-Fi renders without display-list overflow", !dt_gfx_overflow());
+  M.wifi_state = DT_WIFI_AP; M.wifi_rssi = 0;
+  dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+  if (wifi_layout_screenshots) shot("wifi_ap");
+  int blue_left, blue_right;
+  int blue_pixels = status_color_bounds(wifi_blue, wifi_left, wifi_right, &blue_left, &blue_right);
+  expect("AP mode shows full blue signal independently of RSSI", blue_pixels > 0 && blue_left == DT_PX(wifi_left + 6) && blue_right == DT_PX(wifi_left + 20));
+  expect("AP Wi-Fi renders without display-list overflow", !dt_gfx_overflow());
+  M.title = "WIFI"; M.help = 0; M.wifi_state = DT_WIFI_HIDDEN;
+  dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+  if (wifi_layout_screenshots) shot("wifi_hidden");
+  int hidden_left, hidden_right;
+  expect("hidden Wi-Fi draws no icon or cell separator",
+         !status_color_bounds(wifi_red, wifi_left, wifi_right, &hidden_left, &hidden_right) &&
+         !status_color_bounds(wifi_blue, wifi_left, wifi_right, &hidden_left, &hidden_right) &&
+         !status_color_bounds(wifi_green, wifi_left, wifi_right, &hidden_left, &hidden_right) &&
+         !status_pixel_is(wifi_left, 3, border));
+  expect("hidden Wi-Fi renders without display-list overflow", !dt_gfx_overflow());
+#if DT_SMALL
+  M.title = "ANTENNA CHECK"; M.help = 1; M.band = "ADS-B 1090"; M.cal = 2;
+  M.wifi_state = DT_WIFI_CONNECTED; M.wifi_rssi = 100;
+  wifi_right = DT_W - dt_text_width(&dt_font_small, M.band) - 12 -
+               dt_text_width(&dt_font_small, "STARTER") - 12;
+  wifi_left = wifi_right - 26;
+  title_end = dt_title_end(&M);
+  dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+  if (wifi_layout_screenshots) shot("wifi_narrow_long_title");
+  expect("narrow-screen title shortens before Wi-Fi and long band cells", title_end <= wifi_left);
+  expect("narrow-screen Wi-Fi remains visible without overflow",
+         status_color_bounds(wifi_green, wifi_left, wifi_right, &signal_left, &signal_right) > 0 &&
+         !dt_gfx_overflow());
+  M.battery = 100; M.z75 = 1;
+  wifi_right -= dt_text_width(&dt_font_small, "100%") + 12;
+  wifi_right -= dt_text_width(&dt_font_small, "75 " OHM) + 12;
+  wifi_left = wifi_right - 26;
+  title_end = dt_title_end(&M);
+  dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+  if (wifi_layout_screenshots) shot("wifi_narrow_crowded");
+  int crowded_red_left, crowded_red_right, crowded_blue_left, crowded_blue_right;
+  expect("crowded narrow bar identifies when Wi-Fi cannot fit beside the title",
+         wifi_left < title_end);
+  expect("crowded narrow bar suppresses Wi-Fi instead of overlapping the title",
+         !status_color_bounds(wifi_red, wifi_left, wifi_right, &crowded_red_left, &crowded_red_right) &&
+         !status_color_bounds(wifi_blue, wifi_left, wifi_right, &crowded_blue_left, &crowded_blue_right) &&
+         !status_color_bounds(wifi_green, wifi_left, wifi_right, &signal_left, &signal_right) &&
+         !dt_gfx_overflow());
+#endif
+}
+#endif
 static void expect_view(int v, int sel) {
   char b[96]; snprintf(b, sizeof b, "view %s sel %d (got %s sel %d)", view_name[v], sel, view_name[U.view], U.sel);
   expect(b, U.active && U.view == v && (sel < 0 || U.sel == sel));
+}
+static int list_has_labels(int n) {
+  if (M.n_items != n) return 0;
+  for (int i = 0; i < n; i++) if (!M.items[i].label || !*M.items[i].label) return 0;
+  return 1;
 }
 // The THRU step (DT-2.0, H4) follows LOAD. The sections written before it stop at LOAD, as a
 // PORT 1 user does: for them the harness presses SKIP. The PORT 2 sections switch this off.
@@ -629,6 +801,10 @@ static int dt_sim_v2(void) {
   dt_ui_start(); loop_once();
   expect("no starter calibrations: every slot empty", !slot_used[0] && !slot_used[1] && !slot_used[2] && !slot_used[3] && !slot_used[4]);
   expect_view(V_MENU, M_CAL);
+  dt_build_model();
+  expect("main menu has nine named entries", M.screen == DT_SCR_MENU && list_has_labels(M_COUNT));
+  dt_render(); shot("v2_menu");
+  expect("main menu renders without display-list overflow", !dt_gfx_overflow());
   dt_build_model(); expect("Calibrate says START HERE", !strcmp(M.items[M_CAL].value, "START HERE"));
   expect("no spike repair (the V2 stores raw readings)", dt_cal_repair() == 0);
 
@@ -659,13 +835,15 @@ static int dt_sim_v2(void) {
   expect("ADS-B 978 is not covered by the 1-3 GHz range", dt_band_cal_slot(24) != 3);
   dt_select_band(24); expect("ADS-B 978: target 978, sweep 958 to 998 MHz", dt_target_freq == 978000000U && frequency0 == 958000000U && frequency1 == 998000000U);
   dt_go(V_CHECK, 0); dt_select_band(25); loop_once(); dt_build_model(); shot("v2_check_adsb_1090");
+  expect("Antenna Check renders on the V2 screen", M.screen == DT_SCR_CHECK && !dt_gfx_overflow());
   dt_go(V_GROUPS, 3); push(); dt_build_model(); shot("v2_bands_services");
 
-  dt_go(V_SETTINGS, 0); dt_build_model(); shot("v2_settings");
+  dt_go(V_SETTINGS, 0); dt_build_model(); dt_render(); shot("v2_settings");
   int h4_only = 0;
   for (int i = 0; i < M.n_items; i++)
     if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Brightness") || !strcmp(M.items[i].label, "Generator chip")) h4_only++;
-  expect("eight settings (ITU region added), none for H4-only hardware", M.n_items == 8 && h4_only == 0);
+  expect("eight settings (ITU region added), none for H4-only hardware",
+         M.screen == DT_SCR_LIST && M.n_items == 8 && h4_only == 0 && list_has_labels(8) && !dt_gfx_overflow());
 #ifdef DT_V2_28
   expect("2.8\": the default rotation is upright: Normal", !(DT_CFG_FLAGS & DT_FLAG_ROT_ALT) && !strcmp(M.items[S_SCREEN].value, "Normal"));
   DT_CFG_FLAGS |= DT_FLAG_ROT_ALT; dt_build_model();
@@ -746,6 +924,9 @@ static int dt_sim_v2(void) {
   dt_go(V_ABOUT, 0);
 #endif
   help_pages();
+#ifdef DTAPI
+  wifi_layout_test();
+#endif
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
@@ -871,6 +1052,46 @@ static void pc_mode(void) {
   dt_build_model();
   expect("the command shown is cut to 24 characters", M.pc_cmd && strlen(M.pc_cmd) == 24);
   t0 = chVTGetSystemTimeX(); dt_pc_tick(t0 + 3000, 1);
+  expect_view(V_SETTINGS, 3);
+  dt_render();
+  uint8_t busy_underlay[3] = {fb[1][1][0], fb[1][1][1], fb[1][1][2]};
+  uint16_t busy_bg = dt_themes[M.theme].bg;
+  dt_busy_begin("Serial");
+  expect_view(V_BUSY, -1);
+  dt_render();
+  expect("busy screen renders without display-list overflow", !dt_gfx_overflow());
+  int bg_rgb[3] = {((busy_bg >> 11) & 31) * 255 / 31,
+                   ((busy_bg >> 5) & 63) * 255 / 63,
+                   (busy_bg & 31) * 255 / 31};
+  int translucent = 1;
+  for (int c = 0; c < 3; c++) {
+    int expected = (busy_underlay[c] * 70 + bg_rgb[c] * 30 + 50) / 100;
+    if (fb[1][1][c] < expected - 6 || fb[1][1][c] > expected + 6) translucent = 0;
+  }
+  expect("busy background is 70% transparent over the previous screen", translucent);
+  shot("busy_translucent");
+  dt_build_model();
+  expect("busy screen identifies remote execution source Serial and has no soft keys",
+         M.screen == DT_SCR_BUSY && M.title && !strcmp(M.title, "REMOTE EXECUTION") &&
+         M.note && !strcmp(M.note, "Serial") && M.keys[0] == NULL && M.keys[1] == NULL &&
+         M.keys[2] == NULL && M.keys[3] == NULL && M.keys[4] == NULL);
+  expect("busy screen heading and enlarged Serial label fit their display width",
+         dt_text_width(&dt_font_big, "Remote execution") < DT_W &&
+         dt_text_width(&dt_font_big, "Serial") < DT_W);
+  jog(1); tap(DT_W / 2, DT_H / 2);
+  expect("jog and touch do not leave or alter the busy screen", U.view == V_BUSY && U.sel == 3);
+  operation_requested |= OP_LEVER | OP_TOUCH;
+  dt_busy_end();
+  expect_view(V_SETTINGS, 3);
+  dt_ui_input();
+  expect("input queued during measurement is not replayed afterward",
+         U.view == V_SETTINGS && U.sel == 3 && operation_requested == 0);
+  dt_busy_begin("USB");
+  dt_build_model();
+  expect("busy screen identifies enlarged USB", M.screen == DT_SCR_BUSY && M.note && !strcmp(M.note, "USB") &&
+         dt_text_width(&dt_font_big, M.note) < DT_W);
+  expect("USB busy screen renders without display-list overflow", !dt_gfx_overflow());
+  dt_busy_end();
   expect_view(V_SETTINGS, 3);
 }
 
@@ -1271,6 +1492,20 @@ static void help_fits(const char *what, int view) {
 #endif
 
 int main(int argc, char **argv) {
+#ifdef DTAPI
+  expect("DTAPI reuses the 28px title font for large numeric readings",
+         dt_font_huge.g == dt_font_title.g && dt_font_huge.bits == dt_font_title.bits &&
+         dt_font_huge.height == dt_font_title.height);
+  if (argc > 1 && !strcmp(argv[1], "--wifi-layout-only")) {
+    wifi_layout_screenshots = 1;
+    dt_ui_start(); dt_render();
+    wifi_layout_test();
+    printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
+    return fails != 0;
+  }
+#else
+  expect("regular builds retain the original 70px numeric font", dt_font_huge.height == 88);
+#endif
 #if defined(DT_FV2)
   return dt_sim_fv2();
 #elif defined(DT_V2)
@@ -1278,11 +1513,15 @@ int main(int argc, char **argv) {
 #else
   printf("1. First power-on, nothing calibrated\n");
   dt_ui_start(); loop_once();
+  dt_go(V_MENU, M_CAL);
   expect("first start looks for stock-layout calibrations once", import_calls == 1 && (DT_CFG_FLAGS & DT_FLAG_IMPORTED));
   expect_view(V_MENU, M_CAL);
   expect("rotation set to portrait", rotation == DT_ROT_PORTRAIT);
   dt_build_model(); expect("Calibrate says START HERE", !strcmp(M.items[M_CAL].value, "START HERE"));
+  expect("main menu has nine named entries", M.screen == DT_SCR_MENU && list_has_labels(M_COUNT));
+  dt_render();
   shot("menu_first_run");
+  expect("main menu renders without display-list overflow", !dt_gfx_overflow());
   expect("starter calibrations installed in the 3 preset slots", slot_used[0] && slot_used[1] && slot_used[2] &&
          slots[0]._reserved == DT_CAL_STARTER && slots[1]._cal_frequency0 == 45000000 && slots[2]._cal_sweep_points == 51);
   expect("named STARTER", !strcmp(dt_slot_name(0), "STARTER"));
@@ -1298,6 +1537,7 @@ int main(int argc, char **argv) {
   dt_select_band(5); dt_band = 5; dt_go(V_CHECK, 0); loop_once(); dt_build_model();
   expect("20m measures straight away on the starter: STARTER CAL in the bar", M.cal == 2 && !M.uncal);
   dt_render(); shot("check_starter");
+  expect("Antenna Check renders without display-list overflow", M.screen == DT_SCR_CHECK && !dt_gfx_overflow());
   dt_band = -1; dt_go(V_MENU, M_CAL);
   { int n0 = config_saves; dt_ui_start(); expect("no reinstall when starters are there", slots[0]._reserved == DT_CAL_STARTER); (void)n0; }
   printf("1a. Only starters: every screen says STARTER, and starters earn no stars\n");
@@ -1821,6 +2061,60 @@ int main(int argc, char **argv) {
   jog(1); expect_view(V_SETTINGS, S_GEN); dt_build_model(); expect("generator chip shown", !strcmp(M.items[S_GEN].value, "Si5351"));
   push(); dt_build_model(); expect("generator chip MS5351, applied", config._band_mode == 1 && band_mode_set == 1 && !strcmp(M.items[S_GEN].value, "MS5351"));
   push(); push(); expect("cycles back to Si5351", config._band_mode == 0 && band_mode_set == 0);
+#ifdef DT_H4_PCLINK
+  int initial_serial = sim_serial;
+  jog(1); expect_view(V_SETTINGS, S_LINK); dt_build_model();
+  expect("PC link setting shown with the configured default", !strcmp(M.items[S_LINK].label, "PC link") &&
+         !strcmp(M.items[S_LINK].value, initial_serial ? "Serial port" : "USB"));
+  { int sv = config_saves; push(); dt_build_model();
+    expect("PC link toggles port, moves console, and saves", sim_serial != initial_serial && sim_console_resets == 1 &&
+           config_saves > sv && !strcmp(M.items[S_LINK].value, sim_serial ? "Serial port" : "USB")); }
+  shot("settings_link_serial");
+  push(); dt_build_model(); expect("PC link toggles back to its default", sim_console_resets == 2 &&
+         sim_serial == initial_serial && !strcmp(M.items[S_LINK].value, sim_serial ? "Serial port" : "USB"));
+  jog(1); expect_view(V_SETTINGS, S_SPEED); dt_build_model();
+  expect("serial speed starts at the configured 38400", !strcmp(M.items[S_SPEED].label, "Serial speed") && !strcmp(M.items[S_SPEED].value, "38400"));
+  { static const uint32_t want[] = {57600, 115200, 230400, 460800, 921600, 38400}; int bad = 0, sv = config_saves;
+    for (int i = 0; i < 6; i++) { push(); if (config._serial_speed != want[i] || sim_uart_speed != want[i]) bad++; }
+    expect("serial speed steps to 921600 and round, applied and saved each time", !bad && config_saves == sv + 6); }
+  config._serial_speed = 100000; push(); expect("a speed set by usart_cfg goes to the next one listed", config._serial_speed == 115200);
+  config._serial_speed = 3000000; push(); expect("and one above the list goes round to the slowest", config._serial_speed == 38400);
+  { int rh = list_row_h(); row(S_SPEED, rh);
+    expect("a tap lands on Serial speed", U.sel == S_SPEED && config._serial_speed == 57600);
+    row(S_LINK, rh); expect("a tap lands on PC link", U.sel == S_LINK && sim_serial != initial_serial); push();
+    config._serial_speed = 921600; dt_go(V_SETTINGS, S_SPEED); dt_render(); shot("settings_speed"); config._serial_speed = 38400; }
+  dt_build_model();
+  expect("14 rows still leave room for the big text", M.n_items == S_COUNT && S_COUNT == DT_LIST_MAX && list_row_h() >= dt_font_big.height);
+#elif defined(DTAPI)
+  dt_go(V_SETTINGS, S_LINK); dt_build_model();
+  expect("DTAPI Settings expose the Serial selector by default", M.items[S_LINK].label &&
+         !strcmp(M.items[S_LINK].label, "Serial") && !strcmp(M.items[S_LINK].value, "Serial") && sim_serial);
+  { int saves = config_saves, resets = sim_console_resets;
+    push(); dt_build_model();
+    expect("Serial selector switches to USB and saves", !sim_serial && !strcmp(M.items[S_LINK].value, "USB") &&
+           config_saves == saves + 1 && sim_console_resets == resets + 1);
+    push(); dt_build_model();
+    expect("Serial selector switches back to Serial", sim_serial && !strcmp(M.items[S_LINK].value, "Serial") &&
+           config_saves == saves + 2 && sim_console_resets == resets + 2); }
+  dt_busy_begin("Serial"); dt_build_model();
+  expect("DTAPI busy screen identifies Serial", M.screen == DT_SCR_BUSY && M.title &&
+         !strcmp(M.title, "REMOTE EXECUTION") && M.note && !strcmp(M.note, "Serial"));
+  expect("DTAPI busy Serial fits the enlarged font", dt_text_width(&dt_font_big, "Serial") < DT_W);
+  expect("DTAPI busy Serial renders without overflow", !dt_gfx_overflow());
+  dt_busy_end();
+  dt_busy_begin("USB"); dt_build_model();
+  expect("DTAPI busy screen identifies USB", M.screen == DT_SCR_BUSY && M.note && !strcmp(M.note, "USB"));
+  expect("DTAPI busy USB fits the enlarged font", dt_text_width(&dt_font_big, "USB") < DT_W);
+  expect("DTAPI busy USB renders without overflow", !dt_gfx_overflow());
+  dt_busy_end();
+  { int module_toggle = 0;
+    for (int i = 0; i < M.n_items; i++)
+      if (M.items[i].label && !strcmp(M.items[i].label, "Enable DTAPI module")) module_toggle = 1;
+    expect("DTAPI Settings omit hardware-specific module power control and fit 13 rows",
+           !module_toggle && M.n_items == S_COUNT && S_COUNT == 13 && S_COUNT == DT_LIST_MAX &&
+           list_row_h() >= dt_font_big.height); }
+  dt_go(V_SETTINGS, S_GEN);
+#endif
   jog(1); expect_view(V_SETTINGS, S_BACKUP); push();
   dt_build_model(); expect("Back up with no card says so", !strcmp(M.items[S_BACKUP].value, "no card"));
   jog(1); expect("moving on clears the message", U.sel == S_RESTORE && !U.sd_msg);
@@ -1837,7 +2131,7 @@ int main(int argc, char **argv) {
   expect("Firmware update asks first", U.dfu_armed && !strcmp(M.items[S_DFU].value, "press again"));
   shot("settings_dfu_armed");
   jog(1); expect("moving away disarms it", !U.dfu_armed);
-  push(); expect_view(V_ABOUT, -1); shot("about");
+  dt_go(V_SETTINGS, S_ABOUT); push(); expect_view(V_ABOUT, -1); shot("about");
 #ifndef DT_V2
   dt_build_model(); expect("About shows when the file was built, which tells one build from another", M.build && !strcmp(M.build, "2026-12-15 20:07"));
   dt_render(); expect("...and it fits beside \"Community built\"", !dt_gfx_overflow() && 92 + dt_text_width(&dt_font_small, "Community built") + 8 <= DT_W - 14 - dt_text_width(&dt_font_small, M.build));
@@ -1875,10 +2169,14 @@ int main(int argc, char **argv) {
   keyl("MENU"); expect("MENU from a chart opened on the main menu goes back there, even after CHART moved to R + jX", U.view == V_MENU && U.sel == M_SWR);
   push(); long_push(); expect_view(V_MENU, M_SWR);
   { int b = dt_band; dt_band = -1; dt_go(V_MENU, M_SWR); push(); expect_view(V_GROUPS, 0); dt_band = b; }
-#ifdef DT_S21
-  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 12);
+#ifdef DT_H4_PCLINK
+  expect("no Classic Mode in the menu; Settings has PC link and Serial speed", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 14);
+#elif defined(DTAPI)
+  expect("no Classic Mode in the menu; Settings has the Serial selector", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == 13);
+#elif defined(DT_S21)
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 6 && S_COUNT == DT_SIM_SETTINGS_COUNT);
 #else
-  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == 12);
+  expect("no Classic Mode in the menu", M_COUNT == 9 && A_COUNT == 3 && S_COUNT == DT_SIM_SETTINGS_COUNT);
 #endif
 
   printf("11a. Advanced: the Smith and R + jX charts and Coax Test, one level down\n");
@@ -3666,6 +3964,144 @@ int main(int argc, char **argv) {
     #undef RES_SNAP
   }
 #endif
+#ifdef DTAPI
+  printf("20. Restricted DTAPI DipStick interface\n");
+  {
+    char *status_args[] = {"status", "AP+STA", "80", "busy", "webgui"};
+    char *invalid_rssi[] = {"status", "AP+STA", "81", "busy", "webgui"};
+    char *invalid_mode[] = {"status", "STA+AP", "80", "busy", "webgui"};
+    char *idle_args[] = {"status", "STA", "0", "idle", "none"};
+    char *ap_args[] = {"status", "AP", "0", "idle", "none"};
+    char *legacy_args[] = {"status", "connected", "AP+STA", "4669656c642054657374", "80",
+                           "disabled", "not_initialized", "busy", "webgui", "192.168.4.1"};
+    dt_api_esp32_status_t status;
+    expect("ESP32 status is unavailable until first update", dt_api_status_get(&status) < 0);
+    dt_build_model();
+    expect("Wi-Fi icon is hidden until an ESP32 status is received", M.wifi_state == DT_WIFI_HIDDEN);
+    dt_render();
+    expect("hidden Wi-Fi icon renders without display-list overflow", !dt_gfx_overflow());
+    int stored = dt_api_status_store(5, status_args);
+    expect("ESP32 DTAPI status stores the retained fields in RAM",
+           stored == 0 && dt_api_status_get(&status) == 0 && status.valid &&
+           status.wifi_mode == DT_API_WIFI_AP_STA && status.rssi_percent == 80 &&
+           status.serial_state == DT_API_SERIAL_BUSY && status.serial_source == DT_API_SOURCE_WEBGUI);
+    dt_build_model();
+    expect("Wi-Fi status reaches the display model as connected based on RSSI",
+           M.wifi_state == DT_WIFI_CONNECTED && M.wifi_rssi == 80);
+    dt_render();
+    expect("connected Wi-Fi signal renders without display-list overflow", !dt_gfx_overflow());
+    wifi_layout_test();
+    expect("invalid ESP32 status is rejected without replacing the last snapshot",
+           dt_api_status_store(5, invalid_rssi) < 0 && dt_api_status_get(&status) == 0 &&
+           status.rssi_percent == 80 && status.serial_state == DT_API_SERIAL_BUSY);
+    expect("invalid Wi-Fi mode is rejected without replacing the last snapshot",
+           dt_api_status_store(5, invalid_mode) < 0 && dt_api_status_get(&status) == 0 &&
+           status.wifi_mode == DT_API_WIFI_AP_STA && status.rssi_percent == 80);
+    expect("legacy status payload with removed metadata is rejected",
+           dt_api_status_store(10, legacy_args) < 0 && dt_api_status_get(&status) == 0 &&
+           status.wifi_mode == DT_API_WIFI_AP_STA && status.rssi_percent == 80);
+    expect("ESP32 status accepts idle station state",
+           dt_api_status_store(5, idle_args) == 0 && dt_api_status_get(&status) == 0 &&
+           status.wifi_mode == DT_API_WIFI_STA && status.rssi_percent == 0 &&
+           status.serial_state == DT_API_SERIAL_IDLE && status.serial_source == DT_API_SOURCE_NONE);
+    dt_build_model();
+    expect("unassociated station status reaches the display model as disconnected",
+           M.wifi_state == DT_WIFI_DISCONNECTED && M.wifi_rssi == 0);
+    dt_render();
+    expect("disconnected Wi-Fi indicator renders without display-list overflow", !dt_gfx_overflow());
+    expect("ESP32 AP mode status is accepted", dt_api_status_store(5, ap_args) == 0);
+    dt_build_model();
+    expect("AP mode reaches the display model independently of station RSSI",
+           M.wifi_state == DT_WIFI_AP && M.wifi_rssi == 0);
+    dt_render();
+    expect("AP Wi-Fi indicator renders without display-list overflow", !dt_gfx_overflow());
+    sim_now += MS2ST(19999);
+    expect("ESP32 status remains valid just before the 20-second timeout", dt_api_status_get(&status) == 0);
+    sim_now += MS2ST(1);
+    expect("ESP32 status expires after 20 seconds without an update", dt_api_status_get(&status) < 0);
+    dt_build_model();
+    expect("expired ESP32 status hides the Wi-Fi icon", M.wifi_state == DT_WIFI_HIDDEN);
+    expect("a fresh ESP32 update restores status", dt_api_status_store(5, ap_args) == 0 &&
+           dt_api_status_get(&status) == 0 && status.wifi_mode == DT_API_WIFI_AP);
+  }
+  {
+    int32_t theme = dt_api_config(DT_API_CFG_THEME, 0, false);
+    int32_t brightness = dt_api_config(DT_API_CFG_BRIGHTNESS, 0, false);
+    int saves = config_saves;
+    expect("DTAPI configuration reports current theme", theme >= 0 && theme < DT_THEME_COUNT);
+    expect("DTAPI configuration applies theme and persists it",
+           dt_api_config(DT_API_CFG_THEME, (theme + 1) % DT_THEME_COUNT, true) == (theme + 1) % DT_THEME_COUNT &&
+           config_saves == saves + 1);
+    expect("DTAPI configuration reports brightness only when supported",
+           brightness == (int32_t)config._brightness || brightness < 0);
+#ifdef __LCD_BRIGHTNESS__
+    expect("DTAPI configuration rejects out-of-range brightness without changing it",
+           dt_api_config(DT_API_CFG_BRIGHTNESS, 101, true) < 0 && config._brightness == brightness);
+#else
+    expect("DTAPI configuration rejects unsupported brightness", dt_api_config(DT_API_CFG_BRIGHTNESS, 70, true) < 0);
+#endif
+    expect("DTAPI configuration applies 75-ohm reference", dt_api_config(DT_API_CFG_REFERENCE, 75, true) == 75 && (DT_CFG_FLAGS_RAW & DT_FLAG_Z75));
+    dt_api_config(DT_API_CFG_REFERENCE, 50, true);
+    expect("DTAPI configuration applies screen rotation", dt_api_config(DT_API_CFG_SCREEN, 1, true) == 1 && rotation == DT_ROT_PORTRAIT_ALT);
+    dt_api_config(DT_API_CFG_SCREEN, 0, true);
+    expect("DTAPI configuration applies generator selection", dt_api_config(DT_API_CFG_GENERATOR, 1, true) == 1 && band_mode_set == 1);
+    dt_api_config(DT_API_CFG_GENERATOR, 0, true);
+    expect("DTAPI configuration controls the serial connection", dt_api_config(DT_API_CFG_CONNECTION, 0, true) == 0 && !sim_serial);
+    dt_api_config(DT_API_CFG_CONNECTION, 1, true);
+#ifdef DT_H4_PCLINK
+    expect("DTAPI configuration applies a supported serial speed", dt_api_config(DT_API_CFG_SERIAL_SPEED, 115200, true) == 115200 && sim_uart_speed == 115200);
+    expect("DTAPI configuration rejects unsupported serial speeds", dt_api_config(DT_API_CFG_SERIAL_SPEED, 100000, true) < 0 && sim_uart_speed == 115200);
+#else
+    expect("DTAPI configuration omits serial speed without PCLINK", dt_api_config(DT_API_CFG_SERIAL_SPEED, 0, false) < 0);
+#endif
+    dt_api_config(DT_API_CFG_THEME, theme, true);
+    dt_api_config(DT_API_CFG_BRIGHTNESS, brightness, true);
+  }
+  {
+    dt_api_choke_result_t result[12];
+    int count = dt_api_choke(result);
+    expect("DTAPI Choke Check returns one result per supported band", count > 0 && count <= 12 && result[0].band == 0 && result[0].valid <= 1);
+    expect("DTAPI Choke Check rejects a missing result buffer", dt_api_choke(NULL) < 0);
+  }
+  {
+    bool used[SAVEAREA_MAX];
+    for (int i = 0; i < SAVEAREA_MAX; i++) { used[i] = slot_used[i]; slot_used[i] = false; }
+    expect("valid band selection without calibration is reported as uncalibrated",
+           dt_api_select_band(5, DT_ITU_R2, DT_MODE_BAND) == -1 && !(cal_status & CALSTAT_APPLY));
+    dt_api_calibration_t cal;
+    expect("calibration API begins at the preset range", dt_api_cal_begin(0) == 0);
+    dt_api_cal_status(&cal);
+    expect("calibration API reports active range and expected OPEN step",
+           cal.active && cal.range == 0 && cal.step == 0 && cal.start == 1500000 && cal.stop == 31000000);
+    expect("calibration API rejects an out-of-order SHORT",
+           dt_api_cal_collect(1, &cal) < 0 && cal.step == 0);
+    dt_api_cal_abort();
+    for (int i = 0; i < SAVEAREA_MAX; i++) slot_used[i] = used[i];
+    expect("band selection rejects unsupported modes", dt_api_select_band(5, DT_ITU_R2, DT_MODE_FM) == -2);
+    expect("band selection restores the existing calibration",
+           dt_api_select_band(5, DT_ITU_R2, DT_MODE_BAND) >= 0 && (cal_status & CALSTAT_APPLY));
+  }
+  {
+    dt_api_saved_result_t saved = {0};
+    uint16_t swr100, seq;
+    dt_select_band(5); dt_band = 5; attached = PART_ANTENNA; loop_once();
+    int count = dt_api_saved_count();
+    int index = dt_api_saved_add(&seq);
+    expect("Saved Results API saves the live analysis", index >= 0 && dt_api_saved_count() == count + 1);
+    expect("Saved Results API reads a record and its sequence",
+           index >= 0 && dt_api_saved_read(index, &saved) == 0 && saved.seq == seq && dt_api_saved_find(seq) == index);
+    expect("Saved Results API exposes the stored curve",
+           saved.curve_n > 0 && dt_api_saved_curve(index, 0, &swr100) == 0);
+    expect("Saved Results API rejects invalid curve indices",
+           dt_api_saved_curve(index, saved.curve_n, &swr100) < 0);
+    expect("Saved Results API deletes by sequence",
+           index >= 0 && dt_api_saved_delete(seq) == 0 && dt_api_saved_count() == count);
+  }
+#endif
+  dt_go(V_SETTINGS, 0); dt_build_model();
+  int settings_ok = M.screen == DT_SCR_LIST && list_has_labels(DT_SIM_SETTINGS_COUNT);
+  dt_render();
+  expect("Settings rows render without a blank list or overflow", settings_ok && !dt_gfx_overflow());
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

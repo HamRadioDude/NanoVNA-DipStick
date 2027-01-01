@@ -49,6 +49,8 @@ void dt_gfx_set_memory(void *mem, uint32_t size);
 
 // Start a new frame (clears the display list)
 void dt_gfx_begin(dt_color_t background);
+// Blend a full-screen overlay over primitives already added to this frame (transparency: 0..100%)
+void dt_gfx_overlay(dt_color_t color, uint8_t transparency);
 
 // Primitives (coordinates in portrait pixels, 320 x 480)
 void dt_rect(int x, int y, int w, int h, dt_color_t c);
