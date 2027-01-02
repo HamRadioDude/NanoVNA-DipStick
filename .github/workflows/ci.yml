@@ -22,8 +22,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install the ARM toolchain
-        run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi
+      - name: Install the ARM toolchain and Python serial module
+        # The download can hang: stop it after 5 minutes and try again, up to 3 times.
+        timeout-minutes: 16
+        run: |
+          for try in 1 2 3; do
+            if sudo timeout -k 10 300 sh -c 'apt-get update && apt-get install -y gcc-arm-none-eabi python3-serial'; then
+              exit 0
+            fi
+            echo "Attempt $try did not finish"
+            sudo dpkg --configure -a || true
+          done
+          exit 1
 
       - name: Build NanoVNA-H4 firmware
         run: make -j"$(nproc)" TARGET=F303
@@ -173,7 +183,14 @@ jobs:
         run: make -C NANOVNA_F_V2 v3check
 
       - name: Python syntax check
-        run: python3 -m py_compile python/*.py tools/*.py
+        run: |
+          shopt -s globstar
+          python3 -m py_compile python/*.py tools/*.py NANOVNA_V2/*.py NANOVNA_V2/tools/*.py NANOVNA_V2/tools/emu/*.py NANOVNA_V2/tests/**/*.py
+
+      - name: NanoVNA-F V2 Python host tool tests
+        run: |
+          python3 tools/test_fv2_shell_replay.py
+          python3 tools/test_fv2_capture.py
 
       - name: Build DipStick Lite (NanoVNA-H)
         run: |
@@ -188,6 +205,12 @@ jobs:
 
       - name: Build DipStick Lite debug image (dtlog, dtstack)
         run: make -j"$(nproc)" TARGET=F072 DT_DEBUG=1 BUILDDIR=build_dbg
+
+      - name: Build DipStick Lite Smith image (SMITH=1)
+        run: |
+          make -j"$(nproc)" TARGET=F072 SMITH=1 BUILDDIR=build_smith
+          arm-none-eabi-size build_smith/H.elf
+          echo "- DipStick Lite (Smith): $(stat -c %s build_smith/H.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build NanoVNA-F V2 (Rev.D, Rev.C), F V3, DeepVNA 101, and NanoVNA-F firmware
         run: |
@@ -215,9 +238,10 @@ jobs:
             tools/sim/out_lite/
           retention-days: 14
 
-  # On its own because it needs the two submodules; nothing else here does
+  # On its own because it needs the NANOVNA_V2/libopencm3 submodule; nothing else here does
   nanovna-v2:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

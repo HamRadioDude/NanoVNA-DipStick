@@ -6,6 +6,12 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
 
+  - package-ecosystem: "gitsubmodule"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
   - package-ecosystem: "pip"
     directory: "/python"
     # the ranges in requirements.txt already allow newer versions: only speak up when one falls outside
@@ -17,6 +23,14 @@ updates:
   - package-ecosystem: "pip"
     directory: "/tools"
     # the ranges in requirements.txt already allow newer versions: only speak up when one falls outside
+    versioning-strategy: "increase-if-necessary"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "pip"
+    directory: "/NANOVNA_V2/tools/emu"
+    # match /python and /tools; update requirements.txt when newer versions fall outside its spec
     versioning-strategy: "increase-if-necessary"
     schedule:
       interval: "weekly"
