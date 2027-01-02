@@ -567,6 +567,21 @@ static int graph_y(float swr) {
   return G_Y + G_H - (int)((swr - 1.0f) * G_H / 3.0f);
 }
 
+// The marker's line, left out where the band's name is written: the name is drawn first, the line after it,
+// and a marker inside the band's first letters would run through them
+static void marker_line(const dt_model_t *m, int x, int y, int h, int t, dt_color_t c, int lx, int ly) {
+  if (m->band && m->band_hi > m->band_lo) {
+    int lw = dt_text_width(&dt_font_small, m->band);
+    if (x + t > lx - 1 && x < lx + lw + 1) {
+      int ly1 = ly + dt_font_small.height;
+      if (ly > y) dt_vline(x, y, ly - y, t, c);
+      if (y + h > ly1) dt_vline(x, ly1, y + h - ly1, t, c);
+      return;
+    }
+  }
+  dt_vline(x, y, h, t, c);
+}
+
 static void build_check(const dt_model_t *m) {
   char b1[32], b2[32];
   // Hero row: big SWR
@@ -745,7 +760,7 @@ static void build_check(const dt_model_t *m) {
     }
     dt_polyline(pts, m->curve_n, 2, T->trace_color);
   }
-  if (ok) dt_vline(graph_x(m, m->f_dip) - 1, G_Y, G_H, 2, T->strong);
+  if (ok) marker_line(m, graph_x(m, m->f_dip) - 1, G_Y, G_H, 2, T->strong, graph_x(m, m->band_lo) + 4, G_Y + 3);
   dt_fmt_fixed(b1, m->f0 / 1e6f, 3);
   dt_fmt_fixed(b2, m->f1 / 1e6f, 3);
   dt_text(G_X, G_Y + G_H + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b1));
@@ -1379,6 +1394,32 @@ static int chart_x(const dt_model_t *m, int i) {
   return DT_CHART_PX + (m->chart_n > 1 ? i * (DT_CHART_PW - 1) / (m->chart_n - 1) : 0);
 }
 
+// Where the band's name starts: at the band's left edge, or further left when the band starts so near the
+// chart's right edge that the name would run off the screen ("LoRa 915"). It is then one row lower (see
+// chart_label_y), since the R + jX chart writes its top scale value at the top right
+static bool chart_label_pushed(const dt_model_t *m, int bx0) {
+  return m->band && bx0 + 4 + dt_text_width(&dt_font_small, m->band) > DT_CHART_PX + DT_CHART_PW - 2;
+}
+static int chart_label_x(const dt_model_t *m, int bx0) {
+  int lx = bx0 + 4;
+  if (chart_label_pushed(m, bx0)) lx = DT_CHART_PX + DT_CHART_PW - 2 - dt_text_width(&dt_font_small, m->band);
+  return lx;
+}
+
+// Where the band's name sits. The SWR chart writes its top scale value ("3") and Loss / Gain its "0 dB" in the
+// top left corner: a band that starts there (the Custom range is swept as typed, so it fills the whole chart)
+// puts its name one row lower, not on top of it
+static int chart_label_y(const dt_model_t *m, int bx0) {
+  int ny = DT_CHART_PY + 3;
+  if (bx0 < DT_CHART_PX + 40 && (m->chart == DT_CHART_SWR
+#ifdef DT_S21
+                                 || m->chart == DT_CHART_LOSS
+#endif
+                                 )) ny = DT_CHART_PY + 16;
+  if (chart_label_pushed(m, bx0)) ny = DT_CHART_PY + 16;
+  return ny;
+}
+
 // Frame, band shading, band edges and frequency labels shared by SWR and R/X
 static void chart_frame(const dt_model_t *m) {
   int x0 = DT_CHART_PX, y0 = DT_CHART_PY, w = DT_CHART_PW, h = DT_CHART_PH;
@@ -1387,7 +1428,7 @@ static void chart_frame(const dt_model_t *m) {
     dt_rect(bx0, y0, bx1 - bx0, h, T->band_fill);
     dt_vline(bx0, y0, h, 1, T->accent);
     dt_vline(bx1, y0, h, 1, T->accent);
-    if (m->band) dt_text(bx0 + 4, y0 + 3, &dt_font_small, T->accent_text, DT_LEFT, m->band);
+    if (m->band) dt_text(chart_label_x(m, bx0), chart_label_y(m, bx0), &dt_font_small, T->accent_text, DT_LEFT, m->band);
   }
   dt_frame(x0, y0, w, h, 1, T->border);
   char b[16];
@@ -1398,7 +1439,8 @@ static void chart_frame(const dt_model_t *m) {
 
 static void chart_marker(const dt_model_t *m) {
   if (m->chart_n < 2) return;
-  dt_vline(chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong);
+  int bx0 = graph_x(m, m->band_lo) - G_X + DT_CHART_PX;
+  marker_line(m, chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong, chart_label_x(m, bx0), chart_label_y(m, bx0));
 }
 
 static int swr_chart_y(float v, float top) {
@@ -1421,7 +1463,8 @@ static void build_swr_chart(const dt_model_t *m) {
   int y0 = DT_CHART_PY;
   #define SY(v) swr_chart_y(v, top)
   for (int g = 2; g < top; g += top > 5 ? 2 : 1) {
-    if (g != 2) dt_hline(DT_CHART_PX, SY(g), DT_CHART_PW, 1, T->rule);
+    if (g == 2) continue;                             // "2:1" is written there, over this "2"
+    dt_hline(DT_CHART_PX, SY(g), DT_CHART_PW, 1, T->rule);
     char b[4] = {(char)('0' + g), 0};
     dt_text(DT_CHART_PX + 4, SY(g) - 13, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
   }
