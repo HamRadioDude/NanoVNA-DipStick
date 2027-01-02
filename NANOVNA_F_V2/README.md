@@ -1,4 +1,4 @@
-# DipStick for the NanoVNA-F V2 (experimental)
+# DipStick for the NanoVNA-F V2
 
 DipStick as its own firmware for SYSJOINT's **NanoVNA-F V2** (4.3" touch screen,
 50 kHz to 3 GHz). The screens and the analyzer are the same source files the
@@ -203,7 +203,7 @@ keeps both.
 | `dipstick.c` | The firmware under the screens: sweeps, one-port calibration, storage, keys, touch. It supplies the NanoVNA-D names that `dt_ui.c` and `dt_analyzer.c` are written against |
 | `hw.c` | Board support: clock, screen, keys, touch, battery, flash |
 | `rf.c` | Signal source, receiver switching and sampling |
-| `rf_v3.c` | The same for the NanoVNA-F V3 (experimental, see below) |
+| `rf_v3.c` | The same for the NanoVNA-F V3 (see below) |
 | `dt_fonts_x15.c` | The DipStick fonts at one and a half times size (`tools/dtfont.py NANOVNA_F_V2 1.5`) |
 | `otm8009a_init.h` | Register set for the LCD panel with screen ID `004000` |
 | `lcd_panels.h` | Register sets for the other LCD panels, by screen ID |
@@ -214,7 +214,8 @@ No RTOS: one loop sweeps, reads the keys, runs the console's commands and
 draws. The only interrupt is USB's, which answers the computer while the loop
 is busy.
 
-## NanoVNA-F V3 (experimental build)
+<a name="nanovna-f-v3-experimental-build"></a>
+## NanoVNA-F V3
 
 `make -C NANOVNA_F_V2 V3=1` builds `NanoVNA-FV3_DipStick-<version>.bin` for
 SYSJOINT's **NanoVNA-F V3**. Nobody on the project has one, so it depends on

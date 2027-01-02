@@ -22,8 +22,8 @@ installer at nanovna-dipstick.com, are run by their own authors.
 |---|---|---|---|
 | **NanoVNA-H4** (4" screen) | **Yes** | [DT-2.01](../../releases/tag/DT-2.01). In testing: [DT-2.03 test 1](../../releases/tag/DT-2.03-test1), everything in the DT-2.02 tests plus steadier Antenna Check advice and five more fixes | [Install it on an H4](#install) |
 | **NanoVNA-H** (2.8" screen) | **Yes.** It is called DipStick Lite | [Lite 0.18](../../releases/tag/lite-0.18). In testing: [0.19 test 2](../../releases/tag/lite-0.19-test2), fixes for two freezes and for Cable Check lengths, and a safer installer | [Install DipStick Lite](#dipstick-lite-for-the-28-nanovna-h) |
-| **NanoVNA-F V2** | Yes | Rev.D: [2.0](../../releases/tag/fv2-2.0). In testing: [2.1 test 1](../../releases/tag/fv2-2.1-test1). Rev.C: [2.0](../../releases/tag/fv2-revc-2.0). In testing: [2.1 test 1](../../releases/tag/fv2-revc-2.1-test1) | [Read this first](#other-hardware-nanovna-f-v2-experimental) |
-| **NanoVNA-F V3** | Yes. Two V3s have passed it; nobody on the project owns one | [2.0](../../releases/tag/fv3-2.0). In testing: [2.1 test 1](../../releases/tag/fv3-2.1-test1) | [Read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
+| **NanoVNA-F V2** | Yes | Rev.D: [2.0](../../releases/tag/fv2-2.0). In testing: [2.1 test 1](../../releases/tag/fv2-2.1-test1). Rev.C: [2.0](../../releases/tag/fv2-revc-2.0). In testing: [2.1 test 1](../../releases/tag/fv2-revc-2.1-test1) | [Read this first](#other-hardware-nanovna-f-v2) |
+| **NanoVNA-F V3** | Yes. Two V3s have passed it; nobody on the project owns one | [2.0](../../releases/tag/fv3-2.0). In testing: [2.1 test 1](../../releases/tag/fv3-2.1-test1) | [Read this first](NANOVNA_F_V2/README.md#nanovna-f-v3) |
 | **NanoVNA-F** (the original) or **DeepVNA 101** | Yes, but still experimental | [V0.2](../../releases/tag/f-0.2). In testing for the DeepVNA 101: [V0.5 test 6](../../releases/tag/deepvna-0.5-test6). Three keys and left and right do nothing? [V0.3 test 1](../../releases/tag/f-0.3-test1). Calibration warns with the right part on? [V0.2.1 test 1](../../releases/tag/f-0.2.1-test1) | [Read this first](#other-hardware-the-original-nanovna-f-experimental) |
 | **SAA-2N** (NanoVNA V2_2) | Yes, ukbodypilot's port, released here | [2.0](../../releases/tag/saa2n-2.0) | [Read this first](#other-hardware-nanovna-v2_2-saa-2n) |
 | **LiteVNA 64** | Yes. Three units have passed it; nobody on the project owns one | [2.0](../../releases/tag/litevna64-2.0). In testing: [2.1 test 5](../../releases/tag/litevna64-2.1-test5), to 6.3 GHz | [Read this first](../../releases/tag/litevna64-2.0) |
@@ -218,9 +218,10 @@ velocity factor. Handy for odd or home-made transmission lines.
 Editions of Lite made by others, such as the Italian one, are under
 [Community projects](#community-projects).
 
-## Other hardware: NanoVNA-F V2 (experimental)
+<a name="other-hardware-nanovna-f-v2-experimental"></a>
+## Other hardware: NanoVNA-F V2
 
-Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? A port is under way
+Have a SYSJOINT **NanoVNA-F V2** (4.3" screen, up to 3 GHz)? Its port is
 in [`NANOVNA_F_V2/`](NANOVNA_F_V2/): DipStick as its own firmware for that board,
 installed through the unit's own update drive. **DipStick 2.0 is released for
 both boards**, as two files: Rev.D boards take
@@ -252,7 +253,7 @@ one real V3 (a Rev.B board with MAX-type synthesizers, screen ID 008000, tested
 by anribeson): the screen and touch work, it calibrates, it read known antennas
 and a 50 ohm load correctly, and going back to the stock firmware worked.
 V0.2 has also run on a Rev.D board with LMX-type synthesizers (tested by DirtyOptics): calibration, Antenna Check, Multi-band Scan and Cable Check worked. If you own a V3 and
-are willing to test, read [the V3 section of the port's README](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) first.
+are willing to test, read [the V3 section of the port's README](NANOVNA_F_V2/README.md#nanovna-f-v3) first.
 
 The F V2 ships with closed firmware. It most likely should have been open source
 from the start: the NanoVNA-F before it ran a FreeRTOS version of edy555's GPL

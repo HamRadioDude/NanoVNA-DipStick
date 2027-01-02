@@ -1,4 +1,4 @@
-# DipStick for the NanoVNA V2_2 / SAA-2N (experimental)
+# DipStick for the NanoVNA V2_2 / SAA-2N
 
 DipStick for the **NanoVNA V2_2 with the 4" screen**, such as the Zeenko **SAA-2N** (50 kHz to
 3 GHz), and in a second build for the **NanoVNA V2_2 with the 2.8" screen** (S-A-A-2). The screens and the analyzer are the same source files the NanoVNA-H4 build uses

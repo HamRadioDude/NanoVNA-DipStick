@@ -14,7 +14,7 @@ The book, [DipStick for Dipsticks](https://hamradiodude.com/documents/dipstick-f
 | 2.8" **NanoVNA-H** | DipStick Lite (`NanoVNA-H_DipStick-Lite-x.y.bin`, or the `-smith` file) | Full release from Lite 0.15; the chip is nearly full |
 | SYSJOINT **NanoVNA-F V2**, Rev.D board | DipStick for the F V2 (`NanoVNA-FV2_DipStick-Vx.y.bin`) | DipStick 2.0 is released. The project owns one |
 | SYSJOINT **NanoVNA-F V2**, Rev.C board | Its own file (`NanoVNA-FV2-RevC_DipStick-Vx.y.bin`) | DipStick 2.0 is released, on its testers' reports. Nobody on the project owns one |
-| SYSJOINT **NanoVNA-F V3** | `NanoVNA-FV3_DipStick-Vx.y.bin` | DipStick 2.0 is released, after two owners' units passed it. Nobody on the project owns one: [read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
+| SYSJOINT **NanoVNA-F V3** | `NanoVNA-FV3_DipStick-Vx.y.bin` | DipStick 2.0 is released, after two owners' units passed it. Nobody on the project owns one: [read this first](NANOVNA_F_V2/README.md#nanovna-f-v3) |
 | Original **NanoVNA-F** / **DeepVNA 101** (BH5HNU / Deepelec), hardware 2.2, 2.3, 3.1, 3.2 (not 3.1 units with bootloader v2.0.1) | `NanoVNA-F_DipStick-Vx.y.bin` | Experimental; ran on six owners' units. [Read this first](NANOVNA_F/README.md) |
 | **NanoVNA V2_2** with the 4" screen, such as the Zeenko **SAA-2N** | `NanoVNA-V2_2-4inch_DipStick-Vx.y.bin` | [ukbodypilot's port](https://github.com/ukbodypilot/NanoVNA-V2-DipStick), released here as 2.0. One owner's unit has run it |
 | Zeenko **LiteVNA 64** | `LiteVNA64_DipStick-Vx.y.bin` | DipStick 2.0 is released, after three owners' units passed it. Nobody on the project owns one. Read the warning in its [release notes](../../releases/tag/litevna64-2.0) about going back to the stock firmware first |
