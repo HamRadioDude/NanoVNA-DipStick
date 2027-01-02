@@ -1,5 +1,101 @@
 # Dude Tested firmware changelog
 
+## DipStick Lite 0.18 (2.8" NanoVNA-H)
+The test 5 files, byte for byte, under their release names.
+- **Custom range**, for frequencies the band list does not have. BANDS, then
+  the last row, Custom: type the start and the end. Antenna Check, the charts
+  and Tune Mode work on it like any band, and Calibrate, Custom gives it its
+  own calibration.
+- **In Antenna Check the jog moves the TARGET**, as on the H4 (wendells01,
+  #313). BAND- and BAND+ on the screen still change bands.
+- **23cm can be calibrated.** The fourth range now runs 940 to 1300 MHz and is
+  called ADS-B/23cm (reported by K4TFJ, #281). Calibrate it again to use 23cm.
+- Fixed: a freeze at start-up on units whose saved calibrations came from the
+  stock firmware with Transform turned on (#309: found, tracked down and tested
+  by jnicola, applied by RaveOfTheWaves).
+- Fixed: Antenna Check says "No load" steadily with nothing connected (#170:
+  fix by KJ5HST, the majority rule suggested by Damien0505).
+- Fixed: no ON TARGET while the best SWR is still HIGH (#324, found and fixed by
+  Slushy90). With a best SWR of 10 or more the screen says NO DIP.
+- Fixed: Tune Mode says NO CAL on a frequency no calibration covers, and
+  measures uncalibrated there (from romeo-echo-mike's #165).
+- Fixed, Smith file: the Smith Chart could freeze the unit with a microSD card
+  in the slot (#180, found by AlainTH).
+- Fixed: after a PC program's scan the readings stayed frozen until a band
+  change (#174, #279, by RaveOfTheWaves).
+- Lite has its own font file, holding only the characters it draws
+  (RaveOfTheWaves, #142). That is what made room for Custom range.
+
+## DipStick 2.0 for the SAA-2N (NanoVNA V2_2, 4" screen)
+ukbodypilot's port, brought up to DipStick 2.0 by him (#345, #346), with the
+first-start set-up by KJ5HST. The 2.0 test 2 file, byte for byte.
+- **The first SAA-2N release from this page.** The file is built without
+  mculib, a library with no license: every part is now DipStick's own GPL code.
+- **PORT 2 screens:** Loss / Gain, Filter Check and Choke Check, with a THRU
+  step in calibration.
+- **Custom range**, resonance marks, Tune Mode outside a calibration (it says
+  NO CAL), and no ON TARGET when the best SWR is still high.
+- **A short set-up at the first start:** after the touch crosses it asks which
+  text is the right way up and to push the jog up. When touch calibration
+  refuses the crosses, it lists what the panel read.
+- Not in this build: the rough "Everything" calibration that the H4 has.
+- Run on one unit, ukbodypilot's SAA-2N (#346).
+
+## DipStick 2.0 for the NanoVNA-F V2 (Rev.D and Rev.C)
+Each board has its own file. Rev.D: the 2.0 test 8 file, byte for byte. Rev.C:
+the Rev.C 2.0 test 3 file, byte for byte.
+- **PORT 2 screens** under Advanced: Loss / Gain, Filter Check and Choke Check,
+  with an optional THRU step at the end of a calibration.
+- **Custom range**, resonance marks on the charts, and Tune Mode outside a
+  calibration measures uncalibrated and says NO CAL.
+- **Rev.D: a rough "1 MHz to 1 GHz" calibration**, for a quick look anywhere in
+  that range. The Rev.C keeps its five calibration slots.
+- **Rev.D: Cable Check reads the cable's length, Coax Test gives a velocity
+  factor, and the reactance has the right sign** on every Rev.D. On boards with
+  screen 00 40 00 these were wrong before test 8.
+- **Rev.D: it talks to PC programs** such as NanoVNA-Saver over USB. Over USB
+  the Rev.C sends PORT 1 readings only.
+- **Rev.C: more accurate readings.** The receiver runs close to the way the
+  stock firmware runs it, by m6c7l (#347).
+- **Rev.C: the battery percentage follows the real cell voltage.** Found by
+  tech255 and measured by romeo-echo-mike (#187).
+- Run on real units: the project's Rev.D and G4KCM's (#187), and 41south
+  installed it on a Rev.D with another screen; on the Rev.C, romeo-echo-mike,
+  cholan2100, tech255, m6c7l and chrismyers2000 (#187, #347). Nobody on the
+  project owns a Rev.C.
+
+## DipStick 2.0 for the NanoVNA-F V3
+The 2.0 test 2 file, byte for byte.
+- **PORT 2 screens** under Advanced, with an optional THRU step, **Custom
+  range**, resonance marks, and Tune Mode outside a calibration says NO CAL.
+- **Reactance has the right sign** (from V0.3), and the left and right keys
+  move a chart's marker the way they point.
+- Not built for the V3 yet: USB to PC programs, brightness and turning the
+  screen over.
+- Run on real units: Supergoldfish101 and Brunas (#296). Only LMX-type V3s
+  have reported. Nobody on the project owns a V3.
+
+## DipStick 2.0 for the LiteVNA 64
+For the Zeenko LiteVNA 64, on eriksalo's port (#150), with AetherVNA by the
+AetherSDR project as its hardware layer. The 2.0 test 1 file, byte for byte.
+- **PORT 2 screens** under Advanced, with a THRU step in calibration, **Custom
+  range**, resonance marks, and Tune Mode outside a calibration says NO CAL.
+- **Reactance has the right sign** (found by zentrog, fixed by eriksalo and
+  Lukemaster94, #150). Calibrate again after installing: a calibration saved
+  by V0.1 test 1 is not loaded.
+- **The jog push works** (Lukemaster94, #338): a short push selects, a held
+  push goes back. Do not hold the jog in while switching on: that still goes
+  to the bootloader.
+- **Brightness** in Settings (Lukemaster94, #336), and faster sweeps on the
+  antenna screens (Lukemaster94, #337).
+- **Antenna Check says NO RESONANCE IN BAND** when nothing in the sweep is
+  under 2:1 (Lukemaster94, #354).
+- **On hardware 64-0.3.1 the current stock firmware may not start at all**,
+  with or without DipStick: keep an older stock file as the way back (found by
+  zentrog, confirmed by eriksalo, #150).
+- Nobody on the project owns a LiteVNA 64: it was released on its testers'
+  reports (#25).
+
 ## DT-2.01 (4" NanoVNA-H4)
 DT-2.0 with a simpler Choke Check. Nothing else is changed, and an update keeps
 your calibrations, the THRU step in them, saved results and settings.
@@ -223,6 +319,19 @@ your calibrations, the THRU step in them, saved results and settings.
   how to try again. A dfu-util left over from an earlier try is stopped first
   (#305). The kit no longer uses PowerShell: it checks the install by reading
   each part back and comparing it with the `check-*.dat` files in the kit.
+
+## DipStick for the original NanoVNA-F, V0.2 (experimental)
+Test 7 with only the version number changed. Two hardware 3.2 units passed
+every check of test 7 (#52), one of them N7SIX's DeepVNA 101.
+- **Hardware 3.2 (the DeepVNA 101 with the knob):** turning the knob works, and
+  the screen stops within a step of where you stop.
+- **The battery gauge on 3.2** reads the way the stock firmware reads it, so it
+  no longer sits at 100%.
+- **Start-up on 3.2:** anything the bootloader leaves pending is cleared first,
+  and a stray interrupt is ignored instead of stopping the unit.
+- DT-1.17's shared fixes, among them: This band only asks before replacing a
+  calibration another band uses, and a calibration whose OPEN and SHORT read
+  alike is refused.
 
 ## DT-1.17 (4" NanoVNA-H4)
 Fixes only, no new features. Most of them came from KJ5HST's review of the H4

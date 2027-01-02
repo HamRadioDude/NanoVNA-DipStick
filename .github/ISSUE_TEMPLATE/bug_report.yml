@@ -22,14 +22,19 @@ body:
     id: model
     attributes:
       label: Which NanoVNA?
-      description: DipStick for the tinySA is SpecStik, and the NanoVNA V2 / SAA-2N port is ukbodypilot's project. Please report those there.
+      description: DipStick for the tinySA is SpecStik, and the 2.8" NanoVNA V2_2 build is released from miertink's project. Please report those there.
       options:
         - 4" NanoVNA-H4 (DipStick)
+        - NanoVNA-H4 PLUS (the H4 with a dial)
         - 2.8" NanoVNA-H (DipStick Lite)
         - NanoVNA-F V2, Rev.D board
         - NanoVNA-F V2, Rev.C board
-        - NanoVNA-F V3 (experimental build)
         - NanoVNA-F V2, don't know which board
+        - NanoVNA-F V3
+        - NanoVNA-F (the original)
+        - DeepVNA 101
+        - LiteVNA 64
+        - SAA-2N (NanoVNA V2_2 with the 4" screen)
         - Another model
     validations:
       required: true

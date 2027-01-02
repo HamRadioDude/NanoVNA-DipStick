@@ -31,11 +31,13 @@ body:
       label: Which NanoVNA is it for?
       options:
         - 4" NanoVNA-H4 (DipStick)
+        - NanoVNA-H4 PLUS (the H4 with a dial)
         - 2.8" NanoVNA-H (DipStick Lite)
         - NanoVNA-F V2
         - NanoVNA-F V3
         - LiteVNA 64
         - NanoVNA-F (the original) or DeepVNA 101
+        - SAA-2N (NanoVNA V2_2 with the 4" screen)
         - All of them
         - A model DipStick does not run on yet
     validations:

@@ -79,5 +79,10 @@ and say which ones in a comment. Earlier passes still count for the rest.
 - [ ] Link each report next to the lines it passed, and tick a line once enough units have passed it
 - [ ] When the list is done, tag and publish the release
 - [ ] Name the testers in the release notes, and list any skipped lines
-- [ ] Update "Current version" and the "Start here" table in the README, and
-      close the issue
+- [ ] Update "Current version" and the "Start here" table in the README
+- [ ] Add everyone whose work or testing is in the release to the Contributors
+      list in the README
+- [ ] Bring the rest up to date in the same step: the model's own README, the
+      "Which NanoVNA do I need?" table in the FAQ, the changelog, the model's
+      manual, and the model lists in the issue forms
+- [ ] Close the issue

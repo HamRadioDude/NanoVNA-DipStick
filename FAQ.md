@@ -12,20 +12,22 @@ The book, [DipStick for Dipsticks](https://hamradiodude.com/documents/dipstick-f
 |---|---|---|
 | 4" **NanoVNA-H4** | DipStick (`NanoVNA-H4_DT-x.y.bin`) | The main version |
 | 2.8" **NanoVNA-H** | DipStick Lite (`NanoVNA-H_DipStick-Lite-x.y.bin`, or the `-smith` file) | Full release from Lite 0.15; the chip is nearly full |
-| SYSJOINT **NanoVNA-F V2**, Rev.D board | DipStick for the F V2 (`NanoVNA-FV2_DipStick-Vx.y.bin`) | Experimental |
-| SYSJOINT **NanoVNA-F V2**, Rev.C board | Its own file (`NanoVNA-FV2-RevC_DipStick-Vx.y.bin`) | Experimental; tested on one unit |
-| SYSJOINT **NanoVNA-F V3** | `NanoVNA-FV3_DipStick-Vx.y.bin` | Experimental; has run on two owners' units. For owners willing to test: [read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
+| SYSJOINT **NanoVNA-F V2**, Rev.D board | DipStick for the F V2 (`NanoVNA-FV2_DipStick-Vx.y.bin`) | DipStick 2.0 is released. The project owns one |
+| SYSJOINT **NanoVNA-F V2**, Rev.C board | Its own file (`NanoVNA-FV2-RevC_DipStick-Vx.y.bin`) | DipStick 2.0 is released, on its testers' reports. Nobody on the project owns one |
+| SYSJOINT **NanoVNA-F V3** | `NanoVNA-FV3_DipStick-Vx.y.bin` | DipStick 2.0 is released, after two owners' units passed it. Nobody on the project owns one: [read this first](NANOVNA_F_V2/README.md#nanovna-f-v3-experimental-build) |
 | Original **NanoVNA-F** / **DeepVNA 101** (BH5HNU / Deepelec), hardware 2.2, 2.3, 3.1, 3.2 (not 3.1 units with bootloader v2.0.1) | `NanoVNA-F_DipStick-Vx.y.bin` | Experimental; ran on six owners' units. [Read this first](NANOVNA_F/README.md) |
 | **NanoVNA V2_2** with the 4" screen, such as the Zeenko **SAA-2N** | `NanoVNA-V2_2-4inch_DipStick-Vx.y.bin` | [ukbodypilot's port](https://github.com/ukbodypilot/NanoVNA-V2-DipStick), released here as 2.0. One owner's unit has run it |
+| Zeenko **LiteVNA 64** | `LiteVNA64_DipStick-Vx.y.bin` | DipStick 2.0 is released, after three owners' units passed it. Nobody on the project owns one. Read the warning in its [release notes](../../releases/tag/litevna64-2.0) about going back to the stock firmware first |
+| **NanoVNA-H4 PLUS** (the H4 with a dial) | Its own file (`NanoVNA-H4_PLUS_DipStick-DT-x.y.dfu`), not the regular H4 file | In testing. [Follow it here](../../issues/223) |
 
 The files are on the [Releases](../../releases) page. The H4 file gives an H a
 blank screen and the other way round, so check the name before you flash.
 
 ## Will it run on my LiteVNA, VNA Air or another model?
 
-Not yet, unless it is in the table above. The LiteVNA 64 has a first test file
-([V0.1 test 1](../../releases/tag/litevna64-0.1-test1); reports in
-[issue #25](../../issues/25)). Each board needs its own port, and a port needs someone with that
+Only if it is in the table above. The **LiteVNA 64** is:
+[DipStick 2.0](../../releases/tag/litevna64-2.0) is released for it (reports in
+[issue #25](../../issues/25)). For anything else, not yet. Each board needs its own port, and a port needs someone with that
 unit to test it. Look in [Issues](../../issues) for your model: if it is there,
 add a thumbs-up or offer to test; if not, open a feature request.
 
@@ -301,9 +303,11 @@ which to pick:
 | 3.7_ZK (2.8" NanoVNA-H) | SWC5351, reported working by one owner ([issue #351](../../issues/351)) |
 | No suffix (older units) | Si5351 |
 
-If you change it, calibrate again. On the one H4 tested (4.3_MS), all three
-settings calibrated and measured correctly, so a wrong choice is not always
-visible. Match the label anyway: it is what the firmware was designed around.
+If you change it, calibrate again. A wrong choice does not always show: the
+unit still calibrates and says CAL OK. On one 4.3_MS with Si5351 selected, a
+plain cable between the ports read as 27 dB of gain near 300 MHz in Loss / Gain,
+and read 0 dB again with MS5351 selected ([issue #491](../../issues/491)). Match
+the label: it is what the firmware was designed around.
 
 ## I put the wrong part on during calibration and it did not warn me
 
@@ -441,8 +445,9 @@ Rev.C build is by olibob and has been tested on one unit.
 F V2 units are built with several different screens. Switch on holding the
 middle key: the top line of the update screen ends in `LCD:` and six digits.
 DipStick was written and tested on `LCD:004000`. From V0.12 it carries the
-settings for the other screens too. `LCD:008000` has since worked on a Rev.C
-unit and on an F V3; the rest are untested on real units. Go back to the
+settings for the other screens too. `LCD:008000` has since worked on Rev.C and
+Rev.D units and on an F V3, and `LCD:118200` on a Rev.C; the rest are untested
+on real units. Go back to the
 stock firmware and tell us the six digits in
 [Issues](../../issues).
 

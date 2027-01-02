@@ -10,6 +10,13 @@ against a RigExpert, another NanoVNA and the stock firmware. V0.2 adds the knob 
 gauge on hardware 3.2, and two 3.2 units passed every check of its last test. Reports and photos
 are in [issue #52](https://github.com/HamRadioDude/NanoVNA-DipStick/issues/52).
 
+Two test builds follow V0.2, for boards it does not suit:
+[V0.3 test 1](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/f-0.3-test1), for three-key boards whose left and right keys do nothing
+(issue #339), and [V0.2.1 test 1](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/f-0.2.1-test1), for units that warn during Calibrate
+with the right part on. DeepVNA 101 owners have a build of their own:
+[V0.5 test 6](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/deepvna-0.5-test6), inksmudge16's port
+([its README](../NANOVNA_F_V2/README-DeepVNA.md)).
+
 ## The two files
 
 | File | What it is |

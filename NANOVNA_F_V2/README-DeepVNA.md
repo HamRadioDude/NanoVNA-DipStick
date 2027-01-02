@@ -11,6 +11,11 @@ which also targets this unit. This one was written for hardware 3.2 only: the ro
 screen register sets, and coverage to 1.5 GHz. Setting `DEEPVNA=1` changes nothing in any other
 build: the F V2, Rev.C, F V3 and NanoVNA-F files build byte for byte as without it.
 
+**Newest test build: [V0.5 test 6](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/deepvna-0.5-test6).**
+It fixes three things reported on tests 3 and 5 (#413): the knob turns the right way with Jog
+direction on Normal, turning the knob on a chart no longer clears the graph and the readings, and
+Filter Check reads a 40 dB attenuator where it said "No signal". It has run on real units (issue #52).
+
 **V0.5-test3: on main with the F V2 2.0 line.** V0.5 (USB console for NanoVNA-Saver, SWR colours,
 Saved Results read-back, reading retries, Antenna trim) rebuilt as one change on top of main, without
 the separate fv2-018 merge. PORT 2 uses the F V2's shared host code; the DeepVNA keeps its own reading
