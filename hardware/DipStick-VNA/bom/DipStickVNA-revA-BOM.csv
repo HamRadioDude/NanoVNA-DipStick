@@ -1,0 +1,78 @@
+Comment,Designator,Footprint,LCSC Part #,Manufacturer Part,Qty,Side,Fit,Notes
+10u,C2 C40 C43 C44 C48 C53 C61 C62 C63 C105 C112 C118 C119 C120 C124,C_0603_1608Metric,C19702,CL10A106KP8NNNC,15,back,machine placed,
+1u,C3 C4 C10 C34 C35 C36 C37 C39 C41 C42 C52 C106 C111 C121 C122 C127,C_0402_1005Metric,C52923,CL05A105KA5NQNC,16,back,machine placed,
+100n,C9 C11 C12 C13 C14 C15 C16 C17 C18 C19 C20 C21 C22 C23 C24 C25 C26 C27 C38 C46 C54 C101 C102 C103 C104 C107 C108 C109 C110 C113 C114 C115 C116 C123 C126,C_0402_1005Metric,C307331,CL05B104KB54PNC,35,back,machine placed,
+2.7n,C28 C29 C30 C31 C32 C33,C_0402_1005Metric,C3846860,GRM1555C1H272GE01D,6,back,machine placed,
+10u 25V,C55 C56 C117,C_0805_2012Metric,C15850,CL21A106KAYNNNE,3,back,machine placed,DC block. H4 uses 10u; here 25 V rated 0805.
+18p,C57 C60 C78 C79,C_0402_1005Metric,C1549,0402CG180J500NT,4,back,machine placed,
+22u,C125,C_0805_2012Metric,C45783,CL21A226MAQNNNE,1,back,machine placed,
+USBLC6-2SC6,D1,SOT-23-6,C2827654,USBLC6-2SC6,1,back,machine placed,replaces H4 SR05
+ESD 0.25pF,D101 D102,D_SOD-882,C3029033,RCLAMP0521P.TCT,2,back,machine placed,New. 0.25 pF bidirectional ESD diode on the instrument side of the DC block.
+EC11 encoder + push,ENC1,RotaryEncoder_Alps_EC11E-Switch_Vertical_H20mm,C470754,EC11E15244B2,1,front,hand-fit / not placed,"Through-hole, hand-fit. A/B on PC6/PC7 = TIM8 CH1/CH2 (hardware quadrature; TIM3 is taken by the firmware tick). Push is in parallel with OK."
+N jack PORT 1,J1,N_FLANGE_EDGE,,N-KFD type (LCSC C20415800) or Amphenol 172117 class,1,back,hand-fit / not placed,"Edge-launch for a 4-hole flange jack (25.4 mm flange, 18.3 mm hole square): N female. Flange bolts to the case, pin solders to the pad. Hand-fit."
+N jack PORT 2,J2,N_FLANGE_EDGE,,N-KFD type (LCSC C20415800) or Amphenol 172117 class,1,back,hand-fit / not placed,"Edge-launch for a 4-hole flange jack (25.4 mm flange, 18.3 mm hole square): N female. Flange bolts to the case, pin solders to the pad. Hand-fit."
+SWD 1x5,J101,PinHeader_1x05_P2.54mm_Vertical,,,1,back,hand-fit / not placed,"SWD header, same order as the H4 P2 (VDD, SWCLK, GND, SWDIO, NRST)"
+FPC 40P 0.5mm,J102,Hirose_FH12-40S-0.5SH_1x40-1MP_P0.50mm_Horizontal,C202114,FH12-40S-0.5SH(55),1,back,machine placed,"Same pin-out as H4 P4 (ST7796S panel, 4-wire SPI, IM0-2 high, 4-wire resistive touch). Bottom-contact. PIN-1 SIDE MUST BE CHECKED AGAINST THE CHOSEN PANEL DRAWING."
+microSD,J103,microSD_HC_Hirose_DM3AT-SF-PEJM5,C114218,DM3AT-SF-PEJM5,1,back,machine placed,
+USB-C,J104,USB_C_Receptacle_HRO_TYPE-C-31-M-12,C165948,TYPE-C-31-M-12,1,back,machine placed,
+JST-PH 2P battery,J105,JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal,C3029440,WAFER-PH2.0-2PWB,1,back,machine placed,Single Li-ion/LiPo cell WITH its own protection circuit. Pin 1 = +. Check the pack polarity before plugging in.
+ESP prog 1x6,J106,PinHeader_1x06_P2.54mm_Vertical,,,1,back,hand-fit / not placed,ESP32 programming pads
+600R bead,L1 L2 L3 L4 L5 L6 L101,L_0603_1608Metric,C1002,GZ1608D601TF,7,back,machine placed,
+red,LED1,LED_0603_1608Metric,C2286,KT-0603R,1,front,machine placed,charging
+white,LED2,LED_0603_1608Metric,C2290,KT-0603W,1,front,machine placed,status LED on PC13
+SS8050,Q1,SOT-23,C7420370,SS8050,1,back,machine placed,
+AO3401A,Q2 Q102 Q104,SOT-23,C15127,AO3401A,3,back,machine placed,main power switch
+2N7002,Q101 Q103,SOT-23,C8545,2N7002,2,back,machine placed,inverts CHG_FAST for EN1
+2.2k,R3 R7 R8 R30 R43 R44 R46 R121,R_0402_1005Metric,C25879,0402WGF2201TCE,8,back,machine placed,
+0,R4,R_0402_1005Metric,C17168,0402WGF0000TCE,1,back,hand-fit / not placed,"Not fitted, as on the H4."
+1.5k,R5 R39 R47 R116,R_0402_1005Metric,C25867,0402WGF1501TCE,4,back,machine placed,as H4 R5
+10k,R6 R13 R38 R103 R104 R107 R108 R110 R112 R113 R114 R115 R129 R130 R131 R132,R_0402_1005Metric,C25744,0402WGF1002TCE,16,back,machine placed,
+200,R9,R_0402_1005Metric,C25087,0402WGF2000TCE,1,back,machine placed,
+49.9,R10 R11 R12 R20 R21 R25,R_0402_1005Metric,C25120,0402WGF499JTCE,6,back,machine placed,
+56,R14 R24,R_0402_1005Metric,C3013179,FRC0402F56R0TS,2,back,machine placed,
+470,R16,R_0402_1005Metric,C25117,0402WGF4700TCE,1,back,machine placed,
+27,R17,R_0402_1005Metric,C2909343,FRC0402F27R0TS,1,back,machine placed,
+390,R18 R19,R_0402_1005Metric,C137997,RC0402FR-07390RL,2,back,machine placed,
+240,R22 R23,R_0402_1005Metric,C114755,RC0402FR-07240RL,2,back,machine placed,
+300,R26 R27 R28 R40,R_0402_1005Metric,C25102,0402WGF3000TCE,4,back,machine placed,
+5.1k,R31 R32 R33 R34 R35 R36 R37 R41 R42,R_0402_1005Metric,C25905,0402WGF5101TCE,9,back,machine placed,
+3.9R 0603,R45,R_0603_1608Metric,C2933216,FRC0603F3R90TS,1,back,machine placed,sets full backlight current (about 150 mA)
+0,R49 R119,R_0402_1005Metric,C17168,0402WGF0000TCE,2,back,machine placed,
+33,R101 R102,R_0402_1005Metric,C25105,0402WGF330JTCE,2,back,machine placed,New: I2C series resistor
+100k,R105 R106 R118 R120 R122 R123 R124 R125 R126 R127 R128,R_0402_1005Metric,C25741,0402WGF1003TCE,11,back,machine placed,
+47k,R109 R111,R_0402_1005Metric,C25792,0402WGF4702TCE,2,back,machine placed,
+1.2k,R117,R_0402_1005Metric,C25862,0402WGF1201TCE,1,back,machine placed,charge current about 0.74 A
+1k,R133 R134,R_0402_1005Metric,C11702,0402WGF1001TCE,2,back,machine placed,series resistors stop the unpowered module being fed through its pins
+key,SW1 SW2 SW3 SW4 SW5,SW_TS-1187A,C318884,TS-1187A-B-A-B,5,front,machine placed,"LEFT  (H4 lever left, PA1)"
+slide switch,SW6,SW_SPDT_PCM12,C431540,MSK12C02,1,back,machine placed,power on/off
+key,SW101 SW102,SW_TS-1187A,C318884,TS-1187A-B-A-B,2,back,machine placed,"RESET (recessed, back side)"
+TP VBUS,TP1,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP VSYS,TP2,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP VBAT,TP3,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP VCC,TP4,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP VDD,TP5,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP +5V,TP6,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP AVDD,TP7,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP GND,TP8 TP9,TestPoint_Pad_D1.5mm,,,2,back,hand-fit / not placed,
+TP MCLK,TP10,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP SCL,TP11,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP SDA,TP12,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP UART_TX,TP13,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP UART_RX,TP14,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP MCO,TP15,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+TP PB14,TP16,TestPoint_Pad_D1.5mm,,,1,back,hand-fit / not placed,
+ME2135A50M6G,U3,SOT-23-6,C610263,ME2135A50M6G,1,back,machine placed,"5 V charge pump for the mixers, as H4"
+STM32F303RET6,U4,LQFP-64_10x10mm_P0.5mm,C183214,STM32F303RET6,1,back,machine placed,"512 KB flash, 80 KB RAM (H4: STM32F303CCT6, 256 KB / 48 KB)."
+Si5351A-B-GTR,U5,MSOP-10_3x3mm_P0.5mm,C504891,SI5351A-B-GTR,1,back,machine placed,DO NOT SUBSTITUTE (no MS5351 / SWC5351). Genuine Skyworks/SiLabs only.
+SA612AD/01,U6 U7 U8,SOIC-8_3.9x4.9mm_P1.27mm,C2688063,"SA612AD/01,118",3,back,machine placed,SOIC-8. First choice NXP SA612AD/01 (H4 Rev<=4.3). Pin-compatible alternative ZeeTK NE602A (H4 Rev 4.4) is UNPROVEN on this board.
+TLV320AIC3204IRHBR,U9,Texas_RHB0032E_VQFN-32-1EP_5x5mm_P0.5mm_EP3.45x3.45mm_ThermalVias,C24109,TLV320AIC3204IRHBR,1,back,machine placed,
+ME6211 3.3V,U10 U11 U105,SOT-23-5,C82942,ME6211C33M5G-N,3,back,machine placed,"analog 3.3 V from the 5 V rail, as H4"
+LMV321,U15,SOT-23-5,C7972,LMV321IDBVR,1,back,machine placed,
+74LVC1G125,U101,SOT-23-5,C23654,SN74LVC1G125DBVR,1,back,machine placed,"New: card data-out reaches the shared SPI line only while SD_CS is low, so a card cannot hold the bus."
+W25Q128JVSIQ,U102,SOIC-8_5.23x5.23mm_P1.27mm,C97521,W25Q128JVSIQ,1,back,machine placed,"New: 16 MB flash on its own bus (SPI3, PC10-12, CS PD2)"
+BQ24073RGTR,U103,VQFN-16-1EP_3x3mm_P0.5mm_EP1.68x1.68mm_ThermalVias,C15220,BQ24073RGTR,1,back,machine placed,New: power-path charger. Input limit 500 mA by default; firmware raises it to about 1 A (R116) by driving CHG_FAST high. SYS is 4.4 V on USB.
+XC6206P332MR,U104,SOT-23,C5446,XC6206P332MR-G,1,back,machine placed,"New: keeps the clock running from the cell (1 uA). Replaces the H4 diode into the VBAT pin, which exceeded the pin rating on a full cell."
+ESP32-C3-WROOM-02-N4,U106,ESP32-C3-WROOM-02,C2934560,ESP32-C3-WROOM-02-N4,1,back,machine placed,Bluetooth LE + Wi-Fi. Needs its own firmware (UART bridge) loaded through J106.
+8MHz 12pF,X1,Crystal_SMD_3225-4Pin_3.2x2.5mm,C2682775,X32258MOB4SI,1,back,machine placed,
+32.768kHz,X2,Crystal_SMD_3215-2Pin_3.2x1.5mm,C32346,Q13FC13500004,1,back,machine placed,
+26MHz TCXO 0.5ppm,Y1,Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm,C213404,1XTW26000MAA,1,back,machine placed,"H4 Y1. 3225 TCXO, pad 3 = output, pad 4 = supply."

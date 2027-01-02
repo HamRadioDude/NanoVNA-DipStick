@@ -308,6 +308,14 @@ One unit has run it so far, so a report from a second is welcome. His own
 builds stay on
 [his page](https://github.com/ukbodypilot/NanoVNA-V2-DipStick/releases).
 
+## DipStick VNA: open hardware, in development
+
+A hardware concept for one open VNA that DipStick can grow on: type N connectors, twice the H4's memory, real keys and a
+3D-printed case. **It is a concept. It has not been reviewed or built, so please do not order boards from it, and do not
+buy one from anyone yet.** Its radio section comes from the NanoVNA-H4 by hugen79, on the original NanoVNA by
+edy555. The files, the open questions and how to help are in [`hardware/DipStick-VNA`](hardware/DipStick-VNA/), and the
+discussion is in [#487](../../discussions/487).
+
 ## Community projects
 
 These are made by other people. They are not built, tested or supported here,
@@ -942,6 +950,9 @@ included unchanged from the official dfu-util 0.11 Windows binaries:
 kit carries both licences. Their source code, in the exact versions included,
 is on the [third-party sources](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/third-party-sources)
 release.
+
+**The DipStick VNA hardware concept** in [`hardware/DipStick-VNA`](hardware/DipStick-VNA/) is not firmware and has its
+own license: CERN-OHL-S v2, in the `LICENSE` file of that folder.
 
 **The NanoVNA V2 port** was written against mculib, a library with no licence.
 DipStick's builds no longer use it: every part was rewritten as DipStick's own

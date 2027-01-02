@@ -1,0 +1,181 @@
+{
+ "board": {
+  "design_settings": {
+   "rules": {
+    "min_clearance": 0.127,
+    "min_track_width": 0.127,
+    "min_via_diameter": 0.45,
+    "min_through_hole_diameter": 0.2,
+    "min_copper_edge_clearance": 0.3,
+    "min_hole_clearance": 0.25,
+    "min_hole_to_hole": 0.25,
+    "min_via_annular_width": 0.1,
+    "min_silk_clearance": 0.0
+   }
+  }
+ },
+ "net_settings": {
+  "classes": [
+   {
+    "name": "Default",
+    "clearance": 0.15,
+    "track_width": 0.16,
+    "via_diameter": 0.6,
+    "via_drill": 0.3,
+    "microvia_diameter": 0.3,
+    "microvia_drill": 0.1,
+    "diff_pair_width": 0.2,
+    "diff_pair_gap": 0.25,
+    "diff_pair_via_gap": 0.25,
+    "bus_width": 12,
+    "wire_width": 6,
+    "line_style": 0,
+    "pcb_color": "rgba(0,0,0,0)",
+    "schematic_color": "rgba(0,0,0,0)"
+   },
+   {
+    "name": "RF",
+    "clearance": 0.2,
+    "track_width": 0.35,
+    "via_diameter": 0.6,
+    "via_drill": 0.3,
+    "microvia_diameter": 0.3,
+    "microvia_drill": 0.1,
+    "diff_pair_width": 0.2,
+    "diff_pair_gap": 0.25,
+    "diff_pair_via_gap": 0.25,
+    "bus_width": 12,
+    "wire_width": 6,
+    "line_style": 0,
+    "pcb_color": "rgba(0,0,0,0)",
+    "schematic_color": "rgba(0,0,0,0)"
+   },
+   {
+    "name": "PWR",
+    "clearance": 0.15,
+    "track_width": 0.3,
+    "via_diameter": 0.6,
+    "via_drill": 0.3,
+    "microvia_diameter": 0.3,
+    "microvia_drill": 0.1,
+    "diff_pair_width": 0.2,
+    "diff_pair_gap": 0.25,
+    "diff_pair_via_gap": 0.25,
+    "bus_width": 12,
+    "wire_width": 6,
+    "line_style": 0,
+    "pcb_color": "rgba(0,0,0,0)",
+    "schematic_color": "rgba(0,0,0,0)"
+   }
+  ],
+  "netclass_patterns": [
+   {
+    "netclass": "RF",
+    "pattern": "PORT1"
+   },
+   {
+    "netclass": "RF",
+    "pattern": "PORT2"
+   },
+   {
+    "netclass": "RF",
+    "pattern": "BR_A"
+   },
+   {
+    "netclass": "RF",
+    "pattern": "BR_B"
+   },
+   {
+    "netclass": "RF",
+    "pattern": "RF_SRC"
+   },
+   {
+    "netclass": "RF",
+    "pattern": "THR_IN"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VBUS"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VSYS"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VBAT"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VCC"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VDD"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "+5V"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "AVDD"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "ESP_3V3"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VDDA"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VSD"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VCODEC"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "V5351"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VMIX_REF"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VMIX_RFL"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "VMIX_THR"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "BL_K"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "BL_SNS"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "CP_P"
+   },
+   {
+    "netclass": "PWR",
+    "pattern": "CP_N"
+   }
+  ],
+  "meta": {
+   "version": 3
+  }
+ },
+ "meta": {
+  "filename": "vna.kicad_pro",
+  "version": 1
+ }
+}
