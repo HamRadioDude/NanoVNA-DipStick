@@ -18,8 +18,8 @@
 18_tune 592f5a130c833444
 19_tune_capacitive a00857cf39753172
 20_tune_uncal 5d9f2b8797aa654d
-21_keypad 6208e62c6802e18b
-22_keypad_error 8ce1134bcbf142d6
+21_keypad 8765d8148d4e6f87
+22_keypad_error 342cc72f29c86e66
 23_about_stamp d01b3dd0c96e96a0
 24_check_open 4fc5887be568f8ba
 25_check_high_no_dip 0c1bfddb8756aca1
@@ -56,7 +56,7 @@
 56_help_1 7cfd4215ebb9ba65
 57_help_2 03d016eab18579e0
 58_help_17 775674d376305cc4
-59_help_11 aa6ca3d74cbc8005
+59_help_11 69b3c06d009d062b
 60_help_14 8174cebbcde59695
 61_help_13 f069e45a1b652e5b
 62_help_10 f1cba7728e2c9f0c

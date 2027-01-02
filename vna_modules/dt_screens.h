@@ -306,6 +306,11 @@ int dt_coax_hit(const dt_model_t *m, int x, int y);
 // Sample nearest a touch on the chart, or -1
 int dt_chart_hit(const dt_model_t *m, int x, int y);
 
+// Quick SWR on the Tune keypad: H4, F V2 (both revisions) and F V3.
+#if !defined(DT_V2) || (defined(DT_FV2) && !defined(DT_F1) && !defined(DT_DEEPVNA))
+#define DT_QUICK_SWR
+#endif
+
 // Frequency keypad: 3 x 4 grid of 1-9, ".", 0, backspace
 #define DT_KP_LEN     10
 #define DT_KP_MIN     10000                             // 10 kHz

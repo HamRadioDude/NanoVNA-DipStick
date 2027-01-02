@@ -20,8 +20,8 @@ typedef uint32_t freq_t;
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 201
 #ifdef DT_V2
-#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_FV3) && !defined(DT_F1)
-#define SAVEAREA_MAX 6        // the F V2 Rev.D: a sixth slot, for Everything (as NANOVNA_F_V2/dipstick.c)
+#if defined(DT_FV2) && !defined(DT_FV2_REVC) && !defined(DT_F1)
+#define SAVEAREA_MAX 6        // Rev.D and F V3 (as NANOVNA_F_V2/dipstick.c)
 #else
 #define SAVEAREA_MAX 5        // the NanoVNA V2_2 port's slots
 #endif
@@ -46,8 +46,13 @@ typedef uint32_t systime_t;
 #define __LCD_BRIGHTNESS__
 enum { ST_START, ST_STOP, ST_CENTER, ST_SPAN, ST_CW };
 #define SWEEP_POINTS_MIN 21
+#if defined(DT_FV2) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+#define FREQUENCY_MIN 50000U
+#define FREQUENCY_MAX 3000000000U
+#else
 #define FREQUENCY_MIN 600
 #define FREQUENCY_MAX 2700000000U
+#endif
 enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define MEASURE_NONE 0
 #define MEASURE_DT_ANALYZER 7
@@ -108,8 +113,8 @@ typedef struct { freq_t lo, hi; const char *name; } dt_band_t;
 #ifdef DT_FV2
 #define DT_CUSTOM_RANGE         // as NANOVNA_F_V2/dipstick.c: the F V2 family has the custom range from V0.19
 #endif
-#if defined(DT_FV2) && !defined(DT_FV3) && !defined(DT_F1)
-#define DT_S21                  // the F V2 Rev.C and Rev.D from 2.0: the PORT 2 screens (as dt_screens.h, which comes later)
+#if defined(DT_FV2) && !defined(DT_F1)
+#define DT_S21                  // F V2 and F V3 (as dt_screens.h, which comes later)
 #define DT_RES_MARK
 #endif
 #ifdef DT_CUSTOM_RANGE
@@ -222,6 +227,10 @@ static const properties_t *get_properties(int id) { return slot_used[id] ? &slot
 static bool dt_sweep_fresh;
 static void set_sweep_points(int n) { if (n != sweep_points) dt_sweep_fresh = false; sweep_points = n; }
 static void set_sweep_frequency(int t, freq_t f) {
+#if defined(DT_FV2) && !defined(DT_F1) && !defined(DT_DEEPVNA)
+  if (f < FREQUENCY_MIN) f = FREQUENCY_MIN;
+  if (f > FREQUENCY_MAX) f = FREQUENCY_MAX;
+#endif
   dt_sweep_fresh = false;
   if (t == ST_CW) { frequency0 = frequency1 = f; return; }
   if (t == ST_START) { frequency0 = f; if (frequency1 < f) frequency1 = f; }
@@ -752,6 +761,64 @@ static int dt_sim_v2(void) {
 }
 #endif
 
+#ifdef DT_QUICK_SWR
+// Start in Tune Mode. Exercise the same keypad on the H4 and the F family.
+static void test_quick_swr(void) {
+  keyl("FREQ");
+  dt_kp_press('1'); dt_kp_press('4');
+  keyl("SWR");
+  expect("Quick SWR keeps the entry", U.quick_swr && !strcmp(U.kp, "14"));
+  dt_sweep_fresh = true;                         // the old sweep has just finished
+  dt_kp_enter(1000000);
+  dt_ui_draw(REDRAW_PLOT); dt_build_model();
+  expect("Quick SWR waits for its own sweep", U.view == V_KEYPAD && !U.kp[0] &&
+         M.tune_f == 14000000 && !(M.flags & DTM_VALID));
+  loop_once(); dt_build_model();
+  expect("live reading on the keypad", (M.flags & DTM_VALID) && !M.uncal && M.swr == U.tune_swr &&
+         M.swr >= 1 && M.swr < 2);
+  dt_render(); expect("Quick SWR fits", !dt_gfx_overflow());
+#ifdef DT_FV2
+  shot("quick_swr");
+#endif
+  attached = PART_OPEN; loop_once(); dt_build_model();
+  expect("open port replaces the live reading", (M.flags & DTM_OPEN) && M.tune_f == 14000000);
+  attached = PART_ANTENNA; loop_once(); dt_build_model();
+  expect("antenna reading returns", !(M.flags & DTM_OPEN) && M.swr < 2);
+#ifdef DT_FV2
+  strcpy(U.kp, "49"); keyl("kHz"); dt_build_model();
+  expect("below the F synthesizer minimum", M.kp_err && strstr(M.kp_err, "50 kHz") && M.tune_f == 14000000);
+#endif
+  strcpy(U.kp, "5"); keyl("kHz"); dt_build_model();
+  expect("refused entry keeps the measured frequency", M.kp_err && M.tune_f == 14000000);
+  dt_kp_press('<');
+#ifdef DT_FV2
+  strcpy(U.kp, "50"); keyl("kHz"); dt_build_model();
+  expect("F lower limit matches the sweep", M.tune_f == 50000 && frequency0 == M.tune_f && frequency1 == M.tune_f);
+  strcpy(U.kp, "3000"); keyl("MHz"); dt_build_model();
+  expect("F upper limit matches the sweep", M.tune_f == 3000000000U && frequency0 == M.tune_f && frequency1 == M.tune_f);
+#endif
+  for (const char *p = "14074"; *p; p++) dt_kp_press(*p);
+  keyl("kHz");
+  expect("Quick SWR accepts kHz", U.view == V_KEYPAD && U.tune_f == 14074000);
+  keyl("BACK"); expect_view(V_TUNE, 0);
+  keyl("MENU"); expect_view(V_MENU, M_TUNE);
+  expect("leaving Quick SWR and Tune restores the band sweep", frequency1 > frequency0);
+  dt_go(V_CHECK, 0); loop_once();
+  tap(160, DT_CHECK_TARGET_Y + 10); dt_build_model();
+  expect("TARGET keeps RESET and MHz", !U.quick_swr && !M.tune_f && M.keys[1] && !strcmp(M.keys[1], "RESET") &&
+         M.keys[3] && !strcmp(M.keys[3], "MHz"));
+  keyl("BACK"); expect_view(V_CHECK, 0);
+#ifdef DT_CUSTOM_RANGE
+  dt_go(V_GROUPS, DT_GROUPS); push(); push(); dt_build_model();
+  expect("Custom range keeps its own keypad", U.view == V_KEYPAD && !M.tune_f && !M.keys[3] && !strcmp(M.title, "ENTER START"));
+  keyl("BACK");
+#endif
+  dt_go(V_MENU, M_TUNE); push(); keyl("FREQ"); dt_build_model();
+  expect("reopens as the normal Tune keypad", !U.quick_swr && !M.tune_f && M.keys[3] && !strcmp(M.keys[3], "SWR"));
+  strcpy(U.kp, "14.074"); keyl("MHz"); expect_view(V_TUNE, 0);
+}
+#endif
+
 #ifdef DT_FV2
 //------------------------------------------------------------------------------
 // NanoVNA-F V2 port: build with -DDT_V2 -DDT_FV2 -DDT_SCALE2=3 and
@@ -827,6 +894,7 @@ static void fv2_callsign(void) {
   dt_go(V_SETTINGS, 0); dt_build_model(); expect("only on the main menu", !M.owner);
   dt_owner[0] = 0;
 }
+#ifdef DT_PC_MODE
 // The PC CONNECTED screen: a program on the computer wins over the screen, and a key gives the screen back
 static void pc_mode(void) {
   printf("PC connected screen\n");
@@ -873,6 +941,7 @@ static void pc_mode(void) {
   t0 = chVTGetSystemTimeX(); dt_pc_tick(t0 + 3000, 1);
   expect_view(V_SETTINGS, 3);
 }
+#endif
 
 static int dt_sim_fv2(void) {
   printf("FV2. NanoVNA-F V2 build\n");
@@ -969,6 +1038,9 @@ static int dt_sim_fv2(void) {
   expect("number pad open with 14.074 typed", U.view == V_KEYPAD && !strcmp(U.kp, "14.074"));
   snap("fv2_keypad");
   keyl("MHz"); expect_view(V_TUNE, 0);
+#ifdef DT_QUICK_SWR
+  test_quick_swr();
+#endif
 #ifdef DT_TUNE_UNCAL
   { // No calibration covers the frequency: measured uncalibrated, not with another range's calibration (#165)
     bool used[SAVEAREA_MAX]; memcpy(used, slot_used, sizeof used);
@@ -977,6 +1049,11 @@ static int dt_sim_fv2(void) {
     U.tune_f = 600000000; dt_tune_apply(); loop_once(); dt_build_model();
     expect("Tune Mode where no calibration covers the frequency: warned, and none applied", U.tune_cal < 0 && M.uncal && !(cal_status & CALSTAT_APPLY));
     snap("fv2_tune_uncal");
+#ifdef DT_QUICK_SWR
+    keyl("FREQ"); keyl("SWR"); dt_build_model();
+    expect("Quick SWR shows an uncalibrated frequency", M.uncal && M.tune_f == 600000000);
+    keyl("BACK");
+#endif
     memcpy(slot_used, used, sizeof used);
     U.tune_f = 14074000; dt_tune_apply(); loop_once(); dt_build_model();
     expect("back at 14.074 MHz its own calibration is applied again", U.tune_cal >= 0 && !M.uncal && (cal_status & CALSTAT_APPLY));
@@ -1169,8 +1246,15 @@ static int dt_sim_fv2(void) {
     for (int i = 0; i < M.n_items; i++)
       if (strstr(M.items[i].label, "SD") || !strcmp(M.items[i].label, "Generator chip") ||
           !strcmp(M.items[i].label, "Firmware update")) other++;
-    expect("eight settings, none for hardware the F V2 lacks", M.n_items == 8 && other == 0); }
+#ifdef DT_FV3
+    expect("six settings on the F V3, no dimmer or flip", M.n_items == 6 && other == 0 &&
+           S_SCREEN >= M.n_items && S_BRIGHT >= M.n_items);
+#else
+    expect("eight settings, none for hardware the F V2 lacks", M.n_items == 8 && other == 0);
+#endif
+  }
   expect("touch calibration is the F V2's own", !strcmp(M.items[S_TOUCH].value, "3 crosses"));
+#ifdef DT_FV2_DIMMER
   expect("screen starts Ports on top", !strcmp(M.items[S_SCREEN].value, "Ports on top"));
   dt_go(V_SETTINGS, S_BRIGHT); push();
   expect("brightness 70 -> 75", config._brightness == 75 && brightness_set == 75);
@@ -1182,6 +1266,7 @@ static int dt_sim_fv2(void) {
     expect_view(V_MENU, M_SETTINGS); }
   dt_go(V_SETTINGS, S_SCREEN); push(); dt_build_model();
   expect("screen back", rotation == DT_ROT_PORTRAIT && !strcmp(M.items[S_SCREEN].value, "Ports on top"));
+#endif
   dt_go(V_SETTINGS, 0); dt_build_model();
   snap("fv2_settings");
   dt_go(V_ABOUT, 0); dt_build_model();
@@ -1211,7 +1296,9 @@ static int dt_sim_fv2(void) {
   snap("fv2_about");
   dt_select_band(5); dt_band = 5; dt_go(V_MENU, M_CHECK); snap("fv2_menu");
   fv2_callsign();
+#ifdef DT_PC_MODE
   pc_mode();
+#endif
 
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
@@ -1603,6 +1690,9 @@ int main(int argc, char **argv) {
   expect("and the calibration of another range is no longer applied there (#165, #147)", !(cal_status & CALSTAT_APPLY));
 #endif
   shot("tune_uncal");
+  keyl("FREQ"); keyl("SWR"); dt_build_model();
+  expect("Quick SWR shows an uncalibrated frequency", M.uncal && M.tune_f == 600000000);
+  keyl("BACK");
   U.tune_f = 14050000; dt_tune_apply(); loop_once();
   expect("back at 14.050 MHz: SWR 1.20", U.tune_have && fabsf(U.tune_swr - 1.20f) < 0.03f);
 #ifdef DT_TUNE_UNCAL
@@ -1617,7 +1707,8 @@ int main(int argc, char **argv) {
   U.tune_f = 600000000; dt_tune_apply(); loop_once();
   printf("4e. Typing a frequency\n");
   keyl("FREQ"); expect_view(V_KEYPAD, 0);
-  dt_build_model(); expect("Tune's number pad: its own title, no RESET key", !U.kp_target && !strcmp(M.title, "ENTER FREQUENCY") && !M.keys[3]);
+  dt_build_model(); expect("Tune's number pad offers SWR", !U.kp_target && !strcmp(M.title, "ENTER FREQUENCY") &&
+                          M.keys[3] && !strcmp(M.keys[3], "SWR"));
   expect("still sweeping one frequency (Tune Mode kept)", sweep_points == SWEEP_POINTS_MIN);
   { const char *t = "14.0744"; for (; *t; t++) { char c = *t; int done = 0;
       for (int ky = DT_KP_Y; ky < DT_KP_Y + 4 * DT_KP_ROW_H && !done; ky += DT_KP_ROW_H)
@@ -1629,6 +1720,7 @@ int main(int argc, char **argv) {
   keyl("MHz"); expect_view(V_TUNE, 0);
   expect("MHz: 14.074 MHz", U.tune_f == 14074000 && frequency0 == 14074000);
   expect("step kept at 10 kHz", dt_tune_steps[U.tune_step] == 10000);
+  test_quick_swr();
   loop_once(); expect("measures there", U.tune_have && U.tune_cal >= 0);
   tap(160, DT_STATUS_H + 100 + 10); expect_view(V_KEYPAD, 0);
   expect("the tap on the frequency types nothing (#292)", U.kp[0] == 0);

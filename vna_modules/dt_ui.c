@@ -305,6 +305,9 @@ static struct {
   char kp[DT_KP_LEN + 1];
   uint8_t kp_target;                   // the keypad was opened from Antenna Check, to type the TARGET (issue #68);
                                        // 2 and 3: from Custom range, for its start and its end
+#ifdef DT_QUICK_SWR
+  bool quick_swr;                      // keep the Tune keypad open between readings
+#endif
   const char *kp_err;
 #ifdef DT_CUSTOM_RANGE
   // Custom range as it is being typed (BANDS > Custom range). "Use this range" checks it and
@@ -775,7 +778,12 @@ static const char *dt_help_text(uint8_t view) {
                           "Measure with the far end open, then shorted: Z0 = square root of (Z open x Z short), so it needs no length or VF. Needs the HF calibration (and VHF/UHF for short cables).\n"
                           "USE VF saves the measured VF as Cable Check's custom VF.";
   case V_TUNE:     return "#TUNE MODE\nOne frequency, measured live: for adjusting a tuner, a matching network or a whip while you watch.\n"
-                          "FREQ (or tap the frequency) to type one in. The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
+#ifdef DT_QUICK_SWR
+                          "FREQ (or tap the frequency) to type one in. Tap SWR on the keypad for live readings. "
+#else
+                          "FREQ (or tap the frequency) to type one in. "
+#endif
+                          "The jog and " MINUS " / + move it by the STEP. The white line on the meter is the best SWR seen since you arrived.";
   case V_CABLE:    return "#CABLE CHECK\nConnect the coax to PORT 1 with the far end open (nothing on it). Press COAX, tap a cable or press CUSTOM, then press MEASURE.\n"
                           "Length comes from the coax's velocity factor, so the right type matters.\n"
                           "Loss is one way through the whole run: on the band you last used, and for every band under TABLE. The LoRa rows need a LoRa / 33cm calibration.\n"
@@ -854,6 +862,17 @@ static void __attribute__((noinline)) dt_res_find(int k) {
   dt_at_freq(M.res_f, &M.res_swr, &M.res_r, &x);              // the nearest point's
 }
 #endif
+// Tune Mode and its live keypad use the same calibration and the same completed sweep.
+static void dt_tune_model(void) {
+  M.tune_f = U.tune_f;
+  M.cal = dt_slot_state(U.tune_cal);
+  M.uncal = U.tune_cal < 0;
+  if (U.tune_have) {
+    M.flags = DTM_VALID | (U.tune_swr > 50.0f || U.tune_swr != U.tune_swr ? DTM_OPEN : 0);
+    M.swr = U.tune_swr;
+  }
+}
+
 static void dt_build_model(void) {
   memset(&M, 0, sizeof M);
   M.theme = DT_THEME_IDX;
@@ -1276,14 +1295,12 @@ static void dt_build_model(void) {
     break;
   case V_TUNE:
     M.screen = DT_SCR_TUNE; M.title = "TUNE";
-    M.cal = dt_slot_state(U.tune_cal);             // STARTER when the slot in use is one
-    M.uncal = U.tune_cal < 0;
+    dt_tune_model();
     for (int b = 0; b < DT_BAND_COUNT; b++)
       if (U.tune_f >= dt_band_lo(b) && U.tune_f <= dt_band_hi(b)) { M.band = dt_bands[b].name; break; }
-    M.tune_f = U.tune_f; M.tune_step = dt_tune_steps[U.tune_step];
+    M.tune_step = dt_tune_steps[U.tune_step];
     if (U.tune_have) {
-      M.flags = DTM_VALID | (U.tune_swr > 50.0f || U.tune_swr != U.tune_swr ? DTM_OPEN : 0);
-      M.swr = U.tune_swr; M.r = U.tune_r; M.x = U.tune_x;
+      M.r = U.tune_r; M.x = U.tune_x;
       M.tune_best = U.tune_best;
       if (!(M.flags & DTM_OPEN) && !M.uncal && M.cal != 2) M.stars = dt_stars(U.tune_swr);
     }
@@ -1555,7 +1572,16 @@ static void dt_build_model(void) {
     M.kp_text = U.kp;
     M.kp_err = U.kp_err;
     if (U.kp_target) dt_set_keys("BACK", "RESET", "kHz", "MHz");      // RESET: the target back to the MODE's frequency
-    else             dt_set_keys("BACK", "kHz", "MHz", NULL);
+#ifdef DT_QUICK_SWR
+    else if (!U.quick_swr) dt_set_keys("BACK", "kHz", "MHz", "SWR");
+    else {
+      M.title = "QUICK SWR";
+      dt_tune_model();
+      dt_set_keys("BACK", "kHz", "MHz", NULL);
+    }
+#else
+    else dt_set_keys("BACK", "kHz", "MHz", NULL);
+#endif
 #ifdef DT_CUSTOM_RANGE
     if (U.kp_target >= 2) {                        // Custom range: its start or its end
       M.title = U.kp_target == 2 ? "ENTER START" : "ENTER END";
@@ -1692,7 +1718,11 @@ bool dt_ui_draw(uint16_t redraw) {
       U.band_save = 0;
       if (DT_BAND_NUM != dt_band_cfg(dt_band)) { DT_SET_BAND(dt_band_cfg(dt_band)); dt_save_config(); }
     }
-    if (U.view == V_TUNE) {
+    bool tune = U.view == V_TUNE;
+#ifdef DT_QUICK_SWR
+    if (U.view == V_KEYPAD && U.quick_swr) tune = true;
+#endif
+    if (tune) {
       dt_tune_read(&U.tune_swr, &U.tune_r, &U.tune_x);
       if (U.tune_swr < 50.0f && (!U.tune_best || U.tune_swr < U.tune_best)) U.tune_best = U.tune_swr;
       U.tune_have = 1;
@@ -3052,15 +3082,15 @@ static void dt_tune_leave(void) {
 }
 
 // Frequency keypad: digits and one decimal point, then kHz or MHz
-static void dt_kp_open(void) {
-  U.kp[0] = 0; U.kp_err = NULL; U.kp_target = 0;
+static void dt_kp_start(uint8_t target) {
+  U.kp[0] = 0; U.kp_err = NULL; U.kp_target = target;
+#ifdef DT_QUICK_SWR
+  U.quick_swr = false;
+#endif
   dt_go(V_KEYPAD, 0);
 }
-// The same keypad from Antenna Check: the typed frequency becomes the TARGET (issue #68)
-static void dt_kp_open_target(void) {
-  U.kp[0] = 0; U.kp_err = NULL; U.kp_target = 1;
-  dt_go(V_KEYPAD, 0);
-}
+static void dt_kp_open(void) { dt_kp_start(0); }
+static void dt_kp_open_target(void) { dt_kp_start(1); }  // Antenna Check's TARGET (issue #68)
 
 static void dt_kp_press(char c) {
   int n = strlen(U.kp);
@@ -3168,6 +3198,10 @@ static void dt_kp_enter(uint32_t unit) {
     return;
   }
   if (!U.kp[0]) { dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
+#if defined(DT_QUICK_SWR) && defined(DT_FV2)
+  // The F port clamps CW to 50 kHz. Never label that reading with a lower frequency.
+  if (f && f < FREQUENCY_MIN) { U.kp_err = "Too low: 50 kHz or more"; U.dirty = true; return; }
+#endif
   if (f < DT_KP_MIN || f > FREQUENCY_MAX) {
 #ifdef DT_V2
     U.kp_err = f && f < DT_KP_MIN ? "Too low: 10 kHz or more" : "Too high for this unit";
@@ -3179,7 +3213,13 @@ static void dt_kp_enter(uint32_t unit) {
   }
   U.tune_f = f;
   while (U.tune_step > 0 && dt_tune_steps[U.tune_step] > f / 10) U.tune_step--;   // a step that fits
-  dt_go(V_TUNE, 0);
+#ifdef DT_QUICK_SWR
+  if (U.quick_swr) {
+    U.kp[0] = 0;
+    U.kp_err = NULL;
+  } else
+#endif
+    dt_go(V_TUNE, 0);
   dt_tune_apply();
 }
 
@@ -3190,8 +3230,7 @@ static void dt_custom_open(void) {
   dt_go(V_CUSTOM, dt_custom_hi ? 2 : 0);           // one is there already: a push opens it as it is
 }
 static void dt_kp_open_custom(uint8_t row) {       // 0 the start, 1 the end
-  U.kp[0] = 0; U.kp_err = NULL; U.kp_target = (uint8_t)(2 + row);
-  dt_go(V_KEYPAD, 0);
+  dt_kp_start((uint8_t)(2 + row));
 }
 static void dt_custom_use(void) {
   U.cu_err = !U.cu_lo || !U.cu_hi ? 1 : U.cu_hi <= U.cu_lo ? 2 : U.cu_hi - U.cu_lo < DT_CUSTOM_MIN_SPAN ? 3 : 0;
@@ -3610,9 +3649,12 @@ static void dt_key(int k) {
       if (k == 1) { dt_mode_apply(); dt_go(V_CHECK, 0); }
       if (k == 2) dt_kp_enter(1000);
       if (k == 3) dt_kp_enter(1000000);
-    } else {                                       // BACK, kHz, MHz
+    } else {                                       // Tune: BACK, kHz, MHz, optional SWR
       if (k == 1) dt_kp_enter(1000);
       if (k == 2) dt_kp_enter(1000000);
+#ifdef DT_QUICK_SWR
+      if (k == 3) { U.quick_swr = true; U.dirty = true; }
+#endif
     }
     break;
   case V_HELP:
