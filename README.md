@@ -842,17 +842,24 @@ Thank you to everyone who has tested, reported and built DipStick.
   band's result (PR #331), "No load" on every band straight after an update
   (PR #329) and Firmware update hanging about one time in ten (PR #332).
 - **romeo-echo-mike**: the automatic build for the NanoVNA-F V2, V3 and
-  NanoVNA-F (PR #169), and a series of NanoVNA-F V2 measurement and calibration
-  fixes under review (PRs #161 to #205). The Tune Mode fix in DT-2.0, for a
-  frequency that no calibration covers, comes from his PR #165.
-- **slagathor34**: NanoVNA-F V2 Rev.D start-up hardening and synthesizer start
-  fixes (PRs #153, #154), the Saved Results label overrun (PR #152), and the
-  Rev.D brightness, landscape, call sign and USB console work (PR #160), all
-  under review.
+  NanoVNA-F (PR #169); on the F V2, the Si5351 divider fixes (PRs #162, #203),
+  the spike near 136 MHz (PR #201), and backlight brightness, the 180-degree
+  flip and the silent buzzer (PR #166); DipStick 2.0's PORT 2 screens turned on
+  for the Rev.C (PR #350); and the Rev.C test runs and battery measurements
+  that its release stands on (issue #187). More of his fixes are in test builds
+  or under review (PRs #161, #165, #202, #205). The Tune Mode fix in DT-2.0, for
+  a frequency that no calibration covers, comes from his PR #165.
+- **slagathor34**: NanoVNA-F V2 Rev.D start-up hardening, a crash screen and a
+  safe start, and the synthesizer start fixes (PRs #153, #154); the Saved
+  Results label overrun (PR #152); the USB console work that PR #211 was built
+  from; and the Rev.D brightness, landscape and call sign work (PR #160, under
+  review).
 - **eriksalo**: the experimental port to the Zeenko LiteVNA 64, and its
   maintainer (PR #150, issue #25).
-- **chrismyers2000**: a USB serial port and console for the NanoVNA-F V2,
-  tested on a Rev.C unit (PR #211, under review).
+- **chrismyers2000**: the USB serial port and console for the NanoVNA-F V2,
+  built on slagathor34's work and tested on a Rev.C unit (PR #211); the
+  mirrored phase turned back in USB scans on the Rev.C (PR #314); and
+  attenuator readings on a second Rev.C (PR #347).
 - **robiaman**: knob and battery reports on a DeepVNA 101 with hardware 3.2,
   and his own improvements for that board (issue #52, PR #241).
 - **Sidpatchy**: an experimental build of full DipStick for the 2.8" NanoVNA-H
@@ -860,6 +867,39 @@ Thank you to everyone who has tested, reported and built DipStick.
   **thombowles**: a Signal Generator screen for the H4 (PR #114).
   **uzzambutt**: extended charts and themes for Lite (PR #112). All under
   review.
+- **inksmudge16**: the DeepVNA 101 port: the build for hardware 3.2 (PR #299),
+  then V0.5 with the USB console, PORT 2 to 600 MHz, checked saves and antenna
+  trim, and the fixes that followed (PRs #370, #384, #413).
+- **miertink**: the second NanoVNA V2_2 build, for the 2.8" screen (PR #301),
+  the fixes from its first run on a real unit (PR #311), the emulator check for
+  it (PR #312), and the firmware loader running on Windows.
+- **m6c7l**: on the NanoVNA-F V2 Rev.C, the receiver run the way the stock
+  firmware runs it, which made its readings more accurate (PRs #347, #367), and
+  the build for size that made room for DipStick 2.0 (PR #349); comparison
+  readings against other equipment from 14 MHz to 2.4 GHz; the `edelay` console
+  fault (issue #465); and the reminder that this list had fallen behind
+  (discussion #492).
+- **Lukemaster94**: more than thirty fixes and features for the LiteVNA 64, in
+  DipStick 2.0 and the 2.1 test builds: the Brightness setting (PR #336), the
+  jog push and hold (PRs #338, #359), tuning to 6.3 GHz with the microwave
+  bands (PR #361), clearer answers in Antenna Check and Filter Check (PRs #354,
+  #375, #382, #407, #408), a THRU step that says when a point clipped (PRs
+  #462, #480), and many screen fixes, several of them shared with the H4 and
+  the other ports (PRs #362, #381, #425 to #430).
+- **zentrog**: the LiteVNA 64 USB fix for "Cannot configure port" on Windows
+  (PR #357). **haplm**: on the LiteVNA 64, the V2 USB protocol that lets
+  NanoVNA-Saver use it (PR #458) and the USB fix for Windows 11 (PR #483), in
+  the 2.1 test builds.
+- **wendells01**: on Lite, the Antenna Check target moved with the jog, as on
+  the H4 (PR #313, in Lite 0.18).
+- **ceotjoe**: the NanoVNA-H4 PLUS build with its rotary encoder (PR #322), and
+  the first runs of its test builds.
+- **DevRanger**: the rough calibration's label kept clear of the frequency range
+  (PR #468), in the 2.1 and DT-2.03 test builds. **thyamarkos**: a safer USB
+  console, with the system lock held around its reset, speed change and handoff
+  (PR #441), in DT-2.03 test 1.
+- **chemicalsno**: the H4 install steps for DT-2.0 and later in this README
+  (PR #423).
 
 **Testing and reports**
 
@@ -915,6 +955,37 @@ Thank you to everyone who has tested, reported and built DipStick.
   unit, and apirkle found a way back to the stock firmware that worked
   (PR #150).
 - **WhiteElf**: hardware notes on the NanoVNA-F V2 Rev.C3 (issue #214).
+- **NanoVNA-F V2 and V3 testers**: **tech255** found the Rev.C battery reading
+  fault, and **cholan2100** and tech255 passed the Rev.C 2.0 tests (issue #187).
+  **41south** installed 2.0 on a Rev.D with a screen that had not reported
+  before. **longtreeroad2-byte** helped find the reactance sign on Rev.D boards
+  with screen 008000 (issue #192). **SiliconKnight42**, **Iz1ywd**, **DL1ABR**
+  and **ukeharley** sent V0.18 reports, and ukeharley found the Tune Mode tap
+  that typed a digit (issue #292). **albertM-hub**'s Rev.C reports showed what
+  the reactance fix had to be. **Supergoldfish101** and **Brunas** ran the V3's
+  2.0 tests (issue #296), and **cjk9cjs-cyber** sent the report behind CHECK
+  MATCH.
+- **Original NanoVNA-F and DeepVNA 101 testers**: **Woodman1410** found that a
+  board with a newer processor threw its key presses away, and ran the probe
+  file that proved it. **tritius64** ran the DeepVNA 101 build on a unit with
+  another screen.
+- **Lite testers**: **egoradze** and **marcploranger-art** ran the Lite 0.18
+  test rounds. **jnicola** found, tracked down and tested the fault with
+  calibrations that came from the stock firmware with Transform turned on
+  (PR #309). **K4TFJ** reported that 23cm could not be calibrated
+  (issue #281). **Jetfixxxer** and **mprilepok** reported the length and units
+  faults fixed in Lite 0.19 test 2, and **Robobiker**'s report improved the
+  install kit's wording.
+- **LiteVNA 64 testers**: **pakar** ran early builds and helped map the
+  hardware. **bburkett52** and **Target0815** run the 2.1 test builds on a
+  64-0.3 and a 64-0.3.1. **ronald1711** found that a point that could not be
+  read was sent as a perfect match.
+- **H4 and H4 PLUS testers**: **highground88** and **RUFFI01** found the dial
+  press that sometimes did nothing. **michaelnoardo** ran the H4 PLUS's first
+  test build. **fachinformatiker** asked for an electrical delay setting
+  (issue #465) and sent the same `edelay` fix (PR #473).
+  **DrMark** ran DT-2.03 test 1 on a 4.3_MS and asked for the generator chip
+  reminder (issue #491).
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

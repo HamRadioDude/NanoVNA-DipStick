@@ -12,18 +12,23 @@ source [was published](https://github.com/flyoob/NanoVNA-F). Anyway, now it has
 open firmware: this port is written from scratch for the board, and everything
 we learned about the hardware is in the notes below.
 
-**Status: experimental.** It runs on a Rev.D unit and in a simulator of the
-board. The current build, **V0.15**, is a pre-release on the
+**Status:** DipStick 2.0 is released for both boards, each with its own file:
+[2.0 for the Rev.D](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/fv2-2.0) and
+[2.0 for the Rev.C](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/fv2-revc-2.0).
+2.1 test 1 is in testing for each, on the
 [Releases page](https://github.com/HamRadioDude/NanoVNA-DipStick/releases).
-Expect rough edges.
+The project owns a Rev.D; the Rev.C build exists because of its testers. Both
+full Rev.D passes are on screen `LCD:004000`, so expect rough edges on the others.
 
 **Check your screen ID first.** F V2 units are built with several different LCD
 panels. Switch the unit on holding the middle key: the top line of the update
 screen ends in `LCD:` and six digits. `LCD:004000` is the panel this port was
 written and tested on. From V0.12 DipStick also carries the settings for the
 other panels the stock firmware (v0.6.5) knows, and picks by ID the way the
-stock firmware does. `LCD:008000` has since worked on a Rev.C unit (olibob)
-and on an F V3 (anribeson); **the other IDs are untested on real units so
+stock firmware does. `LCD:008000` has since worked on a Rev.C unit (olibob),
+on Rev.D units and on an F V3 (anribeson). `LCD:118200` has worked on a Rev.C
+(ukeharley, issue #292), and one Rev.D with `LCD:118202` has installed 2.0 and
+not yet reported its readings. **The other IDs are untested on real units so
 far**. Please report how yours behaves, with its ID (Settings → About shows
 it too). See *Other screens* below.
 
@@ -40,10 +45,13 @@ screen before installing: the Hardware line says `Rev.C` or `Rev.D`. See
 | ![Main menu](../doc/dt-fv2/menu.png) | ![Antenna Check](../doc/dt-fv2/antenna-check.png) | ![Charts](../doc/dt-fv2/charts.png) |
 
 Working: Antenna Check, Multi-band Scan, Tune Mode, Cable Check, Coax Test, the
-charts, the open / short / load calibration wizard, saved results, settings
-(including backlight brightness and 180-degree screen flip).
+charts with resonance marks, the open / short / load calibration wizard with an
+optional THRU step, Custom range, saved results, settings (including backlight
+brightness and 180-degree screen flip), and from 2.0 the PORT 2 screens under
+Advanced: Loss / Gain, Filter Check and Choke Check.
 
-Not yet: PORT 2 (S21).
+Rev.D only: a rough "1 MHz to 1 GHz" calibration, for a quick look without
+calibrating a band first. The Rev.C keeps its five calibration slots.
 
 ## USB: PC programs such as NanoVNA-Saver
 
@@ -68,10 +76,12 @@ Things to know:
   computer get separate ports, and each keeps its own port name or COM number.
   On Rev.D this still needs testing: if yours shows `FV2-DIPSTICK` or the same
   serial number as another unit, please report it.
-- Only PORT 1 is measured. On Rev.C the PORT 2 (S21) values read zero.
+- Over USB the Rev.C sends PORT 1 readings only: `info` says "Port 2 (S21): not
+  measured" and its S21 values read zero. On the Rev.D `info` says "Port 2
+  (S21): experimental". PORT 2 works on both boards' own screens.
 - NanoVNA-Saver offers no screenshots: DipStick has no `capture` command.
-- Rev.D builds include the same USB code, but this version has not been tried on
-  a Rev.D unit yet. Please report how it goes. The F V3 build has no USB.
+- On the Rev.D the PC link worked with 2.0 on a tester's unit (G4KCM,
+  issue #187). More reports are welcome. The F V3 build has no USB.
 
 For your own scripts, the console takes a line ending in Enter and answers
 like the NanoVNA family: `help` lists the commands, `info`, `version`,
@@ -133,11 +143,11 @@ of six register sets. DipStick V0.12 and later does the same:
 | Screen ID | What DipStick sends | Tested on a real unit |
 |---|---|---|
 | `004000` | The first panel's set (OTM8009A type) | Yes |
-| `008000` | NT35510-type set | No |
+| `008000` | NT35510-type set | Yes: Rev.C, Rev.D and an F V3 |
 | `008000`, right key held at power-on | A second NT35510-type set. The stock firmware uses it when the update drive holds a file `lcd.txt` containing `1` | No |
 | `A080xx` | NT35510-type set | No |
-| `B08000` | NT35510-type set for 480 x 854 glass | No |
-| `xx82xx` | NT35510-type set | No |
+| `B08000` | NT35510-type set for 480 x 854 glass | Yes, on an F V3 (issue #296) |
+| `xx82xx` | NT35510-type set | `118200`: yes, on a Rev.C (issue #292). `118202`: installed on a Rev.D, readings still to come (issue #187) |
 | anything else | The first panel's set, as V0.11 and earlier did | |
 
 Where these values come from: they are the register settings the stock
@@ -210,11 +220,15 @@ is busy.
 SYSJOINT's **NanoVNA-F V3**. Nobody on the project has one, so it depends on
 V3 owners who are willing to test and report back.
 
-**What has run on a real V3 so far:** the first build, V0.1, on one unit
-(Rev.B board, MAX-type synthesizers, screen ID 008000), tested by anribeson.
-The screen and the touch panel work, it calibrates, it read antennas the tester knows
-well and a 50 ohm load correctly after calibrating, and going back to the
-stock firmware worked. Boards with LMX-type synthesizers have not been tried.
+**What has run on a real V3 so far:**
+[DipStick 2.0 for the V3](https://github.com/HamRadioDude/NanoVNA-DipStick/releases/tag/fv3-2.0)
+is released, after two V3s with LMX-type synthesizers passed its test build
+(Supergoldfish101 and Brunas, issue #296). Before that, V0.2 and V0.3 ran on a
+Rev.D board with LMX-type synthesizers (DirtyOptics), and the first build, V0.1,
+on a Rev.B board with MAX-type synthesizers and screen ID 008000 (anribeson):
+the screen and the touch panel work, it calibrates, it read antennas the tester
+knows well and a 50 ohm load correctly after calibrating, and going back to the
+stock firmware worked. No MAX-type board has reported on 2.0 yet.
 
 What it is built from: the F V2 port, plus a new signal file (`rf_v3.c`)
 written from what the V3's stock firmware (App v0.6.0) sends to its chips. The
@@ -234,10 +248,12 @@ Before you try it:
 - Your stock settings and calibrations live in files on the unit's drive and are
   left alone. DipStick keeps its own at `0x0803C000` to `0x08046FFF`, inside the
   program area, so going back to stock and then to DipStick again starts fresh.
-- Range is 50 kHz to 3 GHz for now, reflection (port 1) only, like the F V2 port.
+- Range is 50 kHz to 3 GHz. From 2.0 the PORT 2 screens work too, with the THRU
+  step at the end of a calibration.
 - The start screen says which synthesizers it found (`LMX type` or `MAX type`).
   On MAX-type boards frequencies are rounded to 10 kHz, as those chips step.
-- Backlight brightness is adjustable in Settings, and the buzzer is kept off.
+- The backlight is simply on, and the buzzer is kept off. Brightness, turning
+  the screen over and the PC link are not built for the V3 yet.
 - The picture fills the panel: 480 x 798 of its 480 x 800 pixels.
 - Calibrate before you judge a reading: nothing is calibrated out of the box.
 
