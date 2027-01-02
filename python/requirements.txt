@@ -2,6 +2,6 @@
 # Install with: pip3 install -r python/requirements.txt
 matplotlib>=3.10,<4
 numpy>=2.0,<3
-pillow>=13.0,<14
+pillow>=13.1,<14
 pyserial>=3.5,<4
 scikit-rf>=2.0,<3
