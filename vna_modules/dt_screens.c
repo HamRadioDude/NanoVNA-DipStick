@@ -567,6 +567,21 @@ static int graph_y(float swr) {
   return G_Y + G_H - (int)((swr - 1.0f) * G_H / 3.0f);
 }
 
+// The marker's line, left out where the band's name is written: the name is drawn first, the line after it,
+// and a marker inside the band's first letters would run through them
+static void marker_line(const dt_model_t *m, int x, int y, int h, int t, dt_color_t c, int lx, int ly) {
+  if (m->band && m->band_hi > m->band_lo) {
+    int lw = dt_text_width(&dt_font_small, m->band);
+    if (x + t > lx - 1 && x < lx + lw + 1) {
+      int ly1 = ly + dt_font_small.height;
+      if (ly > y) dt_vline(x, y, ly - y, t, c);
+      if (y + h > ly1) dt_vline(x, ly1, y + h - ly1, t, c);
+      return;
+    }
+  }
+  dt_vline(x, y, h, t, c);
+}
+
 static void build_check(const dt_model_t *m) {
   char b1[32], b2[32];
   // Hero row: big SWR
@@ -676,17 +691,32 @@ static void build_check(const dt_model_t *m) {
     else if (pct < 0.3f)               { what = "ON TARGET"; b1[0] = 0; }
     else { what = ratio < 1.0f ? "SHORTEN " : "LENGTHEN "; dir = ratio < 1.0f ? -1 : 1;
            char *p = dt_fmt_fixed(b1, pct, 1); cat(p, "%"); }
+    // The dip is on the target, but the SWR there is still over 2:1 (the tag above says HIGH): the
+    // length is right and the match is not. No tick and no green, and it says what to look at: the
+    // green ON TARGET read as "all good" at SWR 3 (#457)
+    bool high = !dir && m->t_swr > 2.0f;
+    if (high) what = "CHECK MATCH";
     char line[24]; strcpy(line, what); strcat(line, b1);
     int tx = 18;
     if (dir < 0) { tri_down(26, y + ah / 2, 8, T->accent_text); tx = 40; }
     if (dir > 0) { tri_up(26, y + ah / 2, 8, T->accent_text); tx = 40; }
-    if (!dir)    { check_mark(16, y + ah / 2 - 7, 14, 3, T->good); tx = 40; }
-    dt_text(tx, y + (ah - dt_font_big.height) / 2, &dt_font_big, dir ? T->accent_text : T->good, DT_LEFT, dt_strdup(line));
+    if (!dir && !high) { check_mark(16, y + ah / 2 - 7, 14, 3, T->good); tx = 40; }
+#if DT_SMALL         // 2.8": a single 30 px row, so as NO DIP the reason goes beside it in two short lines
+    if (high) {
+      dt_text(18, y + (ah - dt_font_bodyb.height) / 2, &dt_font_bodyb, T->warn, DT_LEFT, what);
+      dt_text(DT_W - 14, y + 1, &dt_font_small, T->muted, DT_RIGHT, "length is right,");
+      dt_text(DT_W - 14, y + 14, &dt_font_small, T->muted, DT_RIGHT, "SWR still high");
+    } else
+#endif
+    dt_text(tx, y + (ah - dt_font_big.height) / 2, &dt_font_big, dir ? T->accent_text : high ? T->warn : T->good, DT_LEFT, dt_strdup(line));
 #if !DT_SMALL        // 2.8": no room beside the hint
-    if (m->flags & (DTM_DIP_BELOW | DTM_DIP_ABOVE)) {
+    if (high) {
+      dt_text(DT_W - 14, y + 7, &dt_font_small, T->muted, DT_RIGHT, "length is right,");
+      dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, "SWR still high");
+    } else if (m->flags & (DTM_DIP_BELOW | DTM_DIP_ABOVE)) {
       dt_text(DT_W - 14, y + 7, &dt_font_small, T->muted, DT_RIGHT, "dip is outside");
       dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, "the sweep");
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
     } else if (dir && m->trim1) {                   // Antenna trim: how much, for the antenna type in Settings
       dt_text(DT_W - 14, y + 3, &dt_font_body, T->accent_text, DT_RIGHT, m->trim1);
       dt_text(DT_W - 14, y + 23, &dt_font_small, T->muted, DT_RIGHT, m->trim2);
@@ -745,7 +775,7 @@ static void build_check(const dt_model_t *m) {
     }
     dt_polyline(pts, m->curve_n, 2, T->trace_color);
   }
-  if (ok) dt_vline(graph_x(m, m->f_dip) - 1, G_Y, G_H, 2, T->strong);
+  if (ok) marker_line(m, graph_x(m, m->f_dip) - 1, G_Y, G_H, 2, T->strong, graph_x(m, m->band_lo) + 4, G_Y + 3);
   dt_fmt_fixed(b1, m->f0 / 1e6f, 3);
   dt_fmt_fixed(b2, m->f1 / 1e6f, 3);
   dt_text(G_X, G_Y + G_H + 4, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b1));
@@ -1379,6 +1409,32 @@ static int chart_x(const dt_model_t *m, int i) {
   return DT_CHART_PX + (m->chart_n > 1 ? i * (DT_CHART_PW - 1) / (m->chart_n - 1) : 0);
 }
 
+// Where the band's name starts: at the band's left edge, or further left when the band starts so near the
+// chart's right edge that the name would run off the screen ("LoRa 915"). It is then one row lower (see
+// chart_label_y), since the R + jX chart writes its top scale value at the top right
+static bool chart_label_pushed(const dt_model_t *m, int bx0) {
+  return m->band && bx0 + 4 + dt_text_width(&dt_font_small, m->band) > DT_CHART_PX + DT_CHART_PW - 2;
+}
+static int chart_label_x(const dt_model_t *m, int bx0) {
+  int lx = bx0 + 4;
+  if (chart_label_pushed(m, bx0)) lx = DT_CHART_PX + DT_CHART_PW - 2 - dt_text_width(&dt_font_small, m->band);
+  return lx;
+}
+
+// Where the band's name sits. The SWR chart writes its top scale value ("3") and Loss / Gain its "0 dB" in the
+// top left corner: a band that starts there (the Custom range is swept as typed, so it fills the whole chart)
+// puts its name one row lower, not on top of it
+static int chart_label_y(const dt_model_t *m, int bx0) {
+  int ny = DT_CHART_PY + 3;
+  if (bx0 < DT_CHART_PX + 40 && (m->chart == DT_CHART_SWR
+#ifdef DT_S21
+                                 || m->chart == DT_CHART_LOSS
+#endif
+                                 )) ny = DT_CHART_PY + 16;
+  if (chart_label_pushed(m, bx0)) ny = DT_CHART_PY + 16;
+  return ny;
+}
+
 // Frame, band shading, band edges and frequency labels shared by SWR and R/X
 static void chart_frame(const dt_model_t *m) {
   int x0 = DT_CHART_PX, y0 = DT_CHART_PY, w = DT_CHART_PW, h = DT_CHART_PH;
@@ -1387,7 +1443,7 @@ static void chart_frame(const dt_model_t *m) {
     dt_rect(bx0, y0, bx1 - bx0, h, T->band_fill);
     dt_vline(bx0, y0, h, 1, T->accent);
     dt_vline(bx1, y0, h, 1, T->accent);
-    if (m->band) dt_text(bx0 + 4, y0 + 3, &dt_font_small, T->accent_text, DT_LEFT, m->band);
+    if (m->band) dt_text(chart_label_x(m, bx0), chart_label_y(m, bx0), &dt_font_small, T->accent_text, DT_LEFT, m->band);
   }
   dt_frame(x0, y0, w, h, 1, T->border);
   char b[16];
@@ -1398,7 +1454,8 @@ static void chart_frame(const dt_model_t *m) {
 
 static void chart_marker(const dt_model_t *m) {
   if (m->chart_n < 2) return;
-  dt_vline(chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong);
+  int bx0 = graph_x(m, m->band_lo) - G_X + DT_CHART_PX;
+  marker_line(m, chart_x(m, m->mk), DT_CHART_PY, DT_CHART_PH, 1, T->strong, chart_label_x(m, bx0), chart_label_y(m, bx0));
 }
 
 static int swr_chart_y(float v, float top) {
@@ -1421,7 +1478,8 @@ static void build_swr_chart(const dt_model_t *m) {
   int y0 = DT_CHART_PY;
   #define SY(v) swr_chart_y(v, top)
   for (int g = 2; g < top; g += top > 5 ? 2 : 1) {
-    if (g != 2) dt_hline(DT_CHART_PX, SY(g), DT_CHART_PW, 1, T->rule);
+    if (g == 2) continue;                             // "2:1" is written there, over this "2"
+    dt_hline(DT_CHART_PX, SY(g), DT_CHART_PW, 1, T->rule);
     char b[4] = {(char)('0' + g), 0};
     dt_text(DT_CHART_PX + 4, SY(g) - 13, &dt_font_small, T->muted, DT_LEFT, dt_strdup(b));
   }
@@ -1489,19 +1547,6 @@ static void build_rx_chart(const dt_model_t *m) {
 #ifdef DT_S21
 // What a PORT 2 screen says when it cannot measure yet: the band's calibration has no THRU step
 // (need 1), or nothing calibrated covers the band (need 2)
-#if !defined(DT_V2) || !defined(DT_FV2)   // the plain V2 ports (the SAA-2N) too: as released in their 2.0, fixed at their next version
-// The H4, as released in DT-2.0. (It has the fault described below as well: its first message
-// takes three lines too. Left as released here; to be fixed in the H4's next version.)
-static void s21_need(const dt_model_t *m, int y) {
-  dt_text(18, y, &dt_font_big, T->warn, DT_LEFT, m->s21_need == 1 ? "Needs the THRU step" : "Not calibrated");
-  int h = wrap(18, y + 34, DT_W - 36, &dt_font_body, T->para, m->s21_need == 1 ?
-               "PORT 1 and PORT 2 have not been calibrated together. Press THRU: one reading, with a cable joining the two ports." :
-               "No calibration covers this band. Press CAL: the three steps on PORT 1, then the THRU step.", 18);
-  if (m->s21_need == 1 && m->s21_cal) row(y + 34 + h + 14, 29, "IT IS ADDED TO", m->s21_cal, T->text);
-}
-#define S21_NEED_CHART(m, y, h)  s21_need(m, (y) + 12)
-#define S21_NEED_FILTER(m, y, h) do { highlight(y, h, T->warn); s21_need(m, (y) + 12); } while (0)
-#else
 // The card behind it is as tall as the text needs: on the F V2's screen the first message takes
 // three lines, and the third ran out of a card made for two (found on a Rev.D, 2.0 test 1). The
 // text is laid out once to learn its height, the card goes over that, and then it is drawn.
@@ -1530,7 +1575,6 @@ static void s21_need(const dt_model_t *m, int top, int card_h, dt_color_t bar) {
 }
 #define S21_NEED_CHART(m, y, h)  s21_need(m, y, h, T->accent)
 #define S21_NEED_FILTER(m, y, h) s21_need(m, y, h, T->warn)
-#endif
 
 // A reading over 0 dB is a gain only from half a dB up: a bare cable can read +0.1 dB, and that
 // is 0.0 dB of loss, not an amplifier.

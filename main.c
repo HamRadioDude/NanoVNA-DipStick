@@ -143,7 +143,7 @@ const char *info_about[]={
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #elif defined(__DT_ANALYZER__)
   // one entry, two lines: every entry of this table costs fixed RAM, and the H4 has none to spare
-  "Dude Tested edition DT-2.01 (portrait screens)" VNA_SHELL_NEWLINE_STR    // keep in step with DT_VERSION in dt_ui.c
+  "Dude Tested edition DT-2.02 (portrait screens)" VNA_SHELL_NEWLINE_STR    // keep in step with DT_VERSION in dt_ui.c
   "  Support DipStick: https://buymeacoffee.com/hamradiodude",
 #endif
   "Donate support (NanoVNA-D, DiSlord):",
@@ -2361,7 +2361,7 @@ VNA_SHELL_FUNCTION(cmd_edelay)
     else  {
       ch = idx;
       if (argc != 2) goto usage;
-      value = my_atof(argv[0]);
+      value = my_atof(argv[1]);
     }
     set_electrical_delay(ch, value * 1e-12); // input value in seconds
     return;

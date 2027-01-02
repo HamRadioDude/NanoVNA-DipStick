@@ -308,8 +308,8 @@ static freq_t dt_cross(int i, int j, float level) {
   float t = vna_isinff(sj) ? 0.0f : (level - si) / (sj - si);
   if (t < 0.0f) t = 0.0f;
   if (t > 1.0f) t = 1.0f;
-  int32_t df = (int32_t)getFrequency(j) - (int32_t)getFrequency(i);
-  return getFrequency(i) + (int32_t)(t * df);
+  freq_t fi = getFrequency(i), fj = getFrequency(j);   // unsigned all the way: a 32-bit signed difference overflows past 2.147 GHz
+  return fj >= fi ? fi + (freq_t)(t * (float)(fj - fi)) : fi - (freq_t)(t * (float)(fi - fj));
 }
 
 static void prepare_dt_analyzer(uint8_t type, uint8_t update_mask) {
@@ -525,6 +525,8 @@ int dt_s21_slot(freq_t lo, freq_t hi, freq_t wlo, freq_t whi, int need_thru) {
 static freq_t dt_s21_cross(int i, int j, float level) {
   float a = dt_s21_db(i), b = dt_s21_db(j);
   float t = a - b > 1e-6f ? (a - level) / (a - b) : 0;
+  if (!(t > 0.0f)) t = 0.0f;                         // a notch that starts at the sweep edge has a < level: t < 0 would cast a negative float to unsigned
+  if (t > 1.0f) t = 1.0f;
   freq_t fi = getFrequency(i), fj = getFrequency(j);
   return fj >= fi ? fi + (freq_t)(t * (float)(fj - fi)) : fi - (freq_t)(t * (float)(fi - fj));
 }

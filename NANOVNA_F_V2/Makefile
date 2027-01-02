@@ -50,7 +50,7 @@ endif
 
 DVVERSION = V0.5-test6
 ifeq ($(DEEPVNA),1)
-DEFS   += -DDT_DEEPVNA -DDT_SWR_COLORS -DTXQ=1024u   # the USB console stays (usb.c, -DDT_FV2_USB): Rev.C's smaller queue, 64 KB RAM
+DEFS   += -DDT_DEEPVNA -DDT_ANT_TRIM -DDT_SWR_COLORS -DTXQ=1024u   # the USB console stays (usb.c, -DDT_FV2_USB): Rev.C's smaller queue, 64 KB RAM
 LD      = link_deepvna.ld
 RF      = rf_deepvna.c
 OUT     = build/DeepVNA-101_DipStick-$(DVVERSION)

@@ -27,6 +27,7 @@
 // The marker on the SWR, Smith and R + jX charts reads |Z| and phase as well, so one screen shows R, X,
 // |Z|, phase, SWR and return loss at any frequency of the sweep (#70, asked for by MM0OPX). Each model
 // turns it on with its next version (-DDT_MARK_ALL), so the released files stay as they are until then.
+// The H4 has it from DT-2.02 (below).
 
 // DipStick 2.0 features that are on the H4 only so far. The ports (DT_V2: the NanoVNA-F V2, V3,
 // NanoVNA-F and V2_2 builds) are built without them, so their files stay as they are until each
@@ -44,6 +45,9 @@
 #define DT_RES_MARK           // the Smith and R + jX charts mark where X crosses zero (#76)
 #endif
 #define DT_CHOKE_JIG          // Choke Check takes the jig out (JIG: the leads joined, then apart)
+#ifndef DT_MARK_ALL
+#define DT_MARK_ALL           // the chart marker reads |Z| and phase too (#70), from DT-2.02
+#endif
 #endif
 
 typedef struct {
@@ -85,7 +89,7 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
 #define DTM_OPEN       0x40
 #define DTM_VALID      0x80
 
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
 #define DT_LIST_MAX   14             // Settings has Units and Antenna trim too; its unlisted entries still need a row each
 #else
 #define DT_LIST_MAX   12
@@ -148,7 +152,7 @@ typedef struct {
   uint8_t ref_n;
   uint32_t ref_f0, ref_f1;
   const char *ref_label;       // e.g. "#3  1.20 @ 14.050"
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
   const char *trim1, *trim2;   // Antenna Check: how much to cut or add for the antenna type in Settings, or NULL
 #endif
   // tune mode (uses swr, r, x, uncal; flags DTM_VALID / DTM_OPEN)

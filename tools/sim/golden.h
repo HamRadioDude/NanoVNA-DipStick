@@ -12,9 +12,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#define GOLDEN_MAX 128
+#define GOLDEN_MAX 192
 static struct { char name[48]; uint64_t hash; } golden_got[GOLDEN_MAX];
-static int golden_n;
+static int golden_n, golden_lost;       // golden_lost: screenshots there was no room for (golden_finish() fails on any)
 
 static uint64_t golden_hash(const void *p, size_t n) {
   const uint8_t *b = p;
@@ -25,7 +25,7 @@ static uint64_t golden_hash(const void *p, size_t n) {
 
 // Call from shot(): name as the screenshot file has it (01_menu)
 static void golden_add(const char *name, const void *pixels, size_t n) {
-  if (golden_n >= GOLDEN_MAX) return;
+  if (golden_n >= GOLDEN_MAX) { golden_lost++; return; }
   snprintf(golden_got[golden_n].name, sizeof golden_got[0].name, "%s", name);
   golden_got[golden_n++].hash = golden_hash(pixels, n);
 }
@@ -39,6 +39,9 @@ static int golden_finish(int argc, char **argv) {
     if (!strcmp(argv[i], "--update")) { file = argv[i + 1]; update = 1; }
   }
   if (!file) return 0;
+  // The list was 128 long while the H4 run had grown to 144 screenshots: the last 16 were not
+  // compared, and nothing said so. A screenshot with no room is a failure now
+  if (golden_lost) { printf("  FAIL %d screenshots past GOLDEN_MAX (%d) were not fingerprinted\n", golden_lost, GOLDEN_MAX); return 1; }
   if (update) {
     FILE *f = fopen(file, "w");
     if (!f) { printf("golden: can't write %s\n", file); return 1; }

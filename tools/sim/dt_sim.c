@@ -156,7 +156,7 @@ static struct { uint8_t _reserved; float _cal_data[5][SWEEP_POINTS_MAX][2]; } cu
 static int import_calls;
 static int dt_import_old_cal(void) { import_calls++; return 0; }
 
-static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; } config = {{0}, 70, 0};
+static struct { uint8_t _reserved[4]; uint8_t _brightness; uint8_t _band_mode; uint16_t _vna_mode; } config = {{0}, 70, 0, 0};
 static int band_mode_set = -1;
 static void si5351_set_band_mode(uint16_t t) { band_mode_set = t; }
 static properties_t slots[SAVEAREA_MAX]; static bool slot_used[SAVEAREA_MAX];
@@ -634,7 +634,7 @@ static int dt_sim_v2(void) {
 
   dt_go(V_CAL_SETUP, 0); dt_build_model(); shot("v2_cal_setup");
 #ifdef DT_CAL_EVERYTHING
-  expect("four ranges, the fourth 1 GHz to 3 GHz, then 1 MHz to 1 GHz", M.n_items == 5 && !strcmp(M.items[3].label, "1 GHz to 3 GHz") && !strcmp(M.items[4].label, "1 MHz to 1 GHz (rough)"));
+  expect("four ranges, the fourth 1 GHz to 3 GHz, then 1 MHz to 1 GHz", M.n_items == 5 && !strcmp(M.items[3].label, "1 GHz to 3 GHz") && !strcmp(M.items[4].label, "1 MHz-1 GHz (rough)"));
 #else
   expect("four ranges, the fourth 1 to 3 GHz", M.n_items == 4 && !strcmp(M.items[3].label, "1 to 3 GHz"));
 #endif
@@ -700,6 +700,13 @@ static int dt_sim_v2(void) {
     dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
     shot(hz[i].name); expect(hz[i].name, !dt_gfx_overflow());
   }
+  // The dip on the target with the SWR there still over 2:1 (#457): CHECK MATCH and its two short
+  // lines in the 30 px row, drawn straight from the model
+  dt_go(V_CHECK, 0); dt_render();
+  M.flags = (M.flags | DTM_VALID) & ~(DTM_OPEN | DTM_FLAT | DTM_DIP_BELOW | DTM_DIP_ABOVE); M.uncal = 0; M.cal = 1;
+  M.swr = M.t_swr = 3.0f; M.t_r = 150.0f; M.t_x = 0; M.f_dip = M.target; M.stars = dt_stars(3.0f);
+  dt_screen_build(&M); dt_gfx_render(0, DT_H, spi_buffer, SPI_BUFFER_SIZE, dt_flush);
+  shot("v2_28_check_on_target_high"); expect("2.8\": CHECK MATCH and its two lines fit", !dt_gfx_overflow());
   // The help tap reaches a long title's "?", past the middle of the bar, and stops at the title's cell
   sim_vbat = -1;                                   // the V2_2 has no battery cell
   for (int b = 0; b < DT_BAND_COUNT; b++)          // a short band name: the whole title shows
@@ -885,7 +892,12 @@ static int dt_sim_fv2(void) {
   printf("Calibrate\n");
   dt_go(V_CAL_SETUP, 0); dt_build_model();
 #ifdef DT_CAL_EVERYTHING
-  expect("four ranges, the fourth 1 GHz to 3 GHz, then 1 MHz to 1 GHz", M.n_items == 5 && !strcmp(M.items[3].label, "1 GHz to 3 GHz") && !strcmp(M.items[4].label, "1 MHz to 1 GHz (rough)"));
+  expect("four ranges, the fourth 1 GHz to 3 GHz, then 1 MHz to 1 GHz", M.n_items == 5 && !strcmp(M.items[3].label, "1 GHz to 3 GHz") && !strcmp(M.items[4].label, "1 MHz-1 GHz (rough)"));
+  { // Leave the gap between the label and span even when the selection arrow is present.
+    const dt_item_t *wide = &M.items[DT_CAL_WIDE];
+    expect("rough calibration label fits beside its span", 18 + dt_text_width(&dt_font_big, wide->label) + 8 +
+           dt_text_width(&dt_font_small, wide->value) <= DT_W - 30);
+  }
 #else
   expect("four ranges, the fourth 1 to 3 GHz", M.n_items == 4 && !strcmp(M.items[3].label, "1 to 3 GHz"));
 #endif
@@ -935,6 +947,13 @@ static int dt_sim_fv2(void) {
   snap("fv2_check_high_no_dip");
   res[0] = (typeof(res[0])){14.175e6, 52, 12}; loop_once(); loop_once();
 #endif
+  // The dip on the target, but the SWR there is still over 2:1: CHECK MATCH, not ON TARGET (#457)
+  res[0] = (typeof(res[0])){14.175e6, 150, 12}; loop_once(); loop_once(); dt_build_model();
+  expect("a dip on the target whose SWR is over 2:1 and under 10:1",
+         (M.flags & DTM_VALID) && !(M.flags & (DTM_OPEN | DTM_FLAT | DTM_DIP_BELOW | DTM_DIP_ABOVE)) && !M.uncal
+         && fabs((double)M.f_dip - (double)M.target) < 0.003 * (double)M.target && M.t_swr > 2.0f && M.t_swr < 9.995f);
+  snap("fv2_check_on_target_high");
+  res[0] = (typeof(res[0])){14.175e6, 52, 12}; loop_once(); loop_once();
 
   printf("23cm on the 1 to 3 GHz calibration\n");
   res[0] = (typeof(res[0])){1270.0e6, 55, 20};
@@ -1016,7 +1035,7 @@ static int dt_sim_fv2(void) {
 #ifdef DT_CAL_EVERYTHING
   printf("Everything, in the sixth slot (Rev.D), and CLEAR\n");
   dt_go(V_CAL_SETUP, 0); dt_build_model();
-  expect("Calibrate: four ranges, Everything, This band only", M.n_items == 6 && !strcmp(M.items[4].label, "1 MHz to 1 GHz (rough)") && !strcmp(M.items[5].label, "This band only"));
+  expect("Calibrate: four ranges, Everything, This band only", M.n_items == 6 && !strcmp(M.items[4].label, "1 MHz-1 GHz (rough)") && !strcmp(M.items[5].label, "This band only"));
   expect("the ranges calibrated here are marked", M.items[0].value_good && M.items[3].value_good && !M.items[4].value_good);
   expect("...and the highlighted one can be cleared", M.keys[3] && !strcmp(M.keys[3], "CLEAR") && M.keys[4] && !strcmp(M.keys[4], "START"));
   dt_render(); expect("the Calibrate list with six rows fits", !dt_gfx_overflow()); snap("fv2_cal_setup_everything");
@@ -1689,6 +1708,15 @@ int main(int argc, char **argv) {
          (M.flags & DTM_VALID) && !(M.flags & (DTM_OPEN | DTM_FLAT | DTM_DIP_BELOW | DTM_DIP_ABOVE)) && M.swr >= 10.0f);
   expect("it fits", !dt_gfx_overflow()); shot("check_high_no_dip");
 #endif
+  printf("6d. The dip is on the target, but the SWR there is still high: CHECK MATCH, not ON TARGET (#457)\n");
+  { freq_t t0 = dt_target_freq;
+    attached = PART_ANTENNA; res[0] = (typeof(res[0])){14.175e6, 150, 12};   // resonant on the target, but 3:1 at best
+    dt_target_freq = 14175000; loop_once(); dt_build_model(); dt_render();
+    expect("a dip on the target whose SWR is over 2:1 and under 10:1",
+           (M.flags & DTM_VALID) && !(M.flags & (DTM_OPEN | DTM_FLAT | DTM_DIP_BELOW | DTM_DIP_ABOVE)) && !M.uncal
+           && fabs((double)M.f_dip - 14.175e6) < 0.003 * 14.175e6 && M.t_swr > 2.0f && M.t_swr < 9.995f);
+    expect("it fits", !dt_gfx_overflow()); shot("check_on_target_high");
+    dt_target_freq = t0; }
   attached = PART_ANTENNA; res[0] = (typeof(res[0])){14.05e6, 60, 12};
 
   printf("7. Multi-band scan: fan dipole on 40/20/15m\n");

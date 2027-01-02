@@ -91,7 +91,7 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
 #if defined(DT_V2) && (!defined(DT_S21) || defined(DT_FV2))   // the F V2 family keeps the text its released 2.0 files carry
 #define DT_VERSION "DT-1.17"      // the DipStick these ports were last brought up to; they show their own version
 #else
-#define DT_VERSION "DT-2.01"      // shown on the H4's About screen (keep main.c's "info" text in step), and on the
+#define DT_VERSION "DT-2.02"      // shown on the H4's About screen (keep main.c's "info" text in step), and on the
                                   // 4" V2_2, which builds the 2.0 features (NANOVNA_V2/Makefile DT_FEATURES)
 #endif
 #define DT_FV2_VERSION "V2.0-test8"    // the NanoVNA-F V2 Rev.D: DipStick 2.0 (the same number is in NANOVNA_F_V2/Makefile)
@@ -166,6 +166,20 @@ enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COU
 // sit past S_COUNT, so they are never listed (their code stays as is). They
 // start at S_COUNT's own number so the last one stays inside M.items[].
 enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
+#elif defined(DT_ANT_TRIM)
+// H4 opt-in build (make TARGET=F303 ANT_TRIM=1): Units and Antenna trim between S_REF and S_ITU,
+// as on the DeepVNA above. The antenna type (3 bits) is stored in the top three bits of
+// config._vna_mode (VNA_MODE_* uses bits 0 to 10; bits 11 and 12 are left for a later flag),
+// so config_t keeps its size and a stock 2.x build reads the saved settings unchanged.
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_UNITS, S_ANT, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
+#define DT_ANT_COUNT 5          // 0 off, 1 dipole or inverted V, 2 quarter-wave vertical, 3 end-fed half-wave, 4 full-wave loop
+#define DT_CFG_ANT_SHIFT 13
+#define DT_CFG_ANT_MASK  (7U << DT_CFG_ANT_SHIFT)
+#define DT_CFG_ANT       (uint8_t)((config._vna_mode >> DT_CFG_ANT_SHIFT) & 7U)
+static inline void dt_cfg_ant_set(uint8_t v) {
+  config._vna_mode = (config._vna_mode & ~DT_CFG_ANT_MASK) | (((uint16_t)v & 7U) << DT_CFG_ANT_SHIFT);
+}
+static uint8_t dt_ant(void) { return DT_CFG_ANT < DT_ANT_COUNT ? DT_CFG_ANT : 0; }
 #else
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 #endif
@@ -799,7 +813,11 @@ static const char *dt_help_text(uint8_t view) {
                    return "#LOSS / GAIN\nWhat gets from PORT 1 to PORT 2, in dB: 0 is everything, " MINUS "20 is a hundredth of the power. Above 0 is gain. For filters, attenuators, cable loss and chokes.\n"
                           "Roll the jog to move the marker or tap the chart. WIDE shows from a third of the band's frequency to three times it, BAND the band itself. FILTER reads the curve for you.\n"
                           "#THRU\nThe ports must be calibrated together once: join PORT 1 to PORT 2 with the cables you will use, and nothing between. THRU asks for it.\n"
+#ifdef DT_V2
+                          "The screen stops at " MINUS "60 dB: a weaker signal reads 'over 60 dB'.";
+#else
                           "The H4 cannot tell less than about " MINUS "60 dB from nothing (less above 300 MHz).";
+#endif
 #endif
                    return "#CHARTS\nSWR, Smith and R + jX across the band. Roll the jog to move the marker or tap the chart; its readings are at the top.\nPush the jog or press CHART for the next chart. The arrows step bands.\n"
                           "On the Smith chart the green circle is SWR 2:1: inside it is under 2.";
@@ -962,7 +980,7 @@ static void dt_build_model(void) {
       int n = sweep_points < DT_CURVE_MAX ? sweep_points : DT_CURVE_MAX;
       for (int i = 0; i < n; i++) M.curve[i] = dt_swr_point(i * (sweep_points - 1) / (n - 1));
       M.curve_n = n;
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
       // Antenna trim (robiaman's #241, R10): a length for the antenna type in Settings. Its limits: a
       // calibrated sweep with the dip inside it, 0.3 to 10 % off the target, and a length from the dip
       // (468, 234 or 1005 / MHz in feet). Change = length x (1 - dip / target); a dipole's per end.
@@ -1084,7 +1102,7 @@ static void dt_build_model(void) {
 #ifdef DT_CAL_EVERYTHING
 #ifdef DT_V2
     M.items[3].label = "1 GHz to 3 GHz";
-    M.items[DT_CAL_WIDE].label = "1 MHz to 1 GHz (rough)";
+    M.items[DT_CAL_WIDE].label = "1 MHz-1 GHz (rough)";
     if (U.sel == DT_CAL_WIDE)
       M.note = "One rough calibration from 1 to 1000 MHz. DipStick uses it only where none of the others reaches, so custom ranges open without calibrating.";
 #else
@@ -1212,7 +1230,7 @@ static void dt_build_model(void) {
                                                      U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
     M.items[S_RESTORE].value_warn = U.sd_armed;
     M.items[S_REF].label = "Reference";             M.items[S_REF].value = (DT_CFG_FLAGS & DT_FLAG_Z75) ? "75 " OHM : "50 " OHM;
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
     M.items[S_UNITS].label = "Units";               M.items[S_UNITS].value = (DT_CFG_FLAGS & DT_FLAG_METRES) ? "Metres" : "Feet";
     { static const char *const ant[DT_ANT_COUNT] = {"Off", "Dipole / V", "Vertical 1/4", "End-fed 1/2", "Loop"};
       M.items[S_ANT].label = "Antenna trim";         M.items[S_ANT].value = ant[dt_ant()]; }
@@ -1231,7 +1249,7 @@ static void dt_build_model(void) {
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
            : U.sel == S_ITU ? "IARU Region 1 Europe/Africa, 2 Americas, 3 Asia-Pacific. Sets Antenna Check MODE targets and band edges."
            : U.sel == S_TOUCH ? "Use the stylus or a fingernail, not a fingertip. A fingertip gives a rough calibration, and taps then land a little off."
-#if defined(DT_DEEPVNA)
+#if defined(DT_ANT_TRIM)
            : U.sel == S_UNITS ? "Feet or metres for cable lengths everywhere. Cable Check's M key changes the same setting."
            : U.sel == S_ANT ? "Antenna Check turns SHORTEN or LENGTHEN into a length for this kind of antenna. An estimate: cut a little less, then measure again."
            : U.sel == S_SCREEN ? "Pick Flipped if the picture is upside down with the ports on top. Touch and the knob follow."
@@ -3307,9 +3325,9 @@ static void dt_select(void) {
       case S_JOG:    DT_CFG_FLAGS ^= DT_FLAG_JOG_REV; break;
       case S_TOUCH:  dt_touch_calibrate(); break;
       case S_REF:    DT_CFG_FLAGS ^= DT_FLAG_Z75; break;
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
       case S_UNITS:  DT_CFG_FLAGS ^= DT_FLAG_METRES; break;
-      case S_ANT:    DT_CFG_ANT = (uint8_t)((dt_ant() + 1) % DT_ANT_COUNT); break;
+      case S_ANT:    dt_cfg_ant_set((uint8_t)((dt_ant() + 1) % DT_ANT_COUNT)); break;
 #endif
       case S_ITU: {
         int r = dt_itu >= DT_ITU_R3 ? DT_ITU_R1 : dt_itu + 1;
