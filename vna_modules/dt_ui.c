@@ -166,6 +166,20 @@ enum { S_THEME, S_JOG, S_TOUCH, S_REF, S_ITU, S_ABOUT, S_COUNT, S_BRIGHT = S_COU
 // sit past S_COUNT, so they are never listed (their code stays as is). They
 // start at S_COUNT's own number so the last one stays inside M.items[].
 enum { S_THEME, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_DFU, S_ABOUT, S_COUNT, S_BRIGHT = S_COUNT, S_GEN, S_BACKUP, S_RESTORE };
+#elif defined(DT_ANT_TRIM)
+// H4 opt-in build (make TARGET=F303 ANT_TRIM=1): Units and Antenna trim between S_REF and S_ITU,
+// as on the DeepVNA above. The antenna type (3 bits) is stored in the top three bits of
+// config._vna_mode (VNA_MODE_* uses bits 0 to 10; bits 11 and 12 are left for a later flag),
+// so config_t keeps its size and a stock 2.x build reads the saved settings unchanged.
+enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_UNITS, S_ANT, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
+#define DT_ANT_COUNT 5          // 0 off, 1 dipole or inverted V, 2 quarter-wave vertical, 3 end-fed half-wave, 4 full-wave loop
+#define DT_CFG_ANT_SHIFT 13
+#define DT_CFG_ANT_MASK  (7U << DT_CFG_ANT_SHIFT)
+#define DT_CFG_ANT       (uint8_t)((config._vna_mode >> DT_CFG_ANT_SHIFT) & 7U)
+static inline void dt_cfg_ant_set(uint8_t v) {
+  config._vna_mode = (config._vna_mode & ~DT_CFG_ANT_MASK) | (((uint16_t)v & 7U) << DT_CFG_ANT_SHIFT);
+}
+static uint8_t dt_ant(void) { return DT_CFG_ANT < DT_ANT_COUNT ? DT_CFG_ANT : 0; }
 #else
 enum { S_THEME, S_BRIGHT, S_SCREEN, S_JOG, S_TOUCH, S_REF, S_ITU, S_GEN, S_BACKUP, S_RESTORE, S_DFU, S_ABOUT, S_COUNT };
 #endif
@@ -966,7 +980,7 @@ static void dt_build_model(void) {
       int n = sweep_points < DT_CURVE_MAX ? sweep_points : DT_CURVE_MAX;
       for (int i = 0; i < n; i++) M.curve[i] = dt_swr_point(i * (sweep_points - 1) / (n - 1));
       M.curve_n = n;
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
       // Antenna trim (robiaman's #241, R10): a length for the antenna type in Settings. Its limits: a
       // calibrated sweep with the dip inside it, 0.3 to 10 % off the target, and a length from the dip
       // (468, 234 or 1005 / MHz in feet). Change = length x (1 - dip / target); a dipole's per end.
@@ -1216,7 +1230,7 @@ static void dt_build_model(void) {
                                                      U.sel == S_RESTORE && U.sd_msg ? U.sd_msg : "replaces slots";
     M.items[S_RESTORE].value_warn = U.sd_armed;
     M.items[S_REF].label = "Reference";             M.items[S_REF].value = (DT_CFG_FLAGS & DT_FLAG_Z75) ? "75 " OHM : "50 " OHM;
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
     M.items[S_UNITS].label = "Units";               M.items[S_UNITS].value = (DT_CFG_FLAGS & DT_FLAG_METRES) ? "Metres" : "Feet";
     { static const char *const ant[DT_ANT_COUNT] = {"Off", "Dipole / V", "Vertical 1/4", "End-fed 1/2", "Loop"};
       M.items[S_ANT].label = "Antenna trim";         M.items[S_ANT].value = ant[dt_ant()]; }
@@ -1235,7 +1249,7 @@ static void dt_build_model(void) {
            : U.sel == S_REF ? "75 " OHM " for TV coax and 75 " OHM " antennas. Calibrate with the usual 50 " OHM " LOAD."
            : U.sel == S_ITU ? "IARU Region 1 Europe/Africa, 2 Americas, 3 Asia-Pacific. Sets Antenna Check MODE targets and band edges."
            : U.sel == S_TOUCH ? "Use the stylus or a fingernail, not a fingertip. A fingertip gives a rough calibration, and taps then land a little off."
-#if defined(DT_DEEPVNA)
+#if defined(DT_ANT_TRIM)
            : U.sel == S_UNITS ? "Feet or metres for cable lengths everywhere. Cable Check's M key changes the same setting."
            : U.sel == S_ANT ? "Antenna Check turns SHORTEN or LENGTHEN into a length for this kind of antenna. An estimate: cut a little less, then measure again."
            : U.sel == S_SCREEN ? "Pick Flipped if the picture is upside down with the ports on top. Touch and the knob follow."
@@ -3311,9 +3325,9 @@ static void dt_select(void) {
       case S_JOG:    DT_CFG_FLAGS ^= DT_FLAG_JOG_REV; break;
       case S_TOUCH:  dt_touch_calibrate(); break;
       case S_REF:    DT_CFG_FLAGS ^= DT_FLAG_Z75; break;
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
       case S_UNITS:  DT_CFG_FLAGS ^= DT_FLAG_METRES; break;
-      case S_ANT:    DT_CFG_ANT = (uint8_t)((dt_ant() + 1) % DT_ANT_COUNT); break;
+      case S_ANT:    dt_cfg_ant_set((uint8_t)((dt_ant() + 1) % DT_ANT_COUNT)); break;
 #endif
       case S_ITU: {
         int r = dt_itu >= DT_ITU_R3 ? DT_ITU_R1 : dt_itu + 1;

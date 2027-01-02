@@ -264,6 +264,9 @@ CPPWARN = -Wall -Wextra -Wundef
 # List all user C define here, like -D_DEBUG=1
 ifeq ($(TARGET),F303)
  UDEFS = -DARM_MATH_CM4 -DVERSION=\"$(VERSION)\" -DNANOVNA_F303
+ ifeq ($(ANT_TRIM),1)                      # opt-in: make TARGET=F303 ANT_TRIM=1
+  UDEFS += -DDT_ANT_TRIM
+ endif
 else
  UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\" 
 endif

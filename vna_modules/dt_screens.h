@@ -89,7 +89,7 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
 #define DTM_OPEN       0x40
 #define DTM_VALID      0x80
 
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
 #define DT_LIST_MAX   14             // Settings has Units and Antenna trim too; its unlisted entries still need a row each
 #else
 #define DT_LIST_MAX   12
@@ -152,7 +152,7 @@ typedef struct {
   uint8_t ref_n;
   uint32_t ref_f0, ref_f1;
   const char *ref_label;       // e.g. "#3  1.20 @ 14.050"
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
   const char *trim1, *trim2;   // Antenna Check: how much to cut or add for the antenna type in Settings, or NULL
 #endif
   // tune mode (uses swr, r, x, uncal; flags DTM_VALID / DTM_OPEN)

@@ -716,7 +716,7 @@ static void build_check(const dt_model_t *m) {
     } else if (m->flags & (DTM_DIP_BELOW | DTM_DIP_ABOVE)) {
       dt_text(DT_W - 14, y + 7, &dt_font_small, T->muted, DT_RIGHT, "dip is outside");
       dt_text(DT_W - 14, y + 21, &dt_font_small, T->muted, DT_RIGHT, "the sweep");
-#ifdef DT_DEEPVNA
+#ifdef DT_ANT_TRIM
     } else if (dir && m->trim1) {                   // Antenna trim: how much, for the antenna type in Settings
       dt_text(DT_W - 14, y + 3, &dt_font_body, T->accent_text, DT_RIGHT, m->trim1);
       dt_text(DT_W - 14, y + 23, &dt_font_small, T->muted, DT_RIGHT, m->trim2);
