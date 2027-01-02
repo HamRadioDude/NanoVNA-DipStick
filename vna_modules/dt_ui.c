@@ -3640,7 +3640,10 @@ static void dt_key(int k) {
         float lm = dt_cx_len_m();
         DT_CFG_FLAGS ^= DT_FLAG_METRES; dt_save_config();
         float v = (DT_CFG_FLAGS & DT_FLAG_METRES) ? lm : lm * 3.28084f;
-        U.cx_len10 = (int16_t)(v * 10.0f + 0.5f);
+        int n10 = (int)(v * 10.0f + 0.5f);
+        if (n10 > 9999) n10 = 9999;
+        if (n10 < 0) n10 = 0;
+        U.cx_len10 = (int16_t)n10;
         U.dirty = true;
       }
       if (k == 3 && use) dt_cx_use_vf();
