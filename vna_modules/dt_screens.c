@@ -11,12 +11,14 @@
 //------------------------------------------------------------------------------
 // Themes (one font, one accent; green/orange only for good/act)
 //------------------------------------------------------------------------------
+#define DT_PALETTE(name, accent, shade) \
+  { name, \
+    DT_RGB(0,0,0),       DT_RGB(26,26,26),   DT_RGB(232,232,232), DT_RGB(255,255,255), DT_RGB(140,140,140), \
+    DT_RGB(207,207,207), DT_RGB(90,90,90),   DT_RGB(38,38,38),    accent,              accent, \
+    DT_RGB(0,0,0),       DT_RGB(46,224,127), DT_RGB(255,158,27),  accent,              shade, \
+    DT_RGB(47,122,85) }
 const dt_theme_t dt_themes[DT_THEME_COUNT] = {
-  { "DT",
-    DT_RGB(0,0,0),       DT_RGB(26,26,26),   DT_RGB(232,232,232), DT_RGB(255,255,255), DT_RGB(140,140,140),
-    DT_RGB(207,207,207), DT_RGB(90,90,90),   DT_RGB(38,38,38),    DT_RGB(255,208,0),   DT_RGB(255,208,0),
-    DT_RGB(0,0,0),       DT_RGB(46,224,127), DT_RGB(255,158,27),  DT_RGB(255,208,0),   DT_RGB(23,21,10),
-    DT_RGB(47,122,85) },
+  DT_PALETTE("DT", DT_RGB(255,208,0), DT_RGB(23,21,10)),
   { "NIGHT",
     DT_RGB(0,0,0),       DT_RGB(22,4,4),     DT_RGB(200,70,58),   DT_RGB(255,90,74),   DT_RGB(122,42,34),
     DT_RGB(166,58,48),   DT_RGB(74,20,16),   DT_RGB(34,8,6),      DT_RGB(200,40,28),   DT_RGB(255,106,85),
@@ -37,7 +39,12 @@ const dt_theme_t dt_themes[DT_THEME_COUNT] = {
     DT_RGB(207,211,216), DT_RGB(86,96,108),  DT_RGB(35,42,51),    DT_RGB(255,158,27),  DT_RGB(255,179,71),
     DT_RGB(0,0,0),       DT_RGB(77,163,255), DT_RGB(255,158,27),  DT_RGB(255,158,27),  DT_RGB(26,20,10),
     DT_RGB(44,92,140) },
+#ifdef DT_COLOR_THEMES
+  DT_PALETTE("DT BLUE", DT_RGB(56,168,255), DT_RGB(10,18,26)),
+  DT_PALETTE("DT RED",  DT_RGB(255,76,76),  DT_RGB(26,12,12)),
+#endif
 };
+#undef DT_PALETTE
 
 //------------------------------------------------------------------------------
 // Number formatting (no printf)
@@ -412,6 +419,9 @@ static void rating(int x_right, int y, int s, int n) {
 #else                                                  // (the other ports take Night's red with their next version)
   dt_color_t on = T == &dt_themes[2] ? DT_RGB(230, 165, 0) : DT_RGB(255, 208, 0);
 #endif
+#ifdef DT_COLOR_THEMES
+  if (T >= &dt_themes[DT_BASE_THEMES]) on = T->accent;
+#endif
   dt_color_t off = T->rule == T->border ? T->muted : T->border;
   for (int i = 0; i < 5; i++) dt_rect(x + i * pitch, y, s, s, i < n ? on : off);
 }
@@ -420,7 +430,12 @@ static void rating(int x_right, int y, int s, int n) {
 // SWR in green, yellow and red: 1.5 : 1 and under, up to 2 : 1, over 2 : 1 (SP6VWN's DEV05, #299).
 // On the DT and DAY themes only: NIGHT keeps to its reds, PHOSPHOR to its greens, and CB SAFE to
 // blue and orange, which is the point of it. The yellow and red are Choke Check's (build_list).
-static bool swr_tri(void) { return T == &dt_themes[0] || T == &dt_themes[2]; }
+static bool swr_tri(void) {
+#ifdef DT_COLOR_THEMES
+  if (T >= &dt_themes[DT_BASE_THEMES]) return true;
+#endif
+  return T == &dt_themes[0] || T == &dt_themes[2];
+}
 static dt_color_t swr_yellow(void) { return T == &dt_themes[2] ? DT_RGB(170, 110, 0) : DT_RGB(255, 208, 0); }
 static dt_color_t swr_red(void) { return T == &dt_themes[2] ? DT_RGB(196, 30, 30) : DT_RGB(255, 82, 70); }
 // The colour for a verdict on swr: green when good, else mid or hi as the theme has always had them
@@ -483,7 +498,8 @@ static void build_list(const dt_model_t *m, int row_h) {
 #else
       if (it->value_warn >= 2) {
 #endif
-        static const dt_color_t ck[DT_THEME_COUNT][4] = {     // [theme][good, okay, not effective, not rated]
+        // The DT variants share DT's verdict colours so "okay" stays distinct from "not effective".
+        static const dt_color_t ck[DT_BASE_THEMES][4] = {     // [theme][good, okay, not effective, not rated]
           { DT_RGB(46, 224, 127),  DT_RGB(255, 208, 0),  DT_RGB(255, 82, 70),  DT_RGB(255, 158, 27) },
           { DT_RGB(255, 138, 112), DT_RGB(200, 70, 58),  DT_RGB(150, 52, 43),  DT_RGB(255, 106, 85) },
           { DT_RGB(11, 122, 59),   DT_RGB(170, 110, 0),  DT_RGB(196, 30, 30),  DT_RGB(184, 80, 0) },
@@ -491,7 +507,7 @@ static void build_list(const dt_model_t *m, int row_h) {
           { DT_RGB(77, 163, 255),  DT_RGB(240, 228, 66), DT_RGB(235, 100, 20), DT_RGB(214, 130, 180) },
         };
         int th = (int)(T - dt_themes);
-        vc = ck[th < DT_THEME_COUNT ? th : 0][it->value_warn == 4 ? 0 : it->value_warn == 2 ? 1 : it->value_warn == 3 ? 2 : 3];
+        vc = ck[th < DT_BASE_THEMES ? th : 0][it->value_warn == 4 ? 0 : it->value_warn == 2 ? 1 : it->value_warn == 3 ? 2 : 3];
       }
 #endif
 #ifdef DT_SWR_COLORS

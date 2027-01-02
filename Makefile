@@ -268,6 +268,9 @@ else
  UDEFS = -DARM_MATH_CM0 -DVERSION=\"$(VERSION)\" 
 endif
 ifeq ($(TARGET),F303)
+ifeq ($(COLOR_THEMES),1)
+ UDEFS += -DDT_COLOR_THEMES
+endif
 # DipStick 2.0: the H4 firmware is in two parts, with the stock firmware's first calibration
 # slot between them (NANOVNA_STM32_F303/STM32F303xC.ld). Every build gets a number, which both
 # parts carry and part A checks at start-up (ui.c). SOURCE_DATE_EPOCH fixes it for a

@@ -1058,6 +1058,7 @@ static void touch_position(int *x, int *y) {
   *y = LCD_HEIGHT - 1 - px;
 }
 
+static uint16_t panel_accent(void);
 static void cross(int x, int y, uint16_t c) { fill(x - 24, y - 2, 49, 5, c); fill(x - 2, y - 24, 5, 49, c); }
 // Three targets: top left, top right, bottom left. Any key skips (touch stays off until it is done).
 static void ui_touch_cal_exec(void) {
@@ -1069,8 +1070,10 @@ static void ui_touch_cal_exec(void) {
   lcd_set_orient(0);
 #endif
   fill(0, 0, LCD_W, LCD_H, C_BG);
-  text(LCD_W / 2, 300, &dt_font_big, C_ACCENT, C_BG, 1, "Touch calibration");
-  text(LCD_W / 2, 350, &dt_font_body, C_TEXT, C_BG, 1, "Touch the centre of each yellow cross");
+  uint16_t accent = panel_accent();
+  text(LCD_W / 2, 300, &dt_font_big, accent, C_BG, 1, "Touch calibration");
+  text(LCD_W / 2, 350, &dt_font_body, C_TEXT, C_BG, 1,
+       accent == C_ACCENT ? "Touch the centre of each yellow cross" : "Touch the centre of each cross");
   text(LCD_W / 2, 380, &dt_font_body, C_TEXT, C_BG, 1, "with a fingernail or stylus.");
   text(LCD_W / 2, 430, &dt_font_body, C_MUTED, C_BG, 1, "Any key: skip (keys still work everything)");
   while (buttons()) chThdSleepMilliseconds(10);
@@ -1082,7 +1085,7 @@ static void ui_touch_cal_exec(void) {
     chThdSleepMilliseconds(150);
   }
   for (int s = 0; s < 3; s++) {
-    cross(tx[s], ty[s], C_ACCENT);
+    cross(tx[s], ty[s], accent);
     int held = 0, x = 0, y = 0, sx = 0, sy = 0;
     while (held < 8) {
       if (buttons()) { while (buttons()) chThdSleepMilliseconds(10); goto out; }
@@ -1144,6 +1147,15 @@ void dt_ui_enter(void);
 #endif
 #include "../vna_modules/dt_analyzer.c"
 #include "../vna_modules/dt_ui.c"
+
+// Startup and touch calibration draw directly to the panel, outside dt_screen_build.
+static uint16_t panel_accent(void) {
+#ifdef DT_COLOR_THEMES
+  if (DT_THEME_IDX >= DT_BASE_THEMES) return dt_themes[DT_THEME_IDX].accent;
+#endif
+  return C_ACCENT;
+}
+
 #ifdef DT_S21
 // Loss / Gain (the live chart), Filter Check and Choke Check with its JIG steps
 static bool sweep_wants_s21(void) {
@@ -1341,7 +1353,10 @@ int main(void) {
 #else
   if (!xtal) stop("Clock crystal not running", "DipStick cannot measure without it.");
 #endif
-  text(LCD_W / 2, 380, &dt_font_big, C_ACCENT, C_BG, 1, "DipStick");
+#ifdef DT_COLOR_THEMES
+  config_load();                          // the splash already uses the saved accent
+#endif
+  text(LCD_W / 2, 380, &dt_font_big, panel_accent(), C_BG, 1, "DipStick");
   int rf = rf_init();
   if (!(rf & RF_ADC_RUNNING)) stop("Receiver sampling did not start", "Please report this.");
 #ifdef DT_FV3                               // never run on a real unit: say what was found, for reports
@@ -1376,7 +1391,9 @@ int main(void) {
   }
 #endif
 
+#ifndef DT_COLOR_THEMES
   config_load();
+#endif
 #ifdef DT_DEEPVNA
   journal_replay(); // recover a committed save before loading any calibration
   if (journal_pending >= 0) {
@@ -1391,7 +1408,7 @@ int main(void) {
     // to flash here; a setting changed afterwards is saved as usual.
     config._brightness = 100;
     DT_CFG_FLAGS_RAW &= (uint8_t)~0x01;     // DT_FLAG_ROT_ALT: screen the usual way up
-    text(LCD_W / 2, 440, &dt_font_body, C_ACCENT, C_BG, 1, "Safe start");
+    text(LCD_W / 2, 440, &dt_font_body, panel_accent(), C_BG, 1, "Safe start");
     text(LCD_W / 2, 466, &dt_font_body, C_TEXT, C_BG, 1, "Full brightness, screen upright.");
     text(LCD_W / 2, 492, &dt_font_body, C_MUTED, C_BG, 1, "Let go of the key.");
     for (int n = 0; n < 1000 && (buttons() & BTN_LEFT); n++) delay_ms(10);

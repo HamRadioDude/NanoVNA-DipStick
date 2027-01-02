@@ -9,6 +9,9 @@ CC      = arm-none-eabi-gcc
 OBJCOPY = arm-none-eabi-objcopy
 SIZE    = arm-none-eabi-size
 DEFS    = -DDT_V2 -DDT_FV2 -DDT_SCALE2=3
+ifeq ($(COLOR_THEMES),1)
+DEFS += -DDT_COLOR_THEMES
+endif
 BOARD   = FV2
 LD      = link.ld
 ifeq ($(REVC),1)

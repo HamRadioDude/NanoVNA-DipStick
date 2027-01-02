@@ -39,6 +39,9 @@ endif
 CONFIG  = -DDT_V2 -DDT_HOST_PORT_ARROW $(PANEL) $(DT_FEATURES) \
           -DSWEEP_POINTS_MAX=201 -DSAVEAREA_MAX=5 -DSAVEAREA_BYTES_CFG=12288 -DAPP_FLASH_END=0x08030000
 
+ifeq ($(COLOR_THEMES),1)
+CONFIG += -DDT_COLOR_THEMES
+endif
 ARCH    = -mcpu=cortex-m4 -mthumb -msoft-float
 # Built for size throughout. Timed on a real SAA-2N, a sweep takes the same time as with -O2:
 # the hardware sets the pace, not the CPU. OPT=-O2 builds it the old way.

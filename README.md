@@ -475,6 +475,11 @@ Each is its maker's own build, with its own version numbers.
 - **Five themes**: DT (black and yellow), Night red, Daylight, Phosphor green,
   Colorblind-safe. Plus brightness, screen orientation, jog direction, touch
   calibration, generator chip and firmware update mode in Settings.
+  For two extra accents on the H4 and the ports that share its screens,
+  add `COLOR_THEMES=1` to a clean build (for example,
+  `make -B -C NANOVNA_F_V2 COLOR_THEMES=1`). Settings > Theme then offers
+  DT BLUE and DT RED after CB SAFE. Both keep DT's warning colours.
+  The five original selections keep their saved numbers. Lite uses its own screens.
 - Warns when nothing is connected, when the response is flat (dummy load or
   lossy coax), and when there is no calibration.
 - A small easter egg, hidden on the About screen.

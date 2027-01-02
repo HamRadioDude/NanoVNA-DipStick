@@ -52,7 +52,13 @@ typedef struct {
              on_accent, good, warn, trace_color, band_fill, two_line;
 } dt_theme_t;
 
-#define DT_THEME_COUNT 5
+// The low nibble of the saved theme byte holds these indices. Append new themes.
+#define DT_BASE_THEMES 5
+#ifdef DT_COLOR_THEMES
+#define DT_THEME_COUNT (DT_BASE_THEMES + 2)
+#else
+#define DT_THEME_COUNT DT_BASE_THEMES
+#endif
 extern const dt_theme_t dt_themes[DT_THEME_COUNT];
 
 enum {

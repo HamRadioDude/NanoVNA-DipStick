@@ -571,6 +571,30 @@ static void keyl(const char *label) {
   tap(x, DT_KEYS_Y + 16);
 }
 static void row(int i, int row_h) { tap(160, DT_STATUS_H + i * row_h + row_h / 2); }
+#ifdef DT_COLOR_THEMES
+static void color_themes(void) {
+  static const char *names[] = {"DT", "NIGHT", "DAY", "PHOSPHOR", "CB SAFE", "DT BLUE", "DT RED"};
+  _Static_assert(DT_THEME_COUNT == sizeof names / sizeof names[0], "theme names");
+  DT_CFG_THEME = 0x20;                 // the cable type shares this byte
+  dt_go(V_SETTINGS, S_THEME);
+  for (int i = 0; i < DT_THEME_COUNT; i++) {
+    dt_render();
+    expect("saved theme index", M.theme == i && !strcmp(M.items[S_THEME].value, names[i]));
+    expect("settings fit", !dt_gfx_overflow());
+    if (i >= DT_BASE_THEMES) {
+      const dt_theme_t *t = &dt_themes[i];
+      expect("DT accent and trace", t->accent == (i == 5 ? DT_RGB(56,168,255) : DT_RGB(255,76,76)) &&
+             t->trace_color == t->accent && t->accent_text == t->accent);
+      expect("DT verdict colours", t->good == dt_themes[0].good && t->warn == dt_themes[0].warn);
+      shot(i == 5 ? "color_blue" : "color_red");
+    }
+    int saves = config_saves;
+    push();
+    expect("theme saved without changing cable", config_saves > saves && DT_CFG_THEME == (0x20 | ((i + 1) % DT_THEME_COUNT)));
+  }
+}
+#endif
+
 static int list_row_h(void) {    // as build_list() lays a settings-style list out
   dt_build_model();
   return M.n_items * DT_LIST_ROW_H > DT_KEYS_Y - DT_STATUS_H ? (DT_KEYS_Y - DT_STATUS_H) / M.n_items : DT_LIST_ROW_H;
@@ -747,6 +771,9 @@ static int dt_sim_v2(void) {
 #endif
   help_pages();
 
+#ifdef DT_COLOR_THEMES
+  color_themes();
+#endif
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 }
@@ -1213,6 +1240,9 @@ static int dt_sim_fv2(void) {
   fv2_callsign();
   pc_mode();
 
+#ifdef DT_COLOR_THEMES
+  color_themes();
+#endif
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 }
@@ -1776,7 +1806,7 @@ int main(int argc, char **argv) {
   printf("10. Settings\n");
   dt_go(V_MENU, M_SETTINGS); push(); expect_view(V_SETTINGS, 0); shot("settings");
   int saves = config_saves; push(); expect("theme changed and saved", DT_CFG_THEME == 1 && config_saves > saves);
-  for (int i = 0; i < 4; i++) push();
+  for (int i = 1; i < DT_THEME_COUNT; i++) push();
   expect("theme cycles back", DT_CFG_THEME == 0);
   jog(1); push(); expect("brightness 70 -> 75", config._brightness == 75 && brightness_set == 75);
   push(); push(); expect("brightness 100 -> 25 wraps", config._brightness == 25); push(); push(); push();
@@ -3393,7 +3423,8 @@ int main(int argc, char **argv) {
     expect(b, (U.ck_bad >> 11 & 1) && !(U.ck_bad & 0x1ff) && M.items[11].value_warn && !M.items[11].stars && M.note && strstr(M.note, "2m: the leads upset this"));
     dt_render(); expect("it fits", !dt_gfx_overflow()); shot("choke_jig_long");
     for (int th = 1; th < DT_THEME_COUNT; th++) {          // the four ratings in every theme
-      static const char *tn[] = {"", "choke_theme_night", "choke_theme_day", "choke_theme_phosphor", "choke_theme_cb"};
+      static const char *tn[] = {"", "choke_theme_night", "choke_theme_day", "choke_theme_phosphor", "choke_theme_cb",
+                                "choke_theme_blue", "choke_theme_red"};
       DT_CFG_THEME = (DT_CFG_THEME & 0xF0) | th; dt_build_model(); dt_render(); expect("it fits", !dt_gfx_overflow()); shot(tn[th]);
     }
     DT_CFG_THEME &= 0xF0; dt_build_model();
@@ -3667,6 +3698,9 @@ int main(int argc, char **argv) {
   }
 #endif
   fails += golden_finish(argc, argv);
+#ifdef DT_COLOR_THEMES
+  color_themes();
+#endif
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 #endif
