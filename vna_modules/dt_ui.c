@@ -50,6 +50,9 @@ void lcd_set_flip(bool flip);
 enum { V_MENU, V_CHECK, V_MULTI, V_GROUPS, V_BANDS, V_CAL_SETUP, V_CAL_STEP, V_CAL_DONE, V_SETTINGS, V_ABOUT, V_SAVED, V_TUNE, V_KEYPAD, V_CHART, V_CABLE, V_HELP, V_CABLE_TBL, V_COAXT, V_ADV,
        V_CUSTOM,     // V_CUSTOM: BANDS > Custom range (only with DT_CUSTOM_RANGE)
        V_FILTER, V_CHOKE,   // Filter Check and Choke Check on PORT 2 (only with DT_S21)
+#ifdef DT_LMR
+       V_LMR,
+#endif
        V_PC };       // V_PC: a program on the computer is using the unit (the F V2 USB console)
 
 // Main menu entries
@@ -95,6 +98,10 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
                                   // 4" V2_2, which builds the 2.0 features (NANOVNA_V2/Makefile DT_FEATURES)
 #endif
 #define DT_FV2_VERSION "V2.0-test8"    // the NanoVNA-F V2 Rev.D: DipStick 2.0 (the same number is in NANOVNA_F_V2/Makefile)
+#ifdef DT_LMR
+#undef DT_FV2_VERSION
+#define DT_FV2_VERSION "LMR 1.0-t1"
+#endif
 #if defined(DT_FV2)
 #if defined(DT_DEEPVNA)           // DeepVNA 101: its own version number (the same number is in NANOVNA_F_V2/Makefile)
 #undef DT_FV2_VERSION
@@ -576,7 +583,12 @@ _Static_assert(DT_RESULTS_SIZE <= sizeof spi_buffer, "spi_buffer holds the page 
 // It takes the second for the end of the saved list, so it shows the results before that one.
 #define DT_BAND_CFG_CUSTOM   31
 #define DT_SAVED_BAND_CUSTOM 0xFE
+#ifdef DT_LMR
+#define DT_BAND_CFG_NAMED 30
+#define dt_band_cfg(b) ((b) == DT_BAND_CUSTOM && lmr_active >= 0 ? DT_BAND_CFG_NAMED : (b) == DT_BAND_CUSTOM ? DT_BAND_CFG_CUSTOM : (b) + 1)
+#else
 #define dt_band_cfg(b)       ((b) == DT_BAND_CUSTOM ? DT_BAND_CFG_CUSTOM : (b) + 1)
+#endif
 #define dt_saved_band(b)     ((b) == DT_BAND_CUSTOM ? DT_SAVED_BAND_CUSTOM : (b))
 #define dt_saved_index(r)    ((r)->band == DT_SAVED_BAND_CUSTOM ? DT_BAND_CUSTOM : (r)->band)
 #define dt_saved_band_ok(r)  ((r)->band < DT_BAND_COUNT || (r)->band == DT_SAVED_BAND_CUSTOM)
@@ -653,6 +665,9 @@ static void dt_custom_load(void) {
 }
 // Make lo..hi the custom range and keep it (one flash write, none if it is the same range)
 static void dt_custom_set(freq_t lo, freq_t hi) {
+#ifdef DT_LMR
+  lmr_use(-1);
+#endif
   if (lo == dt_custom_lo && hi == dt_custom_hi) return;
   dt_custom_lo = lo; dt_custom_hi = hi;
   dt_saved_image(-1);
@@ -854,6 +869,9 @@ static void __attribute__((noinline)) dt_res_find(int k) {
   dt_at_freq(M.res_f, &M.res_swr, &M.res_r, &x);              // the nearest point's
 }
 #endif
+#ifdef DT_LMR
+#include "../NANOVNA_F_V2/lmr_ui.h"
+#endif
 static void dt_build_model(void) {
   memset(&M, 0, sizeof M);
   M.theme = DT_THEME_IDX;
@@ -862,6 +880,9 @@ static void dt_build_model(void) {
   M.sel = U.sel;
   M.z75 = (DT_CFG_FLAGS & DT_FLAG_Z75) != 0;
   M.help = dt_help_text(U.view) != NULL;
+#ifdef DT_LMR
+  if (U.view == V_LMR) { lmr_model(); return; }
+#endif
   switch (U.view) {
   case V_HELP:
     M.screen = DT_SCR_HELP; M.title = "HELP";
@@ -1048,6 +1069,11 @@ static void dt_build_model(void) {
       M.n_items = DT_GROUPS + 1;
       M.note = "Pick a group, then a band, or type a range of your own. Bands without a calibration go straight to the calibration steps."; }
 #endif
+#ifdef DT_LMR
+    M.items[LMR_GROUP].label = "Custom Bands";
+    M.items[LMR_GROUP].value = "Named ranges";
+    M.n_items = LMR_GROUP_COUNT;
+#endif
     dt_set_keys(dt_band >= 0 ? "BACK" : "MENU", "UP", "DOWN", "SELECT");
     break;
   case V_BANDS: {
@@ -1165,7 +1191,11 @@ static void dt_build_model(void) {
         last = b;
       }
 #ifdef DT_CUSTOM_RANGE
+#ifdef DT_LMR
+    if (dt_band_hi(DT_BAND_CUSTOM) && dt_band_lo(DT_BAND_CUSTOM) >= cal_frequency0 && dt_band_hi(DT_BAND_CUSTOM) <= cal_frequency1) {   // the typed range is ready too
+#else
     if (dt_custom_hi && dt_custom_lo >= cal_frequency0 && dt_custom_hi <= cal_frequency1) {   // the typed range is ready too
+#endif
       if (M.cal_band_n < 12) M.cal_band_list[M.cal_band_n++] = dt_bands[DT_BAND_CUSTOM].name;
       if (first < 0) first = last = DT_BAND_CUSTOM;
     }
@@ -1280,6 +1310,11 @@ static void dt_build_model(void) {
     M.uncal = U.tune_cal < 0;
     for (int b = 0; b < DT_BAND_COUNT; b++)
       if (U.tune_f >= dt_band_lo(b) && U.tune_f <= dt_band_hi(b)) { M.band = dt_bands[b].name; break; }
+#ifdef DT_LMR
+    // Keep the selected custom name inside its range, even on a built-in band (see #381).
+    if (dt_band == DT_BAND_CUSTOM && lmr_active >= 0 &&
+        U.tune_f >= dt_band_lo(dt_band) && U.tune_f <= dt_band_hi(dt_band)) M.band = lmr_label;
+#endif
     M.tune_f = U.tune_f; M.tune_step = dt_tune_steps[U.tune_step];
     if (U.tune_have) {
       M.flags = DTM_VALID | (U.tune_swr > 50.0f || U.tune_swr != U.tune_swr ? DTM_OPEN : 0);
@@ -1559,6 +1594,9 @@ static void dt_build_model(void) {
 #ifdef DT_CUSTOM_RANGE
     if (U.kp_target >= 2) {                        // Custom range: its start or its end
       M.title = U.kp_target == 2 ? "ENTER START" : "ENTER END";
+#ifdef DT_LMR
+      if (U.kp_target > LMR_KP) M.title = U.kp_target == LMR_KP + 1 ? "ENTER START" : U.kp_target == LMR_KP + 2 ? "ENTER STOP" : "ENTER TARGET";
+#endif
       dt_set_keys("BACK", "kHz", "MHz", NULL);
     }
 #endif
@@ -1600,6 +1638,10 @@ static void dt_build_model(void) {
     for (int i = 0; i < n; i++) {
       const dt_saved_t *r = &DT_SAVED_AREA[i];
       char *p = lbl[i]; *p++ = '#'; p = dt_fmt_uint(p, r->seq); *p++ = ' '; *p++ = ' ';
+#ifdef DT_LMR
+      if (dt_saved_index(r) == DT_BAND_CUSTOM) strcpy(p, "Custom");
+      else
+#endif
       strcpy(p, dt_bands[dt_saved_index(r)].name);
       M.items[i].label = lbl[i];
       dt_saved_text(dt_multi_txt[i], r);
@@ -1757,6 +1799,10 @@ void dt_ui_start(void) {
   U.cab_loss_hf = U.cab_loss_vhf = U.cab_loss_band = -1; U.cab_band = -1;   // Cable Check: nothing measured yet (0 is 160m)
   dt_itu_apply(dt_itu_load());                     // band edges + MODE table for the saved region
 #ifdef DT_CUSTOM_RANGE
+#ifdef DT_LMR
+  lmr_load();
+  lmr_use(DT_BAND_NUM == DT_BAND_CFG_NAMED ? lmr_book.selected : -1);
+#endif
   dt_custom_load();                                // the custom range, if one was kept
 #endif
   // Once: bring over calibrations from the stock layout (factory or DipStick 0.6)
@@ -1775,6 +1821,10 @@ void dt_ui_start(void) {
   // Power up on the last band used, if its calibration is still there
   int b = (int)DT_BAND_NUM - 1;
 #ifdef DT_CUSTOM_RANGE
+#ifdef DT_LMR
+  if (lmr_active >= 0) b = DT_BAND_CUSTOM;
+  else
+#endif
   if (b >= DT_BAND_COUNT) b = DT_BAND_NUM == DT_BAND_CFG_CUSTOM ? DT_BAND_CUSTOM : -1;
 #endif
   if (b >= 0 && b < DT_BANDS_ALL && dt_band_cal_slot(b) >= 0) {
@@ -2716,7 +2766,12 @@ static int dt_list_len(void) {
     case V_CHOKE:     return U.multi_n;
 #endif
 #ifdef DT_CUSTOM_RANGE
+#ifdef DT_LMR
+    case V_LMR:       return lmr_rows();
+    case V_GROUPS:    return LMR_GROUP_COUNT;
+#else
     case V_GROUPS:    return DT_GROUPS + 1;        // and Custom range
+#endif
     case V_CUSTOM:    return 3;
 #else
     case V_GROUPS:    return DT_GROUPS;
@@ -2798,6 +2853,10 @@ static void dt_cal_cancel(void) {
 #endif
 static void dt_open_check(void);
 static void dt_back(void) {
+#ifdef DT_LMR
+  if (U.view == V_LMR) { lmr_key(0); return; }
+  if (U.view == V_KEYPAD && U.kp_target > LMR_KP) { lmr_go(LMR_EDIT, U.kp_target - LMR_KP); return; }
+#endif
   switch (U.view) {
     // Through dt_open_check(): Calibrate (or a band sent there for want of one) leaves another
     // range swept, and Antenna Check must not show it under this band's name. With no band
@@ -3031,6 +3090,9 @@ static void dt_tune_open(void) {
   U.tune_step = f >= 100000000 ? 3 : 2;            // 100 kHz on VHF and up, else 10 kHz
   freq_t st = dt_tune_steps[U.tune_step];
   U.tune_f = (f + st / 2) / st * st;
+#ifdef DT_LMR
+  if (dt_band == DT_BAND_CUSTOM && lmr_active >= 0) U.tune_f = dt_target_freq;
+#endif
   dt_enter();
   dt_tune_reset();
   dt_tune_apply();
@@ -3130,6 +3192,9 @@ static void dt_goto_freq(freq_t f) {
 
 static void dt_kp_enter(uint32_t unit) {
   freq_t f = dt_kp_value(unit);
+#ifdef DT_LMR
+  if (U.kp_target > LMR_KP) { lmr_number(f); return; }
+#endif
 #ifdef DT_CUSTOM_RANGE
   if (U.kp_target >= 2) {                          // Custom range: its start (2) or its end (3)
     uint8_t row = (uint8_t)(U.kp_target - 2);
@@ -3227,6 +3292,10 @@ static void dt_touch_calibrate(void) {
 }
 
 static void dt_select(void) {
+#ifdef DT_LMR
+  if (U.view == V_LMR) { lmr_select(); return; }
+  if (U.view == V_GROUPS && U.sel == LMR_GROUP) { lmr_list(0); return; }
+#endif
   switch (U.view) {
   case V_HELP: dt_back(); break;
   case V_CABLE_TBL: dt_back(); break;
@@ -3377,6 +3446,12 @@ static bool dt_jog_sets_value(void) {
 }
 
 static void dt_move(int dir) {
+#ifdef DT_LMR
+  if (U.view == V_LMR && L.page == LMR_TYPE) {
+    int n = sizeof DT_LMR_CHARS - 1;
+    U.sel = (U.sel + n + dir) % n; U.dirty = true; return;
+  }
+#endif
   if (U.view == V_TUNE) { dt_tune_move(dir); return; }
   if (U.view == V_COAXT) {                         // jog sets the real length
     if (U.cx_step != 0) return;
@@ -3438,6 +3513,9 @@ static void dt_move(int dir) {
 
 // Soft key k pressed on the current view
 static void dt_key(int k) {
+#ifdef DT_LMR
+  if (U.view == V_LMR) { lmr_key(k); return; }
+#endif
   switch (U.view) {
   case V_CHECK:                                    // MENU, down, BAND or CLEAR, up, SAVE or CAL
 #ifdef DT_DEEPVNA
@@ -3677,6 +3755,13 @@ static void dt_help_open(void) {
 static void dt_touch(int lx, int ly) {
   int x, y;
   dt_touch_to_portrait(lx, ly, &x, &y);
+#ifdef DT_LMR
+  if (U.view == V_LMR && L.page == LMR_TYPE && y >= DT_LMR_TOP && y < DT_KEYS_Y) {
+    int i = (y - DT_LMR_TOP) / DT_LMR_ROW * DT_LMR_COLS + x * DT_LMR_COLS / DT_W;
+    if (i >= 0 && i < (int)sizeof DT_LMR_CHARS - 1) { U.sel = i; lmr_select(); }
+    return;
+  }
+#endif
 #if DT_SMALL
   // 2.8": half the bar is too short for a long title; its "?" sits past the middle
   if (y < DT_STATUS_H) {

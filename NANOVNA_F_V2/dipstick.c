@@ -239,6 +239,10 @@ static uint32_t checksum(const void *p, uint32_t len) {
   return v;
 }
 
+#ifdef DT_LMR
+#include "lmr_store.h"
+#endif
+
 static int config_save(void) {
   config.magic = FV2_MAGIC;
   config.checksum = checksum(&config, offsetof(config_t, checksum));
@@ -1225,6 +1229,7 @@ _Static_assert(sizeof dt_osl_mem.kept == 2 * 201 * 2 * sizeof(float), "the conso
 static void pc_command_seen(void) { dt_pc_command(sh_line); }
 #endif
 
+#ifndef DT_HOST_TEST
 static void drive_sector(uint32_t sector, uint8_t *buf) { spi_flash_read(sector * 512u, buf, 512); }
 
 //------------------------------------------------------------------------------
@@ -1455,3 +1460,4 @@ int main(void) {
     if (dt_ui_draw(redraw_request)) redraw_request = 0;
   }
 }
+#endif // !DT_HOST_TEST

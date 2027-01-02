@@ -69,6 +69,13 @@ enum {
   DT_SCR_HELP,         // help text for a screen (note), paragraphs split by '\n'
   DT_SCR_COAXT,        // Coax Test: length, open, short, Z0 and VF
   DT_SCR_FILTER,       // Filter Check: what the filter between the ports passes and blocks (DT_S21)
+#ifdef DT_LMR
+  DT_SCR_LMR_NAME,
+#define DT_LMR_CHARS "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -./+#"
+#define DT_LMR_TOP 76
+#define DT_LMR_ROW 52
+#define DT_LMR_COLS 6
+#endif
   DT_SCR_PC,           // a program on the computer is using the VNA (F V2 USB console)
 };
 

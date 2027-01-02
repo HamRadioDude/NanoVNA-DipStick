@@ -457,7 +457,14 @@ static void build_list(const dt_model_t *m, int row_h) {
       continue;
     }
 #endif
+#ifdef DT_LMR
+    const dt_font_t *label = &dt_font_big;
+    if (it->value && x + dt_text_width(label, it->label) + 8 + dt_text_width(&dt_font_small, it->value) > DT_W - 30)
+      label = &dt_font_small;
+    dt_text(x, y + (row_h - label->height) / 2, label, sel ? T->accent_text : T->text, DT_LEFT, it->label);
+#else
     dt_text(x, y + (row_h - dt_font_big.height) / 2, &dt_font_big, sel ? T->accent_text : T->text, DT_LEFT, it->label);
+#endif
     int r = DT_W - 14;
     if (sel) { tri_right(r - 4, y + row_h / 2, 6, T->accent_text); r -= 16; }
 #if DT_SMALL
@@ -2173,6 +2180,18 @@ static void build_coaxt(const dt_model_t *m) {
 }
 
 //------------------------------------------------------------------------------
+#ifdef DT_LMR
+static void build_lmr_name(const dt_model_t *m) {
+  dt_text(16, 34, &dt_font_body, T->text, DT_LEFT, m->note[0] ? m->note : "Tap letters");
+  dt_text(DT_W - 12, 36, &dt_font_small, T->muted, DT_RIGHT, "10 max");
+  for (int i = 0; DT_LMR_CHARS[i]; i++) {
+    int x = i % DT_LMR_COLS * DT_W / DT_LMR_COLS, y = DT_LMR_TOP + i / DT_LMR_COLS * DT_LMR_ROW;
+    char s[] = {DT_LMR_CHARS[i], 0};
+    dt_rect(x + 2, y + 2, DT_W / DT_LMR_COLS - 4, DT_LMR_ROW - 4, i == m->sel ? T->accent : T->band_fill);
+    dt_text(x + DT_W / DT_LMR_COLS / 2, y + 16, &dt_font_body, i == m->sel ? T->on_accent : T->text, DT_CENTER, *s == ' ' ? "SP" : dt_strdup(s));
+  }
+}
+#endif
 void dt_screen_build(const dt_model_t *m) {
   T = &dt_themes[m->theme < DT_THEME_COUNT ? m->theme : 0];
   dt_gfx_begin(T->bg);
@@ -2181,6 +2200,9 @@ void dt_screen_build(const dt_model_t *m) {
     case DT_SCR_MENU:     status_bar(m); build_list(m, m->n_items > 10 ? DT_CHOKE_ROW_H : DT_MENU_ROW_H); build_owner(m); soft_keys(m); break;
 #else
     case DT_SCR_MENU:     status_bar(m); build_list(m, DT_MENU_ROW_H); build_owner(m); soft_keys(m); break;
+#endif
+#ifdef DT_LMR
+    case DT_SCR_LMR_NAME: status_bar(m); build_lmr_name(m); soft_keys(m); break;
 #endif
     case DT_SCR_LIST:     status_bar(m); build_list(m, DT_LIST_ROW_H); soft_keys(m); break;
     case DT_SCR_CHECK:    status_bar(m); build_check(m); soft_keys(m); break;

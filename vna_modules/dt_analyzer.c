@@ -22,6 +22,15 @@
 // Band presets (ITU Region 2 / US base edges). Menu groups: see DT_BAND_* in
 // nanovna.h. Region 1/3 edges come from dt_edge_ov via dt_band_lo/hi.
 //------------------------------------------------------------------------------
+#ifdef DT_LMR
+// A named band borrows the Custom measurement path, leaving the old Custom range intact.
+static int lmr_active = -1;
+static char lmr_label[LMR_NAME + 1] = "Custom";
+static void lmr_use(int id) {
+  lmr_active = id;
+  strcpy(lmr_label, id < 0 ? "Custom" : lmr_book.band[id].name);
+}
+#endif
 const dt_band_t dt_bands[DT_BANDS_ALL] = {
   {  1800000,   2000000, "160m"},
   {  3500000,   4000000, "80m" },
@@ -59,7 +68,11 @@ const dt_band_t dt_bands[DT_BANDS_ALL] = {
 #endif
 #ifdef DT_CUSTOM_RANGE
   // The range the user typed (DT_BAND_CUSTOM). Its edges are dt_custom_lo and dt_custom_hi.
+#ifdef DT_LMR
+  {0, 0, lmr_label},
+#else
   {0, 0, "Custom"},
+#endif
 #endif
 };
 
@@ -208,6 +221,9 @@ static int dt_itu_table(void) {
 
 freq_t dt_band_lo(int b) {
 #ifdef DT_CUSTOM_RANGE
+#ifdef DT_LMR
+  if (b == DT_BAND_CUSTOM && lmr_active >= 0) return lmr_book.band[lmr_active].lo;
+#endif
   if (b == DT_BAND_CUSTOM) return dt_custom_lo;
 #endif
   if (b < 0 || b >= DT_BAND_COUNT) return 0;
@@ -219,6 +235,9 @@ freq_t dt_band_lo(int b) {
 
 freq_t dt_band_hi(int b) {
 #ifdef DT_CUSTOM_RANGE
+#ifdef DT_LMR
+  if (b == DT_BAND_CUSTOM && lmr_active >= 0) return lmr_book.band[lmr_active].hi;
+#endif
   if (b == DT_BAND_CUSTOM) return dt_custom_hi;
 #endif
   if (b < 0 || b >= DT_BAND_COUNT) return 0;
@@ -243,6 +262,9 @@ void dt_itu_apply(int region) {
 
 freq_t dt_mode_target(int band, int mode) {
   if (band < 0 || band >= DT_BANDS_ALL) return 0;
+#ifdef DT_LMR
+  if (band == DT_BAND_CUSTOM && lmr_active >= 0 && mode == DT_MODE_BAND) return lmr_book.band[lmr_active].target;
+#endif
   if (mode <= DT_MODE_BAND || mode >= DT_MODE_COUNT)
     return dt_band_center(band);
 #ifdef DT_CUSTOM_RANGE
@@ -786,7 +808,11 @@ float dt_coaxtest_z0(dt_cable_t *c) {
 int dt_band_cal_slot(int b) {
   if (b < 0 || b >= DT_BANDS_ALL) return -1;
 #ifdef DT_CUSTOM_RANGE
+#ifdef DT_LMR
+  if (b == DT_BAND_CUSTOM) return dt_band_hi(b) > dt_band_lo(b) ? dt_find_cal_slot(dt_band_lo(b), dt_band_hi(b)) : -1;
+#else
   if (b == DT_BAND_CUSTOM) return dt_custom_hi > dt_custom_lo ? dt_find_cal_slot(dt_custom_lo, dt_custom_hi) : -1;
+#endif
   // What dt_select_band() loads: a calibration that covers the whole view, half a band each side,
   // before one that covers the band alone. Without this the lists could name another calibration
   // than the one a band is measured with: one made for a custom range can cover a band's own edges
