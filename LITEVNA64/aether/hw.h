@@ -2,7 +2,11 @@
  * Copyright (C) 2026 the AetherSDR project. SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Register addresses from Artery's AT32F403A/407 Reference Manual (RM V2.06).
- * Board wiring as measured with the probe firmware (see NOTES.md). */
+ * Board wiring as measured with the probe firmware (see NOTES.md).
+ *
+ * Modified for DipStick LiteVNA-64 PC link: added declarations for raw USB
+ * RX/TX helpers (usb_rx_avail, usb_rx_peek, usb_rx_get, usb_tx_bytes) and
+ * console_poll(). */
 #pragma once
 #include <stdint.h>
 
@@ -125,6 +129,11 @@ void usb_report(void);
 void usb_reconnect(void);
 int  usb_enumerating(void);
 void usb_take_line(void);
+int  usb_rx_avail(void);
+int  usb_rx_peek(void);
+int  usb_rx_get(void);
+void usb_tx_bytes(const uint8_t *data, int n);
 
 /* console.c */
 void console_line(char *line);
+void console_poll(void);

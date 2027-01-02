@@ -27,6 +27,8 @@ int  lv_init(void);
 uint32_t lv_ms(void);                  /* milliseconds since power-on; also keeps USB and the watchdog served */
 void lv_sleep_ms(uint32_t ms);
 int  lv_usb_busy(void);                /* a computer is setting up the USB link: nothing may block for now */
+int  lv_usb_rx_pending(void);          /* bytes waiting from USB host (PC link or console) */
+int  lv_pc_active(void);               /* PC link owns the VNA right now (pause local screen sweeps) */
 
 /* Raw reflection at hz (test port / reference). 0 = good, > 0 = measured with
  * a warning (clipping, weak reference), < 0 = no reading (re, im are 0). */
@@ -37,6 +39,8 @@ int  lv_measure_s11(uint64_t hz, float *re, float *im);
 int  lv_measure_s11_s21(uint64_t hz, float *re, float *im, float *tre, float *tim);   /* PORT 2 as well: one IF segment more */
 void lv_sweep_begin(void);
 void lv_set_averaging(int n);          /* captures per point; 0 = by frequency */
+int  lv_get_txpower(void);             /* current MS5351M / MAX2871 output power (0..3) */
+void lv_set_txpower(int p);            /* 0..3: MS5351M / MAX2871 output power */
 
 void lv_lcd_rotation(int alt);         /* 0: ports on top, 1: turned half a turn */
 void lv_blit_swapped(int x, int y, int w, int h, uint16_t *px);   /* px: bytes swapped, as DipStick draws; changed in place */
@@ -62,3 +66,5 @@ void lv_bootloader(void);              /* restart in Zeenko's bootloader, ready 
 void dipstick_poll(void);              /* one turn of DipStick: draw, sweep, read the inputs */
 void dipstick_screenshot(void);
 void dipstick_erase_all(void);
+void dipstick_pc_sweep_begin(void);    /* snapshot valid calibration slots before a PC sweep */
+int  dipstick_pc_apply_cal(uint64_t hz, float s11[2], float s21[2]); /* 1 if calibrated, 0 if raw */

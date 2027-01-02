@@ -1,12 +1,13 @@
 /*
  * DipStick for the LiteVNA 64: the board, through AetherVNA's hardware layer.
  *
- * aether/ holds AetherVNA's files unchanged (github.com/aethersdr/AetherVNA):
- * start-up, clocks, watchdog and boot guard (main.c), USB console (usb.c),
- * synthesizers and coherent sampling (vna.c), the panel and touch controller
- * (lcd.c). Its main loop calls store_boot() once and ui_background() on every
- * turn: both are supplied here, so DipStick runs in the place of AetherVNA's
- * own screens.
+ * aether/ holds AetherVNA's files from github.com/aethersdr/AetherVNA:
+ * start-up, clocks, watchdog and boot guard (main.c), USB console (usb.c,
+ * extended with raw byte helpers, V2 VID/PID and Win11 CDC setup handling),
+ * synthesizers and coherent sampling (vna.c, with capture_s11_only), the panel
+ * and touch controller (lcd.c). Its main loop calls store_boot() once and
+ * ui_background() on every turn: both are supplied here, so DipStick runs in
+ * the place of AetherVNA's own screens.
  *
  * The flash routines follow AetherVNA's store.c (written from the AT32F403A
  * reference manual: unlock keys, sector erase, halfword programming); the
@@ -32,6 +33,7 @@ void lv_sleep_ms(uint32_t ms)
     while (lv_ms() - t0 < ms) ;
 }
 int lv_usb_busy(void) { return usb_enumerating(); }
+int lv_usb_rx_pending(void) { return usb_rx_avail() > 0; }
 
 /* ---------- start ---------- */
 #define MADCTL_UPRIGHT 0x48            /* MX + BGR: AetherVNA's landscape (0x28) turned a quarter turn */
@@ -56,6 +58,8 @@ int lv_init(void)
 _Static_assert(LV_WARN_CLIP == PF_CLIP && LV_WARN_WEAKREF == PF_LOWREF && LV_WARN_LOST == PF_MISSED, "board.h names the flags of aether/vna.h");
 void lv_sweep_begin(void) { vna_adc_init(); }
 void lv_set_averaging(int n) { sweep_cfg.avg = (uint8_t)n; }
+int  lv_get_txpower(void) { return sweep_cfg.txpower & 3; }
+void lv_set_txpower(int p) { vna_set_txpower(p); }
 
 /* The sign of the imaginary part. AetherVNA tunes its local oscillator one IF above the stimulus,
  * for both signal sources (aether/vna.c: "exactly IF_HZ above"), so the phase of what it samples

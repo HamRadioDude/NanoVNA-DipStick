@@ -1,16 +1,16 @@
 /* AetherVNA firmware: USB CDC-ACM console (polled), from the probe firmware.
  * Copyright (C) 2026 the AetherSDR project. SPDX-License-Identifier: GPL-3.0-or-later
  * Written from the AT32F403A reference manual (USBFS) and the USB 2.0 / CDC 1.2
- * specifications. A received line is held until the main loop takes it, so a
- * long command can keep servicing USB without commands nesting.
+ * specifications.
  *
- * Modified for DipStick LiteVNA-64 Windows 11 usbser.sys compatibility:
+ * Modified for DipStick LiteVNA-64 PC link & Windows 11 usbser.sys:
  *  - Handle GET_STATUS on interface/endpoint (0x81/0x82), GET_INTERFACE (0x81/10),
- *    CLEAR_FEATURE(ENDPOINT_HALT), and SET_FEATURE(ENDPOINT_HALT).
- *  - Reset EP0 transfer state on every SETUP and NAK EP0 TX before the
- *    SET_LINE_CODING OUT data stage.
- *  - Set CDC control bInterfaceProtocol = 0x00 (no AT commands) and extend the
- *    EP0 burst poll window to 5 ms / 50 ms. */
+ *    CLEAR_FEATURE(ENDPOINT_HALT), SET_FEATURE(ENDPOINT_HALT), clean EP0 state on
+ *    SETUP, bInterfaceProtocol=0, and 5 ms / 50 ms EP0 burst window.
+ *  - VID/PID changed to 0x04B4:0x0008 and USB strings set to "DipStick" /
+ *    "LiteVNA-64 DipStick" for NanoVNA-Saver / V2 tool compatibility.
+ *  - Raw binary RX ring buffer and usb_rx_avail()/usb_rx_peek()/usb_rx_get()/
+ *    usb_tx_bytes() helpers for dual-mode V2 binary + text console. */
 #include "hw.h"
 #define USB        0x40005C00
 #define USB_EPT(n)  REG(USB + 4 * (n))
@@ -28,7 +28,7 @@ static const uint16_t BUF_EP0_TX = 0x40, BUF_EP0_RX = 0x80, BUF_EP1_TX = 0xC0,
 
 static const uint8_t dev_desc[18] = {
     18, 1, 0x00, 0x02, 0x02, 0x00, 0x00, EP0_SIZE,
-    0x09, 0x12, 0x01, 0x00,                            /* VID 0x1209 (pid.codes), PID 0x0001 (test) */
+    0xB4, 0x04, 0x08, 0x00,                            /* VID 0x04B4, PID 0x0008 (LiteVNA-64 / S-A-A-2) */
     0x00, 0x01, 1, 2, 3, 1,
 };
 static const uint8_t cfg_desc[67] = {
@@ -43,7 +43,7 @@ static const uint8_t cfg_desc[67] = {
     7, 5, 0x02, 0x02, DATA_SIZE, 0, 0,                 /* EP2 OUT bulk */
     7, 5, 0x81, 0x02, DATA_SIZE, 0, 0,                 /* EP1 IN bulk */
 };
-static const char *const strings[] = { "AetherSDR", "AetherVNA" };
+static const char *const strings[] = { "DipStick", "LiteVNA-64 DipStick" };
 
 static uint8_t line_coding[7] = { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 };
 static const uint8_t *ep0_data; static uint16_t ep0_left; static uint8_t ep0_zlp;
@@ -141,6 +141,7 @@ static uint8_t sof_seen;
 /* Kept across a chip reset (.noinit), to see afterwards what the watchdog did. */
 static struct { uint32_t magic, sysresets, restarts_before; } usb_keep __attribute__((section(".noinit")));
 static uint8_t tx_ring[1024];   /* 4 KB before stage 17; output just waits on the host a little more */ static uint16_t tx_head, tx_tail; static uint8_t tx_busy, tx_last_full;
+static uint8_t rx_ring[256]; static uint16_t rx_head, rx_tail; static uint8_t rx_paused;
 
 static void configure_data_eps(void)
 {
@@ -148,13 +149,14 @@ static void configure_data_eps(void)
     ep_init(1, 0x0001, BUF_EP1_TX, 0, 0);              /* bulk IN */
     ep_set_tx(1, TX_NAK); tx_busy = 0; tx_last_full = 0;
     ep_init(2, 0x0002, 0, BUF_EP2_RX, 0x8400);         /* bulk OUT, 64 bytes */
+    rx_head = rx_tail = 0; rx_paused = 0;
     ep_set_rx(2, RX_VALID);
     ep_init(3, 0x0603, BUF_EP3_TX, 0, 0);              /* interrupt IN */
     ep_set_tx(3, TX_NAK);
     configured = 1;
 }
 
-static char rx_line[160]; static uint16_t rx_len; static volatile uint8_t line_ready;
+static uint16_t rx_free(void);
 
 static void handle_setup(void)
 {
@@ -189,7 +191,10 @@ static void handle_setup(void)
                 if (ep == 1) { tx_busy = 0; tx_last_full = 0; }
             } else {                                   /* OUT endpoint: clear DTOG_RX, re-arm RX */
                 USB_EPT(ep) = (r & EP_KEEP) | EP_CTR_RX | EP_CTR_TX | (r & 0x4000);
-                if (ep == 2) ep_set_rx(2, line_ready ? RX_NAK : RX_VALID);
+                if (ep == 2) {
+                    rx_paused = (rx_free() < DATA_SIZE);
+                    ep_set_rx(2, rx_paused ? RX_NAK : RX_VALID);
+                }
             }
         }
         ep0_send(0, 0, 0); return;
@@ -249,6 +254,19 @@ static void usb_clock_select(void)
 void usb_report(void);
 static void tx_kick(void);
 
+static uint16_t rx_free(void) { return (uint16_t)((rx_tail - rx_head - 1u) & (sizeof rx_ring - 1u)); }
+int usb_rx_avail(void) { return (int)((rx_head - rx_tail) & (sizeof rx_ring - 1u)); }
+int usb_rx_peek(void) { return rx_head == rx_tail ? -1 : (int)rx_ring[rx_tail]; }
+int usb_rx_get(void)
+{
+    if (rx_head == rx_tail) return -1;
+    uint8_t b = rx_ring[rx_tail];
+    rx_tail = (uint16_t)((rx_tail + 1u) & (sizeof rx_ring - 1u));
+    if (rx_paused && configured && rx_free() >= DATA_SIZE) { rx_paused = 0; ep_set_rx(2, RX_VALID); }
+    return (int)b;
+}
+void usb_tx_bytes(const uint8_t *data, int n) { while (n--) con_putc((char)*data++); }
+
 void con_putc(char c)
 {
     uint16_t n = (tx_head + 1) % sizeof tx_ring;
@@ -298,6 +316,7 @@ static void usb_restart(void)
     USB_INTSTS = 0;
     usb_reset();
     tx_head = tx_tail = 0; tx_busy = 0; tx_last_full = 0;
+    rx_head = rx_tail = 0; rx_paused = 0;
     usb_clock_select();
     USB_CFG = 0x0000;                                /* pull-up on: connect */
     n_restart++; restart_run++;
@@ -368,12 +387,13 @@ static void usb_poll_once(void)
         uint16_t n = BT(2, 3) & 0x3FF; uint8_t buf[DATA_SIZE];
         pma_read(BUF_EP2_RX, buf, n);
         for (uint16_t i = 0; i < n; i++) {
-            char c = buf[i];
-            if (line_ready) break;                       /* only while the previous line runs: dropped */
-            if (c == '\r' || c == '\n') { if (rx_len) { rx_line[rx_len] = 0; line_ready = 1; } }
-            else if (rx_len < sizeof rx_line - 1) rx_line[rx_len++] = c;
+            uint16_t next = (uint16_t)((rx_head + 1u) & (sizeof rx_ring - 1u));
+            if (next == rx_tail) break;
+            rx_ring[rx_head] = buf[i];
+            rx_head = next;
         }
-        if (!line_ready) ep_set_rx(2, RX_VALID);         /* else NAK until the line has run */
+        if (rx_free() >= DATA_SIZE) ep_set_rx(2, RX_VALID);
+        else rx_paused = 1;
     } else if (ep == 3 && (r & EP_CTR_TX)) {
         ep_clear(3, EP_CTR_TX);
     }
@@ -415,14 +435,10 @@ static void tx_kick(void)
     tx_busy = 1; ep_set_tx(1, TX_VALID);
 }
 
-/* Called from the main loop only: run a received line, then accept the next. */
+/* Called from the main loop only: run pending USB console / V2 protocol commands. */
 void usb_take_line(void)
 {
-    if (!line_ready) return;
-    console_line(rx_line);
-    con_puts("ch> ");
-    rx_len = 0; line_ready = 0;
-    ep_set_rx(2, RX_VALID);
+    console_poll();
 }
 
 void usb_init(void)
