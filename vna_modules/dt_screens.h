@@ -87,6 +87,8 @@ enum { DT_CHART_SWR = 0, DT_CHART_SMITH, DT_CHART_RX, DT_CHART_COUNT,
 
 #ifdef DT_DEEPVNA
 #define DT_LIST_MAX   14             // Settings has Units and Antenna trim too; its unlisted entries still need a row each
+#elif defined(DT_H4_PCLINK)
+#define DT_LIST_MAX   14             // the H4's Settings with the PC link and Serial speed rows
 #else
 #define DT_LIST_MAX   12
 #endif
