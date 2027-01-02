@@ -1084,7 +1084,7 @@ static void dt_build_model(void) {
 #ifdef DT_CAL_EVERYTHING
 #ifdef DT_V2
     M.items[3].label = "1 GHz to 3 GHz";
-    M.items[DT_CAL_WIDE].label = "1 MHz to 1 GHz (rough)";
+    M.items[DT_CAL_WIDE].label = "1 MHz-1 GHz (rough)";
     if (U.sel == DT_CAL_WIDE)
       M.note = "One rough calibration from 1 to 1000 MHz. DipStick uses it only where none of the others reaches, so custom ranges open without calibrating.";
 #else

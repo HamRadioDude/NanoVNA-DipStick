@@ -634,7 +634,7 @@ static int dt_sim_v2(void) {
 
   dt_go(V_CAL_SETUP, 0); dt_build_model(); shot("v2_cal_setup");
 #ifdef DT_CAL_EVERYTHING
-  expect("four ranges, the fourth 1 GHz to 3 GHz, then 1 MHz to 1 GHz", M.n_items == 5 && !strcmp(M.items[3].label, "1 GHz to 3 GHz") && !strcmp(M.items[4].label, "1 MHz to 1 GHz (rough)"));
+  expect("four ranges, the fourth 1 GHz to 3 GHz, then 1 MHz to 1 GHz", M.n_items == 5 && !strcmp(M.items[3].label, "1 GHz to 3 GHz") && !strcmp(M.items[4].label, "1 MHz-1 GHz (rough)"));
 #else
   expect("four ranges, the fourth 1 to 3 GHz", M.n_items == 4 && !strcmp(M.items[3].label, "1 to 3 GHz"));
 #endif
@@ -885,7 +885,12 @@ static int dt_sim_fv2(void) {
   printf("Calibrate\n");
   dt_go(V_CAL_SETUP, 0); dt_build_model();
 #ifdef DT_CAL_EVERYTHING
-  expect("four ranges, the fourth 1 GHz to 3 GHz, then 1 MHz to 1 GHz", M.n_items == 5 && !strcmp(M.items[3].label, "1 GHz to 3 GHz") && !strcmp(M.items[4].label, "1 MHz to 1 GHz (rough)"));
+  expect("four ranges, the fourth 1 GHz to 3 GHz, then 1 MHz to 1 GHz", M.n_items == 5 && !strcmp(M.items[3].label, "1 GHz to 3 GHz") && !strcmp(M.items[4].label, "1 MHz-1 GHz (rough)"));
+  { // Leave the gap between the label and span even when the selection arrow is present.
+    const dt_item_t *wide = &M.items[DT_CAL_WIDE];
+    expect("rough calibration label fits beside its span", 18 + dt_text_width(&dt_font_big, wide->label) + 8 +
+           dt_text_width(&dt_font_small, wide->value) <= DT_W - 30);
+  }
 #else
   expect("four ranges, the fourth 1 to 3 GHz", M.n_items == 4 && !strcmp(M.items[3].label, "1 to 3 GHz"));
 #endif
@@ -1016,7 +1021,7 @@ static int dt_sim_fv2(void) {
 #ifdef DT_CAL_EVERYTHING
   printf("Everything, in the sixth slot (Rev.D), and CLEAR\n");
   dt_go(V_CAL_SETUP, 0); dt_build_model();
-  expect("Calibrate: four ranges, Everything, This band only", M.n_items == 6 && !strcmp(M.items[4].label, "1 MHz to 1 GHz (rough)") && !strcmp(M.items[5].label, "This band only"));
+  expect("Calibrate: four ranges, Everything, This band only", M.n_items == 6 && !strcmp(M.items[4].label, "1 MHz-1 GHz (rough)") && !strcmp(M.items[5].label, "This band only"));
   expect("the ranges calibrated here are marked", M.items[0].value_good && M.items[3].value_good && !M.items[4].value_good);
   expect("...and the highlighted one can be cleared", M.keys[3] && !strcmp(M.keys[3], "CLEAR") && M.keys[4] && !strcmp(M.keys[4], "START"));
   dt_render(); expect("the Calibrate list with six rows fits", !dt_gfx_overflow()); snap("fv2_cal_setup_everything");
