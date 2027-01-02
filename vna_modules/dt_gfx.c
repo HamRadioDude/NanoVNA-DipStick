@@ -189,7 +189,11 @@ void dt_text(int x, int y, const dt_font_t *f, dt_color_t c, int align, const ch
 static uint16_t *band;          // current band buffer
 static int band_y, band_h;
 
+#ifdef DT_NATIVE_RGB565
+#define SWAP16(v) ((uint16_t)(v))
+#else
 #define SWAP16(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
+#endif
 
 static inline void put(int x, int y, dt_color_t c) {
   if ((unsigned)x >= DT_DW) return;
