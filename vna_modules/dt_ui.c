@@ -1699,6 +1699,13 @@ bool dt_ui_draw(uint16_t redraw) {
       U.dirty = true;
     }
   }
+#ifdef REDRAW_BATTERY
+  if (redraw & REDRAW_BATTERY) {
+    static int8_t last_bat = -2;
+    int8_t b = dt_battery_pct();
+    if (b != last_bat) { last_bat = b; U.dirty = true; }
+  }
+#endif
   if (U.dirty) dt_render();
   return true;
 }
@@ -3168,11 +3175,13 @@ static void dt_kp_enter(uint32_t unit) {
     return;
   }
   if (!U.kp[0]) { dt_go(V_TUNE, 0); return; }      // nothing typed: back unchanged
-  if (f < DT_KP_MIN || f > FREQUENCY_MAX) {
+  freq_t fmin = FREQUENCY_MIN > DT_KP_MIN ? FREQUENCY_MIN : DT_KP_MIN;
+  if (f < fmin || f > FREQUENCY_MAX) {
+    const char *low_msg = fmin >= 50000 ? "Too low: 50 kHz or more" : "Too low: 10 kHz or more";
 #ifdef DT_V2
-    U.kp_err = f && f < DT_KP_MIN ? "Too low: 10 kHz or more" : "Too high for this unit";
+    U.kp_err = f && f < fmin ? low_msg : "Too high for this unit";
 #else
-    U.kp_err = dt_kp_low(f) ? "Too low: 10 kHz or more" : DT_KP_TOO_HIGH;
+    U.kp_err = dt_kp_low(f) ? low_msg : DT_KP_TOO_HIGH;
 #endif
     U.dirty = true;
     return;
