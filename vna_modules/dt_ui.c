@@ -95,6 +95,10 @@ enum { A_SMITH, A_RX, A_COAXT, A_COUNT };   // the SWR Chart is on the main menu
                                   // 4" V2_2, which builds the 2.0 features (NANOVNA_V2/Makefile DT_FEATURES)
 #endif
 #define DT_FV2_VERSION "V2.0-test8"    // the NanoVNA-F V2 Rev.D: DipStick 2.0 (the same number is in NANOVNA_F_V2/Makefile)
+#ifdef DT_LMR
+#undef DT_FV2_VERSION
+#define DT_FV2_VERSION "LMR 1.0-t1"
+#endif
 #if defined(DT_FV2)
 #if defined(DT_DEEPVNA)           // DeepVNA 101: its own version number (the same number is in NANOVNA_F_V2/Makefile)
 #undef DT_FV2_VERSION
