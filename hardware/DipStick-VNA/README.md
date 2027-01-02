@@ -124,7 +124,9 @@ A board from the current layout may simply not work.
 ## How to help
 
 1. **Review the RF layout.** That is the most useful thing anyone can do for this project right now.
-2. Pick an open item from `docs/DESIGN.md`, section 11, and say what you find.
+2. Pick an open item from `docs/DESIGN.md`, section 11, and say what you find. The open items are also on the
+   [project board](https://github.com/users/HamRadioDude/projects/1): what needs review, what needs analysis, and what
+   is done.
 3. Post in [Discussion 487](https://github.com/HamRadioDude/NanoVNA-DipStick/discussions/487), or open an issue and start
    its title with "Hardware:".
 4. **Tell your club, your friends and other builders.** Word of mouth is how this project finds the reviewers and builders

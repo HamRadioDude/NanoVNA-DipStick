@@ -3,6 +3,15 @@
 Most of these came from the comments on the Short and from Discussion 487. The short answer to many of them is in the
 README under "How we decide what goes in": one question decides it, is it good for most people?
 
+## About the project
+
+**Is this just a quick AI project?** AI tools do help me build it, and the front page says so. But the ideas are what
+matter to me: a learning mode that explains the theory in plain words and then walks you through the measurement, with
+the guided screens, the advanced screens and the original NanoVNA-D screens all in one unit. I have not seen a handheld
+VNA that teaches as it measures, and I think it could help a lot more hams put a VNA to real use. It is also why the
+design is published for review before anything is built: nothing here is trusted until people with RF experience have
+checked it.
+
 ## Buying and timing
 
 **When can I buy one?** I cannot give a time frame yet. Revision A has not been reviewed or built. When the project is

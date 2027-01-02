@@ -1,5 +1,5 @@
 (footprint "N_FLANGE_EDGE" (version 20221018) (generator dipstick) (layer "F.Cu")
-  (descr "Edge launch for a 4-hole-flange N (or SO-239) jack. Origin on the board edge at the centre pin; board extends in +Y. Flange is bolted to the enclosure, centre pin lies on pad 1, flange back is soldered or clamped to the pad 2 strips on both faces.")
+  (descr "Edge launch for a 4-hole-flange N jack. Origin on the board edge at the centre pin; board extends in +Y. Flange is bolted to the enclosure, centre pin lies on pad 1, flange back is soldered or clamped to the pad 2 strips on both faces.")
   (attr smd exclude_from_pos_files)
   (fp_text reference "REF**" (at 0 9.5) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
   (fp_text value "N_FLANGE_EDGE" (at 0 11) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))

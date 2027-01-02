@@ -11,7 +11,7 @@ rows=[];cost=0;ext=set()
 for (v,fp,l,m,dnp,side),refs in sorted(groups.items(),key=lambda x:nat(sorted(x[1],key=nat)[0])):
     refs=sorted(refs,key=nat); row=c.execute('select stock,price,lib from p where lcsc=?',(l,)).fetchone() if l else None
     fit='hand-fit / not placed' if dnp else 'JLCPCB places'
-    if refs[0] in('U6','U7','U8'): fit='JLCPCB places (pre-order part)'
+    if refs[0] in('U6','U7','U8'): fit='JLCPCB places'
     if row and not dnp: cost+=row[1]*len(refs); 
     if row and not dnp and row[2]!='base': ext.add(l)
     note=PARTS[refs[0]]['note']

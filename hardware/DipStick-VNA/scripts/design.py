@@ -43,7 +43,7 @@ P('Y1', '26MHz TCXO 0.5ppm', 'Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5
 R('R40', '300', 'AVDD', 'VTCXO'); C('C46', '100n', 'VTCXO')
 C('C11', '100n', 'CLK0', 'LO_BUS'); C('C12', '100n', 'CLK1', 'RF_SRC'); R('R49', '0', 'CLK2', 'MCLK')
 # mixers: SA612AD/01 footprint also takes the pin-compatible ZeeTK NE602A
-MIX_NOTE = 'SOIC-8. First choice NXP SA612AD/01 (H4 Rev<=4.3). Pin-compatible alternative ZeeTK NE602A (H4 Rev 4.4) is UNPROVEN on this board. JLCPCB C2688063 is a pre-order part (zero shelf stock, about 10 days lead).'
+MIX_NOTE = 'SOIC-8. First choice NXP SA612AD/01 (H4 Rev<=4.3). Pin-compatible alternative ZeeTK NE602A (H4 Rev 4.4) is UNPROVEN on this board.'
 for u, lo, vm, ina, inb, oa, ob in [('U6','LO_REF','VMIX_REF','REF_INA','REF_INB','REF_OA','REF_OB'),
                                     ('U7','LO_RFL','VMIX_RFL','RFL_INA','RFL_INB','RFL_OA','RFL_OB'),
                                     ('U8','LO_THR','VMIX_THR','THR_INA','THR_INB','THR_OA','THR_OB')]:
@@ -77,7 +77,7 @@ FB('L1', 'AVDD', 'VCODEC'); C('C34', '1u', 'VCODEC'); C('C35', '1u', 'CODEC_DVDD
 R('R38', '10k', 'VCODEC', 'CODEC_RST'); C('C38', '100n', 'CODEC_RST'); R('R4', '0', 'CODEC_RST', 'PB14', 'Not fitted, as on the H4.', dnp=True)
 
 # =====================================================================  PORTS (new)
-NCON = 'Edge-launch for a 4-hole flange jack (25.4 mm flange, 18.3 mm hole square): N female first choice; an SO-239 with the same flange also fits. Flange bolts to the case, pin solders to the pad. Hand-fit.'
+NCON = 'Edge-launch for a 4-hole flange jack (25.4 mm flange, 18.3 mm hole square): N female. Flange bolts to the case, pin solders to the pad. Hand-fit.'
 P('J1', 'N jack PORT 1', 'dipstick:N_FLANGE_EDGE', '', 'N-KFD type (LCSC C20415800) or Amphenol 172117 class', {1:'PORT1', 2:'GND'}, NCON, dnp=True)
 P('J2', 'N jack PORT 2', 'dipstick:N_FLANGE_EDGE', '', 'N-KFD type (LCSC C20415800) or Amphenol 172117 class', {1:'PORT2', 2:'GND'}, NCON, dnp=True)
 ESD = 'New. 0.25 pF bidirectional ESD diode on the instrument side of the DC block.'
